@@ -11,8 +11,11 @@ import {
 import {
   ARROW_POOL_SIZE,
   FEATHER_PARTICLE_POOL_SIZE,
+  INK_PUFF_POOL_SIZE,
   SHOCKWAVE_POOL_SIZE,
+  SLIPSTREAM_POOL_SIZE,
   SPARK_POOL_SIZE,
+  TUMBLE_CROW_POOL_SIZE,
   createProjectileAndParticlePool,
 } from '../../src/render/ProjectileAndParticlePool';
 
@@ -24,13 +27,19 @@ describe('ProjectileAndParticlePool (Zero-GC Object Pooling)', () => {
       ARROW_POOL_SIZE +
       FEATHER_PARTICLE_POOL_SIZE +
       SHOCKWAVE_POOL_SIZE +
-      SPARK_POOL_SIZE;
+      SPARK_POOL_SIZE +
+      INK_PUFF_POOL_SIZE +
+      TUMBLE_CROW_POOL_SIZE +
+      SLIPSTREAM_POOL_SIZE;
 
     expect(pool.getPoolStats()).toEqual({
       activeArrows: 0,
       activeFeathers: 0,
       activeShockwaves: 0,
       activeSparks: 0,
+      activeInkPuffs: 0,
+      activeTumbles: 0,
+      activeSlipstreams: 0,
       totalAllocatedMeshes: expectedTotal,
     });
     expect(parent.children.length).toBe(expectedTotal);
@@ -43,6 +52,7 @@ describe('ProjectileAndParticlePool (Zero-GC Object Pooling)', () => {
         material: 'steel',
         isDisruptor: false,
         isParryShot: false,
+        bowId: 'bone',
       },
       {
         x: 3,
@@ -56,17 +66,23 @@ describe('ProjectileAndParticlePool (Zero-GC Object Pooling)', () => {
     pool.spawnFeatherBurst(4, 2, 16, 0xb81d24);
     pool.spawnShockwave(4, 2, 3.0, 0x29b6c9);
     pool.spawnSparks(4, 2, 10, 0xc9a45c);
+    pool.spawnInkPuff(4, 2, 4, 0x101014);
+    pool.spawnDeathTumble(4, 2, 2.5, 2.0, -1, 1.0);
+    pool.spawnSlipstream(4, 2, -0.4);
 
     const midStats = pool.getPoolStats();
     expect(midStats.activeArrows).toBe(2);
     expect(midStats.activeFeathers).toBe(16);
     expect(midStats.activeShockwaves).toBe(1);
     expect(midStats.activeSparks).toBe(10);
+    expect(midStats.activeInkPuffs).toBe(4);
+    expect(midStats.activeTumbles).toBe(1);
+    expect(midStats.activeSlipstreams).toBe(1);
     expect(midStats.totalAllocatedMeshes).toBe(expectedTotal);
     expect(parent.children.length).toBe(expectedTotal);
 
-    // Advance past max particle lifetime so all return cleanly to inactive pool
-    for (let i = 0; i < 120; i++) {
+    // Advance past max tumble & particle lifetime so all return cleanly to inactive pool
+    for (let i = 0; i < 160; i++) {
       pool.update(1 / 60);
     }
 
@@ -74,6 +90,9 @@ describe('ProjectileAndParticlePool (Zero-GC Object Pooling)', () => {
     expect(afterStats.activeFeathers).toBe(0);
     expect(afterStats.activeShockwaves).toBe(0);
     expect(afterStats.activeSparks).toBe(0);
+    expect(afterStats.activeInkPuffs).toBe(0);
+    expect(afterStats.activeTumbles).toBe(0);
+    expect(afterStats.activeSlipstreams).toBe(0);
     expect(afterStats.totalAllocatedMeshes).toBe(expectedTotal);
 
     pool.syncArrows([]);

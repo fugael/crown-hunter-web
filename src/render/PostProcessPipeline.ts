@@ -64,6 +64,7 @@ export function createPostProcessPipeline(
       uVignetteStrength: { value: uniformValues.uVignetteStrength },
       uNegativeFlash: { value: uniformValues.uNegativeFlash },
       uCorruption: { value: uniformValues.uCorruption },
+      uFocusAmount: { value: uniformValues.uFocusAmount },
     },
   });
 
@@ -107,6 +108,9 @@ export function createPostProcessPipeline(
     }
     if (patch.uCorruption !== undefined) {
       syncUniform('uCorruption', patch.uCorruption);
+    }
+    if (patch.uFocusAmount !== undefined) {
+      syncUniform('uFocusAmount', patch.uFocusAmount);
     }
   };
 

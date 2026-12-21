@@ -45,6 +45,9 @@ export interface CrowVisualState {
   aiState: CrowVisualAiState;
   frontArmorIntact: boolean;
   embeddedArrows: readonly CrowEmbeddedArrowVisual[];
+  vx?: number;
+  vy?: number;
+  inParryWindow?: boolean;
 }
 
 export interface CrowRigOptions {
@@ -287,6 +290,7 @@ export async function createCrowRig(
 
   let flapPhase = 0;
   let stunOrbitPhase = 0;
+  let smoothedPitchRad = 0;
   let hitFlashRemainingSec = 0;
   let flinchRemainingSec = 0;
   let flinchMagnitude = 0;
@@ -342,20 +346,35 @@ export async function createCrowRig(
       bodyPivot.rotation.z = 0;
     }
 
+    let targetPitchRad: number;
     if (state.aiState === 'diving') {
       wingMesh.rotation.z = -0.68 + Math.sin(flapPhase) * 0.14;
-      bodyMesh.rotation.z = 0.24;
+      // Bank smoothly along actual Bézier dive velocity tangent (clamped, never upside-down)
+      const vx = state.vx ?? 0;
+      const vy = state.vy ?? 0;
+      const speed = Math.hypot(vx, vy);
+      if (speed > 0.25) {
+        const forward = Math.max(0.4, Math.abs(vx));
+        const rawPitch = Math.atan2(-vy, forward);
+        targetPitchRad = Math.max(-0.56, Math.min(0.62, rawPitch));
+      } else {
+        targetPitchRad = 0.26;
+      }
     } else if (state.aiState === 'telegraph') {
       // Dramatic wing-spread pose before diving
       wingMesh.rotation.z = 0.42 + Math.sin(flapPhase * 1.4) * 0.18;
-      bodyMesh.rotation.z = -0.14;
+      targetPitchRad = -0.14;
     } else if (state.aiState === 'stunned') {
       wingMesh.rotation.z = Math.sin(flapPhase * 4.5) * 0.2;
-      bodyMesh.rotation.z = Math.sin(flapPhase * 6.0) * 0.14;
+      targetPitchRad = Math.sin(flapPhase * 6.0) * 0.14;
     } else {
       wingMesh.rotation.z = Math.sin(flapPhase) * 0.56;
-      bodyMesh.rotation.z = 0;
+      targetPitchRad = 0;
     }
+
+    const pitchBlend = safeDt > 0 ? 1 - Math.exp(-10 * safeDt) : 1;
+    smoothedPitchRad += (targetPitchRad - smoothedPitchRad) * pitchBlend;
+    bodyMesh.rotation.z = smoothedPitchRad;
 
     // Preserve pure crisp ink silhouette at all times (ZERO flat red/cyan body paint)
     if (hitFlashRemainingSec > 0) {
@@ -369,12 +388,25 @@ export async function createCrowRig(
     bodyMesh.material.color.setHex(0xffffff);
     wingMesh.material.color.setHex(0xffffff);
 
-    // Calligraphic Dive Telegraph indicator
-    telegraphGroup.visible = state.aiState === 'telegraph';
+    // Calligraphic Dive Telegraph (#B81D24) & Sekiro/Hollow Knight Parry Window Glint (#C9A45C/#F2EFE9)
+    const isParryGlint = state.inParryWindow === true && state.aiState === 'diving';
+    telegraphGroup.visible = state.aiState === 'telegraph' || isParryGlint;
     if (telegraphGroup.visible) {
-      const pulse = 0.85 + Math.sin(flapPhase * 1.8) * 0.28;
-      eyeGlintMesh.scale.set(pulse, pulse, 1);
-      telegraphArcMesh.scale.set(0.95 + pulse * 0.2, 0.95 + pulse * 0.2, 1);
+      if (isParryGlint) {
+        const flare = 1.45 + Math.sin(flapPhase * 3.5) * 0.35;
+        eyeGlintMat.color.setHex(PAPER_WHITE_HEX);
+        telegraphArcMat.color.setHex(OLD_GOLD_HEX);
+        eyeGlintMesh.scale.set(flare, flare, 1);
+        eyeGlintMesh.rotation.z = flapPhase * 0.5;
+        telegraphArcMesh.scale.set(1.25, 1.25, 1);
+      } else {
+        const pulse = 0.85 + Math.sin(flapPhase * 1.8) * 0.28;
+        eyeGlintMat.color.setHex(BLOOD_RED_HEX);
+        telegraphArcMat.color.setHex(BLOOD_RED_HEX);
+        eyeGlintMesh.scale.set(pulse, pulse, 1);
+        eyeGlintMesh.rotation.z = 0;
+        telegraphArcMesh.scale.set(0.95 + pulse * 0.2, 0.95 + pulse * 0.2, 1);
+      }
     }
 
     // Orbiting Ice Cyan stun spark slashes

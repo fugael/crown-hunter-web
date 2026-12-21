@@ -64,7 +64,11 @@ export interface ArenaController {
 }
 
 interface HazardVisualEntry {
+  readonly kind: 'lantern' | 'cracked_rock';
   readonly group: THREE.Group;
+  readonly pendulumPivot?: THREE.Group;
+  readonly flameMesh?: THREE.Mesh;
+  readonly haloMesh?: THREE.Mesh;
   readonly geometries: THREE.BufferGeometry[];
   readonly materials: THREE.Material[];
 }
@@ -76,20 +80,25 @@ const encountersConfig = parseEncountersConfig(encountersRaw);
 function buildHazardVisual(hazard: ArenaHazard): HazardVisualEntry {
   const group = new THREE.Group();
   group.name = `Hazard:${hazard.kind}:${hazard.id}`;
-  group.position.set(hazard.x, hazard.y, 0.03);
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
   if (hazard.kind === 'lantern') {
-    // Hanging chain from upper edge + warm Old Gold (#C9A45C) lantern core & halo
-    const chainGeo = new THREE.PlaneGeometry(0.05, 4.2);
+    // Anchor at top chain ceiling so the lantern physically swings like a pendulum in the wind!
+    const chainLen = 4.2;
+    group.position.set(hazard.x, hazard.y + chainLen, 0.03);
+
+    const pendulumPivot = new THREE.Group();
+    group.add(pendulumPivot);
+
+    const chainGeo = new THREE.PlaneGeometry(0.05, chainLen);
     const chainMat = new THREE.MeshBasicMaterial({
       color: BRUSH_DARK_HEX,
       depthWrite: false,
     });
     const chain = new THREE.Mesh(chainGeo, chainMat);
-    chain.position.set(0, 2.35, -0.01);
+    chain.position.set(0, -chainLen * 0.5, -0.01);
 
     const frameGeo = new THREE.PlaneGeometry(0.46, 0.62);
     const frameMat = new THREE.MeshBasicMaterial({
@@ -97,6 +106,7 @@ function buildHazardVisual(hazard: ArenaHazard): HazardVisualEntry {
       depthWrite: false,
     });
     const frame = new THREE.Mesh(frameGeo, frameMat);
+    frame.position.set(0, -chainLen, 0);
 
     const flameGeo = new THREE.CircleGeometry(0.22, 12);
     const flameMat = new THREE.MeshBasicMaterial({
@@ -106,9 +116,9 @@ function buildHazardVisual(hazard: ArenaHazard): HazardVisualEntry {
       depthWrite: false,
     });
     const flame = new THREE.Mesh(flameGeo, flameMat);
-    flame.position.z = 0.01;
+    flame.position.set(0, -chainLen, 0.01);
 
-    const haloGeo = new THREE.RingGeometry(0.32, 0.56, 20);
+    const haloGeo = new THREE.RingGeometry(0.32, 0.62, 22);
     const haloMat = new THREE.MeshBasicMaterial({
       color: OLD_GOLD_HEX,
       transparent: true,
@@ -117,13 +127,23 @@ function buildHazardVisual(hazard: ArenaHazard): HazardVisualEntry {
       depthWrite: false,
     });
     const halo = new THREE.Mesh(haloGeo, haloMat);
-    halo.position.z = 0.005;
+    halo.position.set(0, -chainLen, 0.005);
 
-    group.add(chain, frame, flame, halo);
+    pendulumPivot.add(chain, frame, flame, halo);
     geometries.push(chainGeo, frameGeo, flameGeo, haloGeo);
     materials.push(chainMat, frameMat, flameMat, haloMat);
+
+    return {
+      kind: 'lantern',
+      group,
+      pendulumPivot,
+      flameMesh: flame,
+      haloMesh: halo,
+      geometries,
+      materials,
+    };
   } else {
-    // Cracked Rock silhouette (#6B6B70 boulder + #F2EFE9 fracture lines)
+    group.position.set(hazard.x, hazard.y, 0.03);
     const rockGeo = new THREE.CircleGeometry(0.68, 7);
     const rockMat = new THREE.MeshBasicMaterial({
       color: BRUSH_DARK_HEX,
@@ -147,9 +167,8 @@ function buildHazardVisual(hazard: ArenaHazard): HazardVisualEntry {
     group.add(rock, crackA, crackB);
     geometries.push(rockGeo, crackGeo);
     materials.push(rockMat, crackMat);
+    return { kind: 'cracked_rock', group, geometries, materials };
   }
-
-  return { group, geometries, materials };
 }
 
 export function createArenaController(
@@ -186,10 +205,12 @@ export function createArenaController(
   const crowRigs = new Map<number, CrowRig>();
   const pendingCrowRigs = new Set<number>();
   const lastCrowPositions = new Map<number, { x: number; y: number }>();
+  const crowFacingMap = new Map<number, 1 | -1>();
+  const crowSlipstreamTimers = new Map<number, number>();
   const hazardVisuals = new Map<number, HazardVisualEntry>();
   const firedArrowMeta = new Map<
     number,
-    { material: 'steel' | 'twig'; isParryShot: boolean }
+    { bowId: BowId; material: 'steel' | 'twig'; isParryShot: boolean }
   >();
   const arrowRenderBuffer: PooledArrowRenderState[] = [];
   const simUnsubscribes: (() => void)[] = [];
@@ -208,6 +229,8 @@ export function createArenaController(
     crowRigs.clear();
     pendingCrowRigs.clear();
     lastCrowPositions.clear();
+    crowFacingMap.clear();
+    crowSlipstreamTimers.clear();
   };
 
   const clearHazardVisuals = (): void => {
@@ -259,9 +282,24 @@ export function createArenaController(
     simUnsubscribes.push(
       sim.events.on('arrow:fired', (e) => {
         firedArrowMeta.set(e.arrowId, {
+          bowId: e.bowId,
           material: e.material,
           isParryShot: e.isParryShot,
         });
+
+        // Distinct tactile personality for the 3 bows (Willow / Hunter / Bone Heavy Bow)
+        const recoilStrength =
+          e.bowId === 'bone' ? 0.22 : e.bowId === 'willow' ? 0.035 : 0.085;
+        diorama.addCameraRecoil(
+          -Math.cos(worldAimAngleRad) * recoilStrength,
+          -Math.sin(worldAimAngleRad) * recoilStrength * 0.7,
+        );
+
+        if (e.bowId === 'bone' && archerRig) {
+          archerRig.getMuzzleWorldPosition(tmpMuzzle);
+          vfxPool.spawnShockwave(tmpMuzzle.x, tmpMuzzle.y, 0.85, PAPER_WHITE_HEX);
+          vfxPool.spawnSparks(tmpMuzzle.x, tmpMuzzle.y, 4, OLD_GOLD_HEX);
+        }
       }),
     );
 
@@ -271,7 +309,6 @@ export function createArenaController(
         const crowRig = crowRigs.get(e.targetId);
 
         if (e.ricocheted) {
-          // Sharp metallic/bone ricochet sparks — unmistakable feedback
           vfxPool.spawnSparks(pos.x, pos.y, 10, PAPER_WHITE_HEX);
           vfxPool.spawnSparks(pos.x, pos.y, 5, OLD_GOLD_HEX);
           crowRig?.triggerHitFlinch(0.35);
@@ -287,6 +324,7 @@ export function createArenaController(
               : INK_BLACK_HEX;
         const burstCount = e.zone === 'head' || e.isCrit ? 12 : 7;
         vfxPool.spawnFeatherBurst(pos.x, pos.y, burstCount, color);
+        vfxPool.spawnInkPuff(pos.x, pos.y, 2, INK_BLACK_HEX);
 
         if (e.armorBroken) {
           vfxPool.spawnSparks(pos.x, pos.y, 14, OLD_GOLD_HEX);
@@ -349,7 +387,26 @@ export function createArenaController(
     simUnsubscribes.push(
       sim.events.on('crow:died', (e) => {
         const pos = lastCrowPositions.get(e.crowId) ?? { x: 0, y: 2.0 };
-        vfxPool.spawnFeatherBurst(pos.x, pos.y, 16, BLOOD_RED_HEX);
+        const facingX = crowFacingMap.get(e.crowId) ?? -1;
+        // Tumble Death Arc: crow spins downward shedding feathers & ink-wash puffs
+        const tumbleVx = Math.cos(worldAimAngleRad) * 3.4;
+        const tumbleVy = Math.max(1.2, Math.sin(worldAimAngleRad) * 2.6 + 1.8);
+        const tumbleScale =
+          e.archetypeId === 'armored' || e.archetypeId === 'carrier'
+            ? 1.25
+            : e.archetypeId === 'scout'
+              ? 0.85
+              : 1.0;
+        vfxPool.spawnDeathTumble(
+          pos.x,
+          pos.y,
+          tumbleVx,
+          tumbleVy,
+          facingX,
+          tumbleScale,
+        );
+        vfxPool.spawnInkPuff(pos.x, pos.y, 4, INK_BLACK_HEX);
+        vfxPool.spawnFeatherBurst(pos.x, pos.y, 14, BLOOD_RED_HEX);
       }),
     );
 
@@ -521,6 +578,10 @@ export function createArenaController(
             currentFacingX,
           );
           simulation?.setAimAngle(worldAimAngleRad);
+          // Very gentle aim look-ahead so reticle feels responsive without target drift
+          const normAimX = Math.max(-1, Math.min(1, (worldX - pivotX) / 14));
+          const normAimY = Math.max(-1, Math.min(1, (worldY - pivotY) / 9));
+          diorama.setAimLookAhead(normAimX, normAimY);
         },
         onParallax: (normX, normY) => {
           diorama.setParallaxTarget(normX, normY);
@@ -565,7 +626,7 @@ export function createArenaController(
     simulation.advanceFrame(safeDt);
     const snapshot = simulation.getSnapshot();
 
-    // Update Archer rig
+    // Update Archer rig with diegetic bow & steel/twig arrow state
     if (archerRig) {
       archerRig.setAimState({
         aimAngleRad: localAimAngleRad,
@@ -573,17 +634,39 @@ export function createArenaController(
         drawFrameIndex: snapshot.charge.drawFrameIndex,
         sweetSpotActive: snapshot.charge.sweetSpotActive,
         tremorAngleRad: snapshot.charge.tremorAngleRad,
+        activeBowId: snapshot.activeBowId,
+        nextShotMaterial: snapshot.quiver.nextShotMaterial,
       });
       archerRig.update(safeDt);
     }
 
     syncHazardVisuals(snapshot.hazards);
 
+    // Animate hanging lantern pendulum sway & organic candlelight flicker
+    for (const entry of hazardVisuals.values()) {
+      if (entry.kind === 'lantern' && entry.group.visible && entry.pendulumPivot) {
+        const windTilt = snapshot.wind.currentForce * 0.032;
+        const ambientSway = Math.sin(elapsedSec * 1.9 + entry.group.position.x) * 0.07;
+        entry.pendulumPivot.rotation.z = windTilt + ambientSway;
+
+        const flicker =
+          0.92 +
+          Math.sin(elapsedSec * 14.3) * 0.06 +
+          Math.sin(elapsedSec * 23.7) * 0.04;
+        entry.flameMesh?.scale.setScalar(flicker);
+        entry.haloMesh?.scale.setScalar(0.95 + (flicker - 0.92) * 1.4);
+      }
+    }
+
     // Sync active crows & remove dead ones (reusable Set, zero per-frame allocations)
     activeIdsSet.clear();
     for (const crow of snapshot.crows) {
       activeIdsSet.add(crow.id);
+      const prevPos = lastCrowPositions.get(crow.id);
+      const vx = prevPos && safeDt > 1e-4 ? (crow.x - prevPos.x) / safeDt : 0;
+      const vy = prevPos && safeDt > 1e-4 ? (crow.y - prevPos.y) / safeDt : 0;
       lastCrowPositions.set(crow.id, { x: crow.x, y: crow.y });
+      crowFacingMap.set(crow.id, crow.facingX);
 
       const rig = crowRigs.get(crow.id);
       if (!rig) {
@@ -592,6 +675,10 @@ export function createArenaController(
       }
 
       const realEmbedded = snapshot.embeddedArrowsByCrow[crow.id] ?? EMPTY_EMBEDDED;
+      const inParryWindow =
+        crow.aiState === 'diving' &&
+        crow.timeToImpactSec > 0 &&
+        crow.timeToImpactSec <= 0.3;
 
       rig.syncState(
         {
@@ -602,9 +689,24 @@ export function createArenaController(
           aiState: crow.aiState,
           frontArmorIntact: crow.frontArmorIntact,
           embeddedArrows: realEmbedded,
+          vx,
+          vy,
+          inParryWindow,
         },
         safeDt,
       );
+
+      // Shed delicate calligraphic air-tear slipstream while diving
+      if (crow.aiState === 'diving') {
+        const nextTimer = (crowSlipstreamTimers.get(crow.id) ?? 0) + safeDt;
+        if (nextTimer >= 0.065) {
+          crowSlipstreamTimers.set(crow.id, 0);
+          const diveAngle = Math.atan2(vy, vx);
+          vfxPool.spawnSlipstream(crow.x, crow.y, diveAngle);
+        } else {
+          crowSlipstreamTimers.set(crow.id, nextTimer);
+        }
+      }
     }
 
     for (const [crowId, rig] of crowRigs) {
@@ -612,6 +714,7 @@ export function createArenaController(
         diorama.playLayer.remove(rig.root);
         rig.dispose();
         crowRigs.delete(crowId);
+        crowSlipstreamTimers.delete(crowId);
       }
     }
 
@@ -628,6 +731,7 @@ export function createArenaController(
         material: meta?.material ?? 'steel',
         isDisruptor: arrow.gravityScale === 0,
         isParryShot: meta?.isParryShot ?? false,
+        bowId: meta?.bowId,
       });
     }
     for (const id of firedArrowMeta.keys()) {
@@ -651,8 +755,12 @@ export function createArenaController(
       });
     }
 
-    // Sync wind force to foreground ash particles & drifting mist
+    // Sync wind force & Focus Lock zoom/breath vignette
     diorama.setWindForce(snapshot.wind.currentForce);
+    diorama.setFocusZoom(
+      snapshot.focusAndParry.focusActive,
+      snapshot.charge.drawRatio,
+    );
 
     // Camera parallax + subtle shake decay
     diorama.update(safeDt);

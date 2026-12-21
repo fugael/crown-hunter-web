@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BowId } from '../core/schemas/gameDataSchemas';
 import type { SpriteAtlasLoader } from './SpriteAtlasLoader';
 
 export const ARCHER_AIM_HINT_MAX_LENGTH = 1.2;
@@ -33,7 +34,9 @@ export const ARCHER_UNITY_HIERARCHY = Object.freeze({
 });
 
 const PAPER_WHITE_HEX = 0xf2efe9;
+const BRUSH_LIGHT_HEX = 0xb4b0a8;
 const OLD_GOLD_HEX = 0xc9a45c;
+const INK_BLACK_HEX = 0x0e0e10;
 
 export interface ArcherAimState {
   aimAngleRad: number;
@@ -41,6 +44,8 @@ export interface ArcherAimState {
   drawFrameIndex: 0 | 1 | 2 | 3;
   sweetSpotActive: boolean;
   tremorAngleRad: number;
+  activeBowId?: BowId;
+  nextShotMaterial?: 'steel' | 'twig' | null;
 }
 
 export interface ArcherRigOptions {
@@ -58,6 +63,23 @@ export interface ArcherRig {
   dispose(): void;
 }
 
+function createNockedArrowGeometry(): THREE.ShapeGeometry {
+  // Crisp arrow resting on the bow: tail nock at x=0, broadhead tip at x=1.22
+  const s = new THREE.Shape();
+  s.moveTo(0.0, -0.022);
+  s.lineTo(0.98, -0.02);
+  s.lineTo(0.95, -0.085);
+  s.lineTo(1.24, 0.0);
+  s.lineTo(0.95, 0.085);
+  s.lineTo(0.98, 0.02);
+  s.lineTo(0.0, 0.022);
+  s.lineTo(-0.1, 0.075);
+  s.lineTo(-0.03, 0.0);
+  s.lineTo(-0.1, -0.075);
+  s.closePath();
+  return new THREE.ShapeGeometry(s);
+}
+
 export async function createArcherRig(
   atlas: SpriteAtlasLoader,
   options: ArcherRigOptions = {},
@@ -69,6 +91,20 @@ export async function createArcherRig(
 
   const root = new THREE.Group();
   root.name = 'ArcherRig';
+
+  // Soft ink contact shadow anchoring the hunter's boots to the cliff ledge
+  const shadowGeo = new THREE.CircleGeometry(0.68 * scale, 20);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    color: INK_BLACK_HEX,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+  });
+  const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
+  contactShadow.name = 'ArcherContactShadow';
+  contactShadow.scale.set(1.15, 0.22, 1);
+  contactShadow.position.set(0.02, 0.02, -0.02);
+  root.add(contactShadow);
 
   // archer.png sprites are drawn facing LEFT (-X) in texture space.
   // Mirroring bodyScaleGroup by -scale on X makes facingX=+1 genuinely face RIGHT (+X)
@@ -204,8 +240,6 @@ export async function createArcherRig(
     THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>,
   ] = [bow0, bow1, bow2, bow3];
 
-  // Bow frames_0..3 natively curve toward +X with grip at ~(1.48, 1.28) in 2.56x2.56 space.
-  // Align bow grip directly onto the extended hand (~0.98, 0) along +X.
   const bowScale = ARCHER_UNITY_HIERARCHY.bowScale;
   for (let i = 0; i < bowMeshes.length; i++) {
     const mesh = bowMeshes[i]!;
@@ -214,6 +248,74 @@ export async function createArcherRig(
     mesh.visible = i === 0;
     aimPivot.add(mesh);
   }
+
+  // Dynamic 3-point bowstring (upper limb tip -> nock point -> lower limb tip)
+  const bowTipX = 0.62;
+  const bowTipY = 0.86;
+  const stringRestX = 0.56;
+  const bowstringPositions = new Float32Array([
+    bowTipX,
+    bowTipY,
+    0.052,
+    stringRestX,
+    0,
+    0.052,
+    bowTipX,
+    -bowTipY,
+    0.052,
+  ]);
+  const bowstringGeo = new THREE.BufferGeometry();
+  bowstringGeo.setAttribute(
+    'position',
+    new THREE.BufferAttribute(bowstringPositions, 3),
+  );
+  const bowstringMat = new THREE.LineBasicMaterial({
+    color: PAPER_WHITE_HEX,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+  const bowstringLine = new THREE.Line(bowstringGeo, bowstringMat);
+  bowstringLine.name = 'ArcherBowstring';
+  aimPivot.add(bowstringLine);
+
+  // Live Diegetic Nocked Arrow (reflects Steel vs Twig & Willow/Hunter/Bone bow weight)
+  const nockedArrowGeo = createNockedArrowGeometry();
+  const nockedArrowMat = new THREE.MeshBasicMaterial({
+    color: PAPER_WHITE_HEX,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const nockedArrowMesh = new THREE.Mesh(nockedArrowGeo, nockedArrowMat);
+  nockedArrowMesh.name = 'ArcherNockedArrow';
+  nockedArrowMesh.position.set(stringRestX, 0, 0.058);
+  aimPivot.add(nockedArrowMesh);
+
+  // Sweet Spot gold tip glint on the nocked arrowhead
+  const glintShape = new THREE.Shape();
+  glintShape.moveTo(0, 0.22);
+  glintShape.lineTo(0.06, 0.06);
+  glintShape.lineTo(0.24, 0);
+  glintShape.lineTo(0.06, -0.06);
+  glintShape.lineTo(0, -0.22);
+  glintShape.lineTo(-0.06, -0.06);
+  glintShape.lineTo(-0.24, 0);
+  glintShape.lineTo(-0.06, 0.06);
+  glintShape.closePath();
+
+  const sweetGlintGeo = new THREE.ShapeGeometry(glintShape);
+  const sweetGlintMat = new THREE.MeshBasicMaterial({
+    color: OLD_GOLD_HEX,
+    transparent: true,
+    opacity: 0.96,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const sweetGlintMesh = new THREE.Mesh(sweetGlintGeo, sweetGlintMat);
+  sweetGlintMesh.name = 'ArcherSweetSpotGlint';
+  sweetGlintMesh.visible = false;
+  sweetGlintMesh.position.set(1.24, 0, 0.065);
+  nockedArrowMesh.add(sweetGlintMesh);
 
   // Exact muzzle anchor at the bow's front arrow rest
   const muzzleAnchor = new THREE.Object3D();
@@ -239,7 +341,7 @@ export async function createArcherRig(
   const hintMaterial = new THREE.LineBasicMaterial({
     color: PAPER_WHITE_HEX,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.9,
     depthWrite: false,
   });
   const aimHintLine = new THREE.Line(hintGeometry, hintMaterial);
@@ -247,11 +349,11 @@ export async function createArcherRig(
   aimHintLine.visible = false;
   aimPivot.add(aimHintLine);
 
-  const tipGeometry = new THREE.CircleGeometry(0.08, 10);
+  const tipGeometry = new THREE.CircleGeometry(0.075, 10);
   const tipMaterial = new THREE.MeshBasicMaterial({
     color: PAPER_WHITE_HEX,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.9,
     depthWrite: false,
   });
   const aimHintTip = new THREE.Mesh(tipGeometry, tipMaterial);
@@ -277,8 +379,6 @@ export async function createArcherRig(
   const setAimState = (state: ArcherAimState): void => {
     if (disposed) return;
 
-    // Multiply tremorAngleRad by facingSign so mirrored root.scale.x=-1
-    // produces the exact same world-space tremor deflection as ArenaSimulation.
     aimPivot.rotation.z = state.aimAngleRad + state.tremorAngleRad * facingSign;
 
     for (let i = 0; i < bowMeshes.length; i++) {
@@ -286,20 +386,76 @@ export async function createArcherRig(
     }
 
     const clampedDraw = Math.max(0, Math.min(1, state.drawRatio));
+    const pullDist = clampedDraw * 0.62;
+    const nockX = stringRestX - pullDist;
+
+    // Update dynamic bowstring bend
+    const strAttr = bowstringGeo.getAttribute('position') as THREE.BufferAttribute;
+    const tipBendX = bowTipX - clampedDraw * 0.14;
+    strAttr.setXYZ(0, tipBendX, bowTipY, 0.052);
+    strAttr.setXYZ(1, nockX, 0, 0.052);
+    strAttr.setXYZ(2, tipBendX, -bowTipY, 0.052);
+    strAttr.needsUpdate = true;
+    bowstringMat.color.setHex(
+      state.sweetSpotActive ? OLD_GOLD_HEX : PAPER_WHITE_HEX,
+    );
+
+    // Update diegetic nocked arrow visibility, material & bow weight silhouette
+    const material = state.nextShotMaterial === undefined ? 'steel' : state.nextShotMaterial;
+    if (material === null) {
+      nockedArrowMesh.visible = false;
+    } else {
+      nockedArrowMesh.visible = true;
+      nockedArrowMesh.position.set(nockX, 0, 0.058);
+
+      const bowId = state.activeBowId ?? 'hunter';
+      const thickness =
+        bowId === 'bone' ? 1.38 : bowId === 'willow' ? 0.84 : 1.0;
+      const lengthScale = bowId === 'bone' ? 1.12 : bowId === 'willow' ? 0.94 : 1.0;
+      nockedArrowMesh.scale.set(
+        lengthScale,
+        material === 'twig' ? thickness * 0.85 : thickness,
+        1,
+      );
+
+      nockedArrowMat.color.setHex(
+        state.sweetSpotActive
+          ? OLD_GOLD_HEX
+          : material === 'twig'
+            ? BRUSH_LIGHT_HEX
+            : PAPER_WHITE_HEX,
+      );
+      sweetGlintMesh.visible = state.sweetSpotActive;
+      if (state.sweetSpotActive) {
+        const pulse = 0.9 + Math.sin(breathPhaseSec * 28) * 0.25;
+        sweetGlintMesh.scale.set(pulse, pulse, 1);
+      }
+    }
+
     if (clampedDraw <= 0) {
       aimHintLine.visible = false;
       aimHintTip.visible = false;
       return;
     }
 
+    const isWeak = clampedDraw < 0.25;
     const hintLength = clampedDraw * localHintMax;
     const tipX = muzzleAnchor.position.x + hintLength;
     const posAttr = hintGeometry.getAttribute('position') as THREE.BufferAttribute;
     posAttr.setXYZ(1, tipX, 0, 0.07);
     posAttr.needsUpdate = true;
-    const colorHex = state.sweetSpotActive ? OLD_GOLD_HEX : PAPER_WHITE_HEX;
+
+    const colorHex = state.sweetSpotActive
+      ? OLD_GOLD_HEX
+      : isWeak
+        ? BRUSH_LIGHT_HEX
+        : PAPER_WHITE_HEX;
+    const hintOpacity = isWeak ? 0.34 : state.sweetSpotActive ? 0.98 : 0.86;
     hintMaterial.color.setHex(colorHex);
+    hintMaterial.opacity = hintOpacity;
     tipMaterial.color.setHex(colorHex);
+    tipMaterial.opacity = hintOpacity;
+    aimHintTip.scale.setScalar(state.sweetSpotActive ? 1.35 : isWeak ? 0.65 : 1.0);
     aimHintTip.position.set(tipX, 0, 0.075);
     aimHintLine.visible = true;
     aimHintTip.visible = true;
@@ -335,6 +491,14 @@ export async function createArcherRig(
       mesh.material.dispose();
     }
 
+    shadowGeo.dispose();
+    shadowMat.dispose();
+    bowstringGeo.dispose();
+    bowstringMat.dispose();
+    nockedArrowGeo.dispose();
+    nockedArrowMat.dispose();
+    sweetGlintGeo.dispose();
+    sweetGlintMat.dispose();
     hintGeometry.dispose();
     hintMaterial.dispose();
     tipGeometry.dispose();

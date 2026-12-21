@@ -18,7 +18,11 @@ export const DEFAULT_HUNTER_GROUND_X = -7.0;
 const CAMERA_BASE_X = 0;
 const CAMERA_BASE_Y = 1.5;
 const CAMERA_BASE_Z = 16;
+const CAMERA_BASE_FOV = 42;
+const CAMERA_FOCUS_FOV = 39.2;
 const PARALLAX_DAMPING = 6.0;
+const LOOK_AHEAD_MAX_X = 0.22;
+const LOOK_AHEAD_MAX_Y = 0.12;
 const INK_BLACK_HEX = 0x0e0e10;
 const ASH_MOTE_COUNT = 36;
 
@@ -46,6 +50,9 @@ export interface DioramaScene {
   loadTexture4K(path: string): Promise<THREE.Texture>;
   mountDefaultArenaBackdrop(): Promise<void>;
   setParallaxTarget(normX: number, normY: number): void;
+  setAimLookAhead(normX: number, normY: number): void;
+  setFocusZoom(active: boolean, drawRatio?: number): void;
+  addCameraRecoil(kickX: number, kickY: number): void;
   setWindForce(windForce: number): void;
   update(dt: number): void;
   renderFrame(elapsedSec: number): void;
@@ -142,10 +149,24 @@ export function createDioramaScene(
   let backdropMounted = false;
   let targetNormX = 0;
   let targetNormY = 0;
+  let lookAheadNormX = 0;
+  let lookAheadNormY = 0;
   let currentOffsetX = 0;
   let currentOffsetY = 0;
+  let recoilOffsetX = 0;
+  let recoilOffsetY = 0;
+  let targetFov = CAMERA_BASE_FOV;
+  let currentFov = CAMERA_BASE_FOV;
+  let targetFocusAmount = 0;
+  let currentFocusAmount = 0;
   let currentWindForce = 0;
+  let swayElapsedSec = 0;
   let disposed = false;
+
+  const treeSwayUniforms = {
+    uSwayTime: { value: 0 },
+    uWindForce: { value: 0 },
+  };
 
   const loadTexture4K = (path: string): Promise<THREE.Texture> =>
     new Promise((resolve, reject) => {
@@ -352,6 +373,33 @@ export function createDioramaScene(
     return texture;
   };
 
+  const createSoftEdgeMaskTexture = (): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, 256, 256);
+
+      // Smooth elliptical alpha mask that fades cloud/fog quad borders seamlessly to zero
+      const grad = ctx.createRadialGradient(128, 128, 34, 128, 128, 124);
+      grad.addColorStop(0.0, '#ffffff');
+      grad.addColorStop(0.58, '#dcdcdc');
+      grad.addColorStop(0.84, '#444444');
+      grad.addColorStop(1.0, '#000000');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    managedTextures.add(texture);
+    return texture;
+  };
+
   const createForegroundFrameTexture = (): THREE.CanvasTexture => {
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
@@ -463,15 +511,18 @@ export function createDioramaScene(
     managedGeometries.add(valleyGeometry);
     managedMaterials.add(valleyMaterial);
 
+    const softEdgeAlphaMap = createSoftEdgeMaskTexture();
+
     const cloudConfigs = [
-      { x: -13, y: 6.6, w: 13.5, h: 7.0, opacity: 0.4, speedX: 0.2 },
-      { x: 2.0, y: 7.5, w: 15.0, h: 7.6, opacity: 0.34, speedX: 0.14 },
-      { x: 15.5, y: 6.0, w: 12.5, h: 6.4, opacity: 0.36, speedX: 0.25 },
+      { x: -13, y: 6.6, w: 15.5, h: 7.8, opacity: 0.34, speedX: 0.2 },
+      { x: 2.0, y: 7.5, w: 17.0, h: 8.4, opacity: 0.28, speedX: 0.14 },
+      { x: 15.5, y: 6.0, w: 14.5, h: 7.2, opacity: 0.3, speedX: 0.25 },
     ];
     for (const cfg of cloudConfigs) {
       const geo = new THREE.PlaneGeometry(cfg.w, cfg.h);
       const mat = new THREE.MeshBasicMaterial({
         map: cloudTexture,
+        alphaMap: softEdgeAlphaMap,
         transparent: true,
         opacity: cfg.opacity,
         depthWrite: false,
@@ -485,15 +536,16 @@ export function createDioramaScene(
     }
 
     const fogConfigs = [
-      { x: -15, y: -3.2, w: 20, h: 9.8, opacity: 0.38, speedX: -0.32 },
-      { x: -1, y: -2.5, w: 22, h: 10.6, opacity: 0.34, speedX: -0.22 },
-      { x: 12, y: -3.4, w: 21, h: 10.0, opacity: 0.36, speedX: -0.38 },
-      { x: 22, y: -2.9, w: 19, h: 9.2, opacity: 0.3, speedX: -0.28 },
+      { x: -15, y: -3.2, w: 21, h: 10.2, opacity: 0.34, speedX: -0.32 },
+      { x: -1, y: -2.5, w: 23, h: 11.0, opacity: 0.3, speedX: -0.22 },
+      { x: 12, y: -3.4, w: 22, h: 10.4, opacity: 0.32, speedX: -0.38 },
+      { x: 22, y: -2.9, w: 20, h: 9.6, opacity: 0.28, speedX: -0.28 },
     ];
     for (const cfg of fogConfigs) {
       const geo = new THREE.PlaneGeometry(cfg.w, cfg.h);
       const mat = new THREE.MeshBasicMaterial({
         map: fogTexture,
+        alphaMap: softEdgeAlphaMap,
         transparent: true,
         opacity: cfg.opacity,
         depthWrite: false,
@@ -507,17 +559,36 @@ export function createDioramaScene(
     }
 
     // 3. playLayer (Z=0): Heavy grounded cliff ledge (platform-000 + dual platform-rocks + deep base)
+    // Subdivided vertical mesh allows upper gnarled branches (uv.y > 0.28) to sway gently
+    // in the wind while keeping the standing rock ledge (uv.y <= 0.28) 100% LOCKED!
     const platformGroup = new THREE.Group();
     platformGroup.name = 'defaultCliffPlatformGroup';
 
     const platformSize = 10.0;
-    const platformGeometry = new THREE.PlaneGeometry(platformSize, platformSize);
+    const platformGeometry = new THREE.PlaneGeometry(platformSize, platformSize, 4, 16);
     const platformMaterial = new THREE.MeshBasicMaterial({
       map: platformTexture,
       transparent: true,
       alphaTest: 0.02,
       depthWrite: true,
     });
+    platformMaterial.onBeforeCompile = (shader) => {
+      shader.uniforms.uSwayTime = treeSwayUniforms.uSwayTime;
+      shader.uniforms.uWindForce = treeSwayUniforms.uWindForce;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <common>',
+        `#include <common>
+uniform float uSwayTime;
+uniform float uWindForce;`,
+      );
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+float chSwayMask = smoothstep(0.28, 0.88, uv.y);
+float chWave = sin(uSwayTime * 1.55 + position.y * 0.65) * 0.085 + sin(uSwayTime * 2.9) * 0.025;
+transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
+      );
+    };
     const platformMesh = new THREE.Mesh(platformGeometry, platformMaterial);
     platformMesh.name = 'defaultCliffPlatform';
     platformMesh.position.set(-6.2, DEFAULT_PLATFORM_SURFACE_Y + 3.25, -0.04);
@@ -609,25 +680,71 @@ export function createDioramaScene(
     targetNormY = clampUnit(normY);
   };
 
+  const setAimLookAhead = (normX: number, normY: number): void => {
+    lookAheadNormX = clampUnit(normX);
+    lookAheadNormY = clampUnit(normY);
+  };
+
+  const setFocusZoom = (active: boolean, drawRatio: number = 0): void => {
+    const safeDraw = Math.max(0, Math.min(1, Number.isFinite(drawRatio) ? drawRatio : 0));
+    targetFocusAmount = active ? 1 : 0;
+    // Focus Lock zooms 42 -> 39.2; subtle draw tension zooms up to 0.7 deg
+    targetFov = active ? CAMERA_FOCUS_FOV : CAMERA_BASE_FOV - safeDraw * 0.7;
+  };
+
+  const addCameraRecoil = (kickX: number, kickY: number): void => {
+    if (!Number.isFinite(kickX) || !Number.isFinite(kickY)) return;
+    recoilOffsetX = Math.max(-0.5, Math.min(0.5, recoilOffsetX + kickX));
+    recoilOffsetY = Math.max(-0.35, Math.min(0.35, recoilOffsetY + kickY));
+  };
+
   const setWindForce = (windForce: number): void => {
     currentWindForce = Number.isFinite(windForce) ? windForce : 0;
   };
 
   const update = (dt: number): void => {
     if (disposed || !Number.isFinite(dt) || dt <= 0) return;
+    swayElapsedSec += dt;
+    treeSwayUniforms.uSwayTime.value = swayElapsedSec;
+    treeSwayUniforms.uWindForce.value = currentWindForce;
+
     const factor = 1 - Math.exp(-PARALLAX_DAMPING * dt);
-    const desiredX = targetNormX * PARALLAX_MAX_OFFSET_X;
-    const desiredY = targetNormY * PARALLAX_MAX_OFFSET_Y;
+    const desiredX =
+      targetNormX * PARALLAX_MAX_OFFSET_X + lookAheadNormX * LOOK_AHEAD_MAX_X;
+    const desiredY =
+      targetNormY * PARALLAX_MAX_OFFSET_Y + lookAheadNormY * LOOK_AHEAD_MAX_Y;
 
     currentOffsetX += (desiredX - currentOffsetX) * factor;
     currentOffsetY += (desiredY - currentOffsetY) * factor;
 
+    // Spring-decay camera recoil kick cleanly back to zero
+    const recoilDecay = Math.exp(-12.0 * dt);
+    recoilOffsetX *= recoilDecay;
+    recoilOffsetY *= recoilDecay;
+
+    // Smooth Focus Lock breath vignette + subtle FOV zoom
+    const focusLerp = 1 - Math.exp(-8.5 * dt);
+    currentFocusAmount += (targetFocusAmount - currentFocusAmount) * focusLerp;
+    if (Math.abs(currentFocusAmount - postProcess.getUniforms().uFocusAmount) > 0.002) {
+      postProcess.setUniforms({ uFocusAmount: currentFocusAmount });
+    }
+
+    currentFov += (targetFov - currentFov) * focusLerp;
+    if (Math.abs(camera.fov - currentFov) > 0.01) {
+      camera.fov = currentFov;
+      camera.updateProjectionMatrix();
+    }
+
     camera.position.set(
-      CAMERA_BASE_X + currentOffsetX,
-      CAMERA_BASE_Y + currentOffsetY,
+      CAMERA_BASE_X + currentOffsetX + recoilOffsetX,
+      CAMERA_BASE_Y + currentOffsetY + recoilOffsetY,
       CAMERA_BASE_Z,
     );
-    camera.lookAt(CAMERA_BASE_X, CAMERA_BASE_Y, 0);
+    camera.lookAt(
+      CAMERA_BASE_X + lookAheadNormX * LOOK_AHEAD_MAX_X * 0.5,
+      CAMERA_BASE_Y + lookAheadNormY * LOOK_AHEAD_MAX_Y * 0.5,
+      0,
+    );
 
     for (let i = 0; i < driftingLayers.length; i++) {
       const layer = driftingLayers[i]!;
@@ -721,6 +838,9 @@ export function createDioramaScene(
     loadTexture4K,
     mountDefaultArenaBackdrop,
     setParallaxTarget,
+    setAimLookAhead,
+    setFocusZoom,
+    addCameraRecoil,
     setWindForce,
     update,
     renderFrame,

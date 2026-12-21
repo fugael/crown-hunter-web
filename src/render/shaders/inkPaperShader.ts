@@ -7,6 +7,7 @@ export interface InkPaperUniformValues {
   uVignetteStrength: number;
   uNegativeFlash: number;
   uCorruption: number;
+  uFocusAmount: number;
 }
 
 export const DEFAULT_INK_PAPER_UNIFORMS: Readonly<InkPaperUniformValues> =
@@ -19,6 +20,7 @@ export const DEFAULT_INK_PAPER_UNIFORMS: Readonly<InkPaperUniformValues> =
     uVignetteStrength: 0.28,
     uNegativeFlash: 0.0,
     uCorruption: 0.0,
+    uFocusAmount: 0.0,
   });
 
 export const INK_PAPER_VERTEX_SHADER = /* glsl */ `
@@ -40,6 +42,7 @@ uniform float uInkContrast;
 uniform float uVignetteStrength;
 uniform float uNegativeFlash;
 uniform float uCorruption;
+uniform float uFocusAmount;
 
 varying vec2 vUv;
 
@@ -95,12 +98,21 @@ void main() {
   // 3. Gentle Ink Contrast (preserves shadow detail without crushing darks)
   color = clamp((color - 0.5) * uInkContrast + 0.5, 0.0, 1.0);
 
-  // 4. Soft Edge Vignette toward Ink Black (#0E0E10)
+  // 4. Soft Edge Vignette toward Ink Black (#0E0E10) + Focus Lock charcoal-gold breath rim
   vec2 centered = vUv - 0.5;
   float dist = length(centered * vec2(1.12, 1.0));
-  float vignette = smoothstep(0.42, 0.96, dist) * clamp(uVignetteStrength, 0.0, 1.0);
+  float focusAmt = clamp(uFocusAmount, 0.0, 1.0);
+  float vigStart = mix(0.42, 0.30, focusAmt);
+  float vigStrength = clamp(uVignetteStrength + focusAmt * 0.30, 0.0, 0.85);
+  float vignette = smoothstep(vigStart, 0.96, dist) * vigStrength;
   vec3 inkBlack = vec3(0.055, 0.055, 0.063);
   color = mix(color, inkBlack, vignette);
+
+  if (focusAmt > 0.001) {
+    float goldRim = smoothstep(0.36, 0.62, dist) * (1.0 - smoothstep(0.62, 0.88, dist));
+    vec3 oldGold = vec3(0.788, 0.643, 0.361);
+    color = mix(color, oldGold, goldRim * 0.14 * focusAmt);
+  }
 
   // 5. Act III Corruption edge bleed (#B81D24)
   float corruptionAmt = clamp(uCorruption, 0.0, 1.0);

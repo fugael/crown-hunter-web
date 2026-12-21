@@ -7,6 +7,10 @@ import {
 } from './render/ArenaController';
 import { type DioramaScene, createDioramaScene } from './render/DioramaScene';
 import { type ArenaHud, createArenaHud } from './ui/ArenaHud';
+import {
+  type CalligraphicReticle,
+  createCalligraphicReticle,
+} from './ui/CalligraphicReticle';
 import { getLocale, setLocale, subscribeLocale, t } from './ui/i18n';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -18,6 +22,7 @@ if (app) {
 
   let diorama: DioramaScene | null = null;
   let hud: ArenaHud | null = null;
+  let reticle: CalligraphicReticle | null = null;
   let controller: ArenaController | null = null;
   let rafId = 0;
 
@@ -33,12 +38,14 @@ if (app) {
   if (diorama) {
     const activeDiorama = diorama;
     hud = createArenaHud(stage);
+    reticle = createCalligraphicReticle(stage);
 
     controller = createArenaController(activeDiorama, {
       initialNodeId: 1,
       unlockAllForPlaytest: true,
       onSnapshot: (snapshot) => {
         hud?.update(snapshot);
+        reticle?.update(snapshot);
       },
     });
 
@@ -187,6 +194,7 @@ if (app) {
         window.removeEventListener('keydown', onDebugKeyDown);
         unsubLocale();
         controller?.dispose();
+        reticle?.dispose();
         hud?.dispose();
         activeDiorama.dispose();
       },
