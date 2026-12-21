@@ -1,0 +1,23 @@
+{
+  "app.title": "CROWN HUNTER",
+  "app.subtitle": "The Face Ashvalley Remembers",
+  "app.versionLabel": "Version {version}",
+  "menu.continue": "Continue",
+  "menu.newGame": "New Expedition",
+  "menu.settings": "Settings",
+  "menu.language": "Language",
+  "menu.quit": "Quit",
+  "pause.title": "Paused",
+  "pause.resume": "Resume",
+  "pause.returnMap": "Return to Map",
+  "pause.mainMenu": "Main Menu",
+  "bow.hunter": "Hunter's Bow",
+  "bow.willow": "Willow Bow",
+  "bow.bone": "Bone Heavy Bow",
+  "combat.retryPrompt": "Retry [R]",
+  "notebook.title": "Field Notebook",
+  "settings.masterVolume": "Master Volume",
+  "settings.sfxVolume": "Sound Effects",
+  "settings.ambienceVolume": "Ambience",
+  "settings.voiceVolume": "Whispers & Voices"
+}

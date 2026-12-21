@@ -1,0 +1,23 @@
+{
+  "app.title": "CROWN HUNTER",
+  "app.subtitle": "Külvadi'nin Hatırladığı Yüz",
+  "app.versionLabel": "Sürüm {version}",
+  "menu.continue": "Devam Et",
+  "menu.newGame": "Yeni Sefer",
+  "menu.settings": "Ayarlar",
+  "menu.language": "Dil",
+  "menu.quit": "Çıkış",
+  "pause.title": "Duraklatıldı",
+  "pause.resume": "Devam Et",
+  "pause.returnMap": "Haritaya Dön",
+  "pause.mainMenu": "Ana Menü",
+  "bow.hunter": "Avcı Yayı",
+  "bow.willow": "Söğüt Yayı",
+  "bow.bone": "Kemik Ağır Yay",
+  "combat.retryPrompt": "Tekrar Dene [R]",
+  "notebook.title": "Saha Not Defteri",
+  "settings.masterVolume": "Ana Ses",
+  "settings.sfxVolume": "Efekt Sesleri",
+  "settings.ambienceVolume": "Ambiyans",
+  "settings.voiceVolume": "Fısıltı ve Sesler"
+}

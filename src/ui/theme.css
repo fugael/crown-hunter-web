@@ -1,0 +1,100 @@
+:root {
+  /* Kömür & Kâğıt */
+  --color-ink-black: #0E0E10;
+  --color-paper-white: #F2EFE9;
+  --color-brush-dark: #6B6B70;
+  --color-brush-light: #B4B0A8;
+
+  /* Vurgu Renkleri (Katı 4 Renk Paleti) */
+  --color-blood-red: #B81D24;
+  --color-ice-cyan: #29B6C9;
+  --color-old-gold: #C9A45C;
+
+  /* Tipografi */
+  --font-display: 'Cinzel', Georgia, serif;
+  --font-lore: 'Cormorant Garamond', Georgia, serif;
+  --font-ui: 'EB Garamond', Georgia, serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  background: var(--color-ink-black);
+  color: var(--color-paper-white);
+  font-family: var(--font-ui);
+}
+
+.ch-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 2rem;
+  text-align: center;
+  background: var(--color-ink-black);
+  color: var(--color-paper-white);
+}
+
+.ch-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(2rem, 5vw, 3.25rem);
+  letter-spacing: 0.14em;
+  color: var(--color-old-gold);
+}
+
+.ch-subtitle {
+  margin: 0;
+  font-family: var(--font-lore);
+  font-style: italic;
+  font-weight: 400;
+  font-size: clamp(1.15rem, 2.4vw, 1.5rem);
+  color: var(--color-brush-light);
+}
+
+.ch-version {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  letter-spacing: 0.06em;
+  color: var(--color-brush-dark);
+}
+
+.ch-locale-toggle {
+  margin-top: 1rem;
+  padding: 0.45rem 1.1rem;
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  letter-spacing: 0.08em;
+  color: var(--color-paper-white);
+  background: transparent;
+  border: 1px solid var(--color-brush-dark);
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease;
+}
+
+.ch-locale-toggle:hover,
+.ch-locale-toggle:focus-visible {
+  border-color: var(--color-ice-cyan);
+  color: var(--color-ice-cyan);
+  outline: none;
+}
+
+.ch-accent-rule {
+  width: 96px;
+  height: 1px;
+  background: var(--color-blood-red);
+  opacity: 0.85;
+}
