@@ -3,6 +3,7 @@ import './ui/theme.css';
 
 import { ENGINE_VERSION } from './core/version';
 import { type ArcherRig, createArcherRig } from './render/ArcherRig';
+import { type CrowRig, createCrowRig } from './render/CrowRig';
 import { type DioramaScene, createDioramaScene } from './render/DioramaScene';
 import {
   type SpriteAtlasLoader,
@@ -56,6 +57,7 @@ if (app) {
   let diorama: DioramaScene | null = null;
   let atlasLoader: SpriteAtlasLoader | null = null;
   let archerRig: ArcherRig | null = null;
+  let previewCrows: { rig: CrowRig; kind: 'carrion' | 'armored' }[] = [];
   let rafId = 0;
   let flashFramesRemaining = 0;
   let corruptionActive = false;
@@ -82,11 +84,22 @@ if (app) {
       // Backdrop load errors are surfaced safely without crashing UI shell.
     });
 
-    void createArcherRig(atlasLoader, { scale: 1.0 })
-      .then((rig) => {
+    void Promise.all([
+      createArcherRig(atlasLoader),
+      createCrowRig(atlasLoader, { archetypeId: 'carrion' }),
+      createCrowRig(atlasLoader, { archetypeId: 'armored' }),
+    ])
+      .then(([rig, carrionRig, armoredRig]) => {
         archerRig = rig;
-        rig.setPosition(-5.4, -0.35, 0);
+        // Feet seated firmly on the left cliff platform ledge
+        rig.setPosition(-5.2, -0.62, 0);
         activeDiorama.playLayer.add(rig.root);
+
+        activeDiorama.playLayer.add(carrionRig.root, armoredRig.root);
+        previewCrows = [
+          { rig: carrionRig, kind: 'carrion' },
+          { rig: armoredRig, kind: 'armored' },
+        ];
       })
       .catch(() => {
         // Rig load errors are surfaced safely without crashing UI shell.
@@ -99,9 +112,8 @@ if (app) {
       const normY = -((event.clientY / h) * 2 - 1);
       activeDiorama.setParallaxTarget(normX, normY);
 
-      // Rotate archer aim toward pointer relative to approximate left-platform anchor
       const anchorX = w * 0.28;
-      const anchorY = h * 0.58;
+      const anchorY = h * 0.56;
       aimAngleRad = Math.atan2(anchorY - event.clientY, event.clientX - anchorX);
     };
 
@@ -241,6 +253,44 @@ if (app) {
         archerRig.update(dtSec);
       }
 
+      for (const crow of previewCrows) {
+        if (crow.kind === 'carrion') {
+          crow.rig.syncState(
+            {
+              archetypeId: 'carrion',
+              x: 4.5 + Math.sin(elapsedSec * 0.8) * 1.4,
+              y: 3.4 + Math.cos(elapsedSec * 1.2) * 0.55,
+              facingX: -1,
+              aiState: 'orbit',
+              frontArmorIntact: false,
+              embeddedArrows: [],
+            },
+            dtSec,
+          );
+        } else {
+          crow.rig.syncState(
+            {
+              archetypeId: 'armored',
+              x: 6.2 + Math.cos(elapsedSec * 0.55) * 1.1,
+              y: 1.5 + Math.sin(elapsedSec * 0.9) * 0.45,
+              facingX: -1,
+              aiState: 'orbit',
+              frontArmorIntact: true,
+              embeddedArrows: [
+                {
+                  arrowId: 1,
+                  localOffsetX: 0.12,
+                  localOffsetY: 0.08,
+                  visualAngleRad: 0.35,
+                  material: 'steel',
+                },
+              ],
+            },
+            dtSec,
+          );
+        }
+      }
+
       if (flashFramesRemaining > 0) {
         activeDiorama.postProcess.setUniforms({ uNegativeFlash: 1.0 });
         flashFramesRemaining -= 1;
@@ -277,6 +327,9 @@ if (app) {
         window.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('pointerup', onPointerUp);
         window.removeEventListener('resize', onResize);
+        for (const crow of previewCrows) {
+          crow.rig.dispose();
+        }
         archerRig?.dispose();
         atlasLoader?.dispose();
         activeDiorama.dispose();

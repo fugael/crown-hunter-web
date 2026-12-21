@@ -160,33 +160,140 @@ export function createDioramaScene(
       );
     });
 
-  const mountDefaultArenaBackdrop = async (): Promise<void> => {
-    const [skyTexture, platformTexture] = await Promise.all([
-      loadTexture4K('/assets/sprites/menu-000.png'),
-      loadTexture4K('/assets/sprites/platform-000.png'),
-    ]);
+  const createGothicSkyTexture = (): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 576;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      // Base night-charcoal vertical gradient (#0E0E10 -> #1B1C22 -> #0E0E10)
+      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      grad.addColorStop(0.0, '#0E0E10');
+      grad.addColorStop(0.42, '#1B1C22');
+      grad.addColorStop(0.76, '#232328');
+      grad.addColorStop(1.0, '#0E0E10');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+      // Pale moon / mist halo (#2E2D2B)
+      const moonX = canvas.width * 0.68;
+      const moonY = canvas.height * 0.30;
+      const halo = ctx.createRadialGradient(moonX, moonY, 18, moonX, moonY, 260);
+      halo.addColorStop(0.0, 'rgba(242, 239, 233, 0.24)');
+      halo.addColorStop(0.18, 'rgba(180, 176, 168, 0.14)');
+      halo.addColorStop(0.45, 'rgba(46, 45, 43, 0.42)');
+      halo.addColorStop(1.0, 'rgba(14, 14, 16, 0.0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Crisp pale moon disc
+      ctx.beginPath();
+      ctx.arc(moonX, moonY, 34, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(242, 239, 233, 0.26)';
+      ctx.fill();
+
+      // Subtle low horizon mist band
+      const mist = ctx.createLinearGradient(0, canvas.height * 0.62, 0, canvas.height);
+      mist.addColorStop(0.0, 'rgba(46, 45, 43, 0.0)');
+      mist.addColorStop(0.55, 'rgba(107, 107, 112, 0.14)');
+      mist.addColorStop(1.0, 'rgba(14, 14, 16, 0.65)');
+      ctx.fillStyle = mist;
+      ctx.fillRect(0, canvas.height * 0.62, canvas.width, canvas.height * 0.38);
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    managedTextures.add(texture);
+    return texture;
+  };
+
+  const createMidSilhouetteTexture = (): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Distant jagged gothic cliff/ridge silhouette
+      ctx.beginPath();
+      ctx.moveTo(0, canvas.height);
+      ctx.lineTo(0, 320);
+      ctx.lineTo(140, 290);
+      ctx.lineTo(250, 335);
+      ctx.lineTo(410, 255);
+      ctx.lineTo(540, 310);
+      ctx.lineTo(680, 240);
+      ctx.lineTo(810, 295);
+      ctx.lineTo(930, 260);
+      ctx.lineTo(canvas.width, 305);
+      ctx.lineTo(canvas.width, canvas.height);
+      ctx.closePath();
+
+      const ridgeGrad = ctx.createLinearGradient(0, 220, 0, canvas.height);
+      ridgeGrad.addColorStop(0.0, 'rgba(20, 20, 24, 0.88)');
+      ridgeGrad.addColorStop(1.0, 'rgba(14, 14, 16, 0.96)');
+      ctx.fillStyle = ridgeGrad;
+      ctx.fill();
+
+      // Soft fog veil drifting along the lower ridge
+      const fog = ctx.createLinearGradient(0, 250, 0, 470);
+      fog.addColorStop(0.0, 'rgba(180, 176, 168, 0.0)');
+      fog.addColorStop(0.5, 'rgba(107, 107, 112, 0.12)');
+      fog.addColorStop(1.0, 'rgba(14, 14, 16, 0.0)');
+      ctx.fillStyle = fog;
+      ctx.fillRect(0, 250, canvas.width, 220);
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    managedTextures.add(texture);
+    return texture;
+  };
+
+  const mountDefaultArenaBackdrop = async (): Promise<void> => {
+    const platformTexture = await loadTexture4K('/assets/sprites/platform-000.png');
     if (disposed) return;
 
-    // 16:9 backdrop sized at skyLayer Z=-20 (distance 36 from camera Z=16, FOV 42°)
-    // Overscan ensures parallax never exposes canvas borders.
+    // skyLayer (Z=-20): clean procedural gothic night/paper gradient with moon halo
+    const skyTexture = createGothicSkyTexture();
     const skyHeight = 31;
     const skyWidth = skyHeight * (16 / 9);
     const skyGeometry = new THREE.PlaneGeometry(skyWidth, skyHeight);
     const skyMaterial = new THREE.MeshBasicMaterial({
       map: skyTexture,
-      color: 0xd8d4cc,
       depthWrite: false,
     });
     const skyMesh = new THREE.Mesh(skyGeometry, skyMaterial);
-    skyMesh.name = 'defaultSkyBackdrop';
+    skyMesh.name = 'defaultGothicSkyBackdrop';
     skyMesh.position.set(0, CAMERA_BASE_Y, 0);
     skyLayer.add(skyMesh);
     managedGeometries.add(skyGeometry);
     managedMaterials.add(skyMaterial);
 
-    // Left cliff platform on playLayer (Z=0)
-    const platformGeometry = new THREE.PlaneGeometry(7.5, 7.5);
+    // midLayer (Z=-10): dark cliff silhouette and mist veil
+    const midTexture = createMidSilhouetteTexture();
+    const midGeometry = new THREE.PlaneGeometry(38, 19);
+    const midMaterial = new THREE.MeshBasicMaterial({
+      map: midTexture,
+      transparent: true,
+      depthWrite: false,
+    });
+    const midMesh = new THREE.Mesh(midGeometry, midMaterial);
+    midMesh.name = 'defaultMidRidgeSilhouette';
+    midMesh.position.set(0, -1.6, 0);
+    midLayer.add(midMesh);
+    managedGeometries.add(midGeometry);
+    managedMaterials.add(midMaterial);
+
+    // playLayer (Z=0): left cliff platform from Unity's Platform000.png
+    const platformGeometry = new THREE.PlaneGeometry(8.2, 8.2);
     const platformMaterial = new THREE.MeshBasicMaterial({
       map: platformTexture,
       transparent: true,
@@ -195,7 +302,7 @@ export function createDioramaScene(
     });
     const platformMesh = new THREE.Mesh(platformGeometry, platformMaterial);
     platformMesh.name = 'defaultCliffPlatform';
-    platformMesh.position.set(-5.6, -1.6, 0);
+    platformMesh.position.set(-5.6, -2.55, 0);
     playLayer.add(platformMesh);
     managedGeometries.add(platformGeometry);
     managedMaterials.add(platformMaterial);
