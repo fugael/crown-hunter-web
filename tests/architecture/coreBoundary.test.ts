@@ -11,7 +11,19 @@ const FORBIDDEN_GLOBALS = [
   'sessionStorage',
   'requestAnimationFrame',
   'AudioContext',
+  'process',
+  'Buffer',
+  '__dirname',
+  '__filename',
 ];
+
+const FORBIDDEN_NODE_MODULES = new Set([
+  'fs',
+  'path',
+  'crypto',
+  'os',
+  'url',
+]);
 
 function collectTsFiles(dir: string): string[] {
   const results: string[] = [];
@@ -53,7 +65,9 @@ function isForbiddenSpecifier(specifier: string): boolean {
     normalized === 'three' ||
     normalized.startsWith('three/') ||
     normalized === 'howler' ||
-    normalized.startsWith('howler/')
+    normalized.startsWith('howler/') ||
+    normalized.startsWith('node:') ||
+    FORBIDDEN_NODE_MODULES.has(normalized)
   ) {
     return true;
   }
