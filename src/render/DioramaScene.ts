@@ -168,10 +168,18 @@ export function createDioramaScene(
     uWindForce: { value: 0 },
   };
 
+  const resolveAssetUrl = (path: string): string => {
+    const base = import.meta.env.BASE_URL || '/';
+    if (path.startsWith('/') && !path.startsWith('//')) {
+      return `${base}${path.slice(1)}`;
+    }
+    return path;
+  };
+
   const loadTexture4K = (path: string): Promise<THREE.Texture> =>
     new Promise((resolve, reject) => {
       textureLoader.load(
-        path,
+        resolveAssetUrl(path),
         (texture) => {
           if (disposed) {
             texture.dispose();

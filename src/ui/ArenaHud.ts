@@ -150,7 +150,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
 
   const outcomeImage = document.createElement('img');
   outcomeImage.className = 'ch-outcome-art';
-  outcomeImage.src = '/assets/sprites/lore-000.png';
+  outcomeImage.src = `${import.meta.env.BASE_URL || '/'}assets/sprites/lore-000.png`;
   outcomeImage.alt = '';
 
   const outcomeTitle = document.createElement('h2');
