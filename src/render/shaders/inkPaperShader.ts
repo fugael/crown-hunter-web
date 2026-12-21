@@ -14,9 +14,9 @@ export const DEFAULT_INK_PAPER_UNIFORMS: Readonly<InkPaperUniformValues> =
     uTime: 0.0,
     uLineBoilFps: 7.0,
     uLineBoilStrength: 0.0014,
-    uPaperGrainStrength: 0.065,
-    uInkContrast: 1.08,
-    uVignetteStrength: 0.38,
+    uPaperGrainStrength: 0.052,
+    uInkContrast: 1.04,
+    uVignetteStrength: 0.28,
     uNegativeFlash: 0.0,
     uCorruption: 0.0,
   });
@@ -62,6 +62,17 @@ float valueNoise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
+// Convert linear WebGLRenderTarget output back to sRGB so Shader On/Off
+// preserve identical brightness and dark-midtone engraving detail.
+vec3 linearToSrgb(vec3 linear) {
+  vec3 c = max(linear, vec3(0.0));
+  return mix(
+    c * 12.92,
+    1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055,
+    step(vec3(0.0031308), c)
+  );
+}
+
 void main() {
   // 1. Quantized Line-Boil (~7 fps hand-drawn ink wobble)
   float boilStep = floor(uTime * uLineBoilFps);
@@ -73,7 +84,7 @@ void main() {
 
   vec2 sampledUv = clamp(vUv + boilOffset, vec2(0.0), vec2(1.0));
   vec4 texel = texture2D(tDiffuse, sampledUv);
-  vec3 color = texel.rgb;
+  vec3 color = linearToSrgb(texel.rgb);
 
   // 2. Procedural Paper Grain Texture (zero external noise map)
   float grainFine = hash12(vUv * 512.0 + vec2(boilStep * 3.1, boilStep * 1.7)) - 0.5;
@@ -81,20 +92,20 @@ void main() {
   float paperGrain = (grainFine * 0.65 + grainFiber * 0.35) * uPaperGrainStrength;
   color += vec3(paperGrain);
 
-  // 3. Ink Contrast (subtle S-curve / linear contrast around midtone)
+  // 3. Gentle Ink Contrast (preserves shadow detail without crushing darks)
   color = clamp((color - 0.5) * uInkContrast + 0.5, 0.0, 1.0);
 
-  // 4. Gothic Vignette darkening toward Ink Black (#0E0E10)
+  // 4. Soft Edge Vignette toward Ink Black (#0E0E10)
   vec2 centered = vUv - 0.5;
-  float dist = length(centered * vec2(1.15, 1.0));
-  float vignette = smoothstep(0.32, 0.92, dist) * clamp(uVignetteStrength, 0.0, 1.0);
+  float dist = length(centered * vec2(1.12, 1.0));
+  float vignette = smoothstep(0.42, 0.96, dist) * clamp(uVignetteStrength, 0.0, 1.0);
   vec3 inkBlack = vec3(0.055, 0.055, 0.063);
   color = mix(color, inkBlack, vignette);
 
   // 5. Act III Corruption edge bleed (#B81D24)
   float corruptionAmt = clamp(uCorruption, 0.0, 1.0);
   if (corruptionAmt > 0.001) {
-    float edgeMask = smoothstep(0.28, 0.78, dist);
+    float edgeMask = smoothstep(0.32, 0.80, dist);
     float bleedNoise = valueNoise(vUv * 14.0 + vec2(uTime * 0.18, -uTime * 0.12));
     float stain = clamp(edgeMask * (0.45 + bleedNoise * 0.75) * corruptionAmt, 0.0, 1.0);
     vec3 bloodRed = vec3(0.722, 0.114, 0.141);

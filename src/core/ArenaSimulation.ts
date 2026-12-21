@@ -23,6 +23,7 @@ import {
   createCrowFuneralSystem,
 } from './ai/CrowFuneralSystem';
 import {
+  type AimAltitudeBand,
   type FlockAdaptationProfile,
   createFlockMemorySystem,
 } from './ai/FlockMemorySystem';
@@ -195,7 +196,18 @@ interface ActiveArrow {
   canPierceArmor: boolean;
   maxHits: number;
   isParryShot: boolean;
+  aimAltitudeBand: AimAltitudeBand;
+  recordedShotOutcome: boolean;
   alreadyHitIds: Set<number>;
+}
+
+interface CrowOrbitState {
+  centerX: number;
+  centerY: number;
+  radiusX: number;
+  radiusY: number;
+  phaseRad: number;
+  angularSpeed: number;
 }
 
 const DEFAULT_HUNTER_ORIGIN: Vec2 = { x: 0, y: 1.5 };
@@ -252,6 +264,8 @@ export function createArenaSimulation(
   const activeArrows: ActiveArrow[] = [];
   const diveCurves = new Map<number, CubicBezierCurve>();
   const crowPositions = new Map<number, Vec2>();
+  const crowOrbits = new Map<number, CrowOrbitState>();
+  const retreatingCrowIds = new Set<number>();
 
   const setOutcome = (nextOutcome: 'victory' | 'defeat'): void => {
     if (outcome !== 'ongoing') return;
@@ -273,6 +287,14 @@ export function createArenaSimulation(
       facingX,
     });
     crowPositions.set(crowId, { x, y });
+    crowOrbits.set(crowId, {
+      centerX: x,
+      centerY: y,
+      radiusX: rng.nextRange(1.2, 2.3),
+      radiusY: rng.nextRange(0.45, 0.95),
+      phaseRad: rng.nextRange(0, Math.PI * 2),
+      angularSpeed: rng.nextRange(0.75, 1.35),
+    });
     if (archetypeId === 'shrieker') {
       specialBehaviors.registerShrieker(crowId);
     }
@@ -290,6 +312,8 @@ export function createArenaSimulation(
   ): void => {
     tokenCoordinator.forceBreakToken(crowId);
     diveCurves.delete(crowId);
+    crowOrbits.delete(crowId);
+    retreatingCrowIds.delete(crowId);
     embeddedArrows.consumeAllArrows(crowId);
     specialBehaviors.unregisterShrieker(crowId);
     specialBehaviors.onThiefKilled(crowId);
@@ -381,6 +405,9 @@ export function createArenaSimulation(
       windSensitivity: bow.windSensitivity * shotSpec.windSensitivityMultiplier,
     });
 
+    const aimAltitudeBand: AimAltitudeBand =
+      launchAngle < 0.15 ? 'low' : launchAngle > 0.45 ? 'high' : 'mid';
+
     activeArrows.push({
       body,
       isDisruptor: false,
@@ -395,16 +422,9 @@ export function createArenaSimulation(
       canPierceArmor: shotSpec.canPierceArmor || parryResult.isParryShot,
       maxHits: bow.pierceCount,
       isParryShot: parryResult.isParryShot,
-      alreadyHitIds: new Set(),
-    });
-
-    const aimAltitudeBand =
-      launchAngle < 0.15 ? 'low' : launchAngle > 0.45 ? 'high' : 'mid';
-    flockMemory.recordShot({
-      bowId: bow.id,
-      hit: false,
-      wasHeadshot: false,
       aimAltitudeBand,
+      recordedShotOutcome: false,
+      alreadyHitIds: new Set(),
     });
 
     events.emit('arrow:fired', {
@@ -448,6 +468,8 @@ export function createArenaSimulation(
       canPierceArmor: true,
       maxHits: 1,
       isParryShot: false,
+      aimAltitudeBand: 'mid',
+      recordedShotOutcome: true,
       alreadyHitIds: new Set(),
     });
 
@@ -491,9 +513,9 @@ export function createArenaSimulation(
     const activeBeforeSpawn = crowSystem.getActiveCrows();
     const spawnCommands = waveManager.step(dt, activeBeforeSpawn.length);
     for (const cmd of spawnCommands) {
-      const baseX = rng.nextRange(8, 12.5);
+      const baseX = rng.nextRange(4.8, 9.2);
       const x = encounter.mirrorHorizontal ? -baseX : baseX;
-      const y = rng.nextRange(3.2, 7.2);
+      const y = rng.nextRange(2.4, 5.8);
       spawnCrowAt(cmd.crowId, x, y);
     }
 
@@ -513,7 +535,12 @@ export function createArenaSimulation(
     // Update crows & tokens
     for (const crow of crowSystem.getActiveCrows()) {
       const weight = embeddedArrows.getWeightModifiers(crow.id);
-      if (crow.aiState === 'orbit' && tokenCoordinator.requestToken(crow.id)) {
+      const isRetreating = retreatingCrowIds.has(crow.id);
+      if (
+        crow.aiState === 'orbit' &&
+        !isRetreating &&
+        tokenCoordinator.requestToken(crow.id)
+      ) {
         const started = crowSystem.beginDive(crow.id, diveTelegraphSec);
         if (started) {
           const startPos = crowPositions.get(crow.id) ?? { x: crow.x, y: crow.y };
@@ -548,6 +575,7 @@ export function createArenaSimulation(
           const profile = crowSystem.getProfile(crow.archetypeId);
           tokenCoordinator.releaseToken(crow.id);
           diveCurves.delete(crow.id);
+          retreatingCrowIds.add(crow.id);
           if (profile.damageToHunter > 0) {
             const dmg = hunterHealth.takeDamage(profile.damageToHunter);
             if (dmg.applied) {
@@ -563,8 +591,46 @@ export function createArenaSimulation(
               }
             }
           }
-          // Return crow to orbit after dive contact
+          // Brief post-contact recovery while retreating back to sky orbit
           crowSystem.applyStun(crow.id, 0.5);
+        }
+      } else if (
+        stepped.aiState === 'orbit' ||
+        stepped.aiState === 'feint_retreat' ||
+        retreatingCrowIds.has(crow.id)
+      ) {
+        const orbit = crowOrbits.get(crow.id);
+        const cur = crowPositions.get(crow.id) ?? { x: stepped.x, y: stepped.y };
+        if (orbit) {
+          orbit.phaseRad +=
+            dt * orbit.angularSpeed * weight.speedMultiplier * swarmSpeedMult;
+          const targetX =
+            orbit.centerX + Math.cos(orbit.phaseRad) * orbit.radiusX;
+          const targetY =
+            orbit.centerY + Math.sin(orbit.phaseRad * 1.35) * orbit.radiusY;
+          const dx = targetX - cur.x;
+          const dy = targetY - cur.y;
+          const dist = Math.hypot(dx, dy);
+
+          if (retreatingCrowIds.has(crow.id) || stepped.aiState === 'feint_retreat') {
+            // Fast swoop back up to sky patrol so crows never stick to the hunter
+            const retreatStep = Math.min(dist, 12.0 * dt);
+            if (dist > 1e-4) {
+              crowPositions.set(crow.id, {
+                x: cur.x + (dx / dist) * retreatStep,
+                y: cur.y + (dy / dist) * retreatStep,
+              });
+            }
+            if (dist <= 0.45) {
+              retreatingCrowIds.delete(crow.id);
+            }
+          } else {
+            const blend = 1 - Math.exp(-4.5 * dt);
+            crowPositions.set(crow.id, {
+              x: cur.x + dx * blend,
+              y: cur.y + dy * blend,
+            });
+          }
         }
       }
     }
@@ -786,6 +852,16 @@ export function createArenaSimulation(
             embeddedCount,
           });
 
+          if (!arrow.recordedShotOutcome) {
+            arrow.recordedShotOutcome = true;
+            flockMemory.recordShot({
+              bowId: arrow.bowId,
+              hit: true,
+              wasHeadshot: hit.zone === 'head',
+              aimAltitudeBand: arrow.aimAltitudeBand,
+            });
+          }
+
           if (dmgOut?.died) {
             handleCrowDeath(
               hit.targetId,
@@ -806,6 +882,15 @@ export function createArenaSimulation(
       }
 
       if (!arrow.body.active) {
+        if (!arrow.isDisruptor && !arrow.recordedShotOutcome) {
+          arrow.recordedShotOutcome = true;
+          flockMemory.recordShot({
+            bowId: arrow.bowId,
+            hit: false,
+            wasHeadshot: false,
+            aimAltitudeBand: arrow.aimAltitudeBand,
+          });
+        }
         activeArrows.splice(i, 1);
       }
     }
@@ -845,6 +930,8 @@ export function createArenaSimulation(
     activeArrows.length = 0;
     diveCurves.clear();
     crowPositions.clear();
+    crowOrbits.clear();
+    retreatingCrowIds.clear();
   };
 
   const getSnapshot = (): ArenaSnapshot => {

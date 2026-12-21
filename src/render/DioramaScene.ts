@@ -12,6 +12,8 @@ export const DIORAMA_Z_FORE = 4;
 export const MAX_RENDER_PIXEL_RATIO = 2;
 export const PARALLAX_MAX_OFFSET_X = 0.65;
 export const PARALLAX_MAX_OFFSET_Y = 0.35;
+export const DEFAULT_PLATFORM_SURFACE_Y = -2.2;
+export const DEFAULT_HUNTER_GROUND_X = -7.0;
 
 const CAMERA_BASE_X = 0;
 const CAMERA_BASE_Y = 1.5;
@@ -123,6 +125,7 @@ export function createDioramaScene(
   const managedTextures = new Set<THREE.Texture>();
   const managedGeometries = new Set<THREE.BufferGeometry>();
   const managedMaterials = new Set<THREE.Material>();
+  const driftingLayers: { mesh: THREE.Mesh; speedX: number; wrapX: number }[] = [];
 
   let targetNormX = 0;
   let targetNormY = 0;
@@ -166,86 +169,39 @@ export function createDioramaScene(
     canvas.height = 576;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      // Base night-charcoal vertical gradient (#0E0E10 -> #1B1C22 -> #0E0E10)
+      // Misty ash-silver night sky (#181A20 top -> #4A4946 misty parchment horizon)
+      // so black-ink crows and the gnarled cliff tree read razor-sharp.
       const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      grad.addColorStop(0.0, '#0E0E10');
-      grad.addColorStop(0.42, '#1B1C22');
-      grad.addColorStop(0.76, '#232328');
-      grad.addColorStop(1.0, '#0E0E10');
+      grad.addColorStop(0.0, '#181A20');
+      grad.addColorStop(0.38, '#2B2D33');
+      grad.addColorStop(0.76, '#4A4946');
+      grad.addColorStop(1.0, '#2B2B2E');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Pale moon / mist halo (#2E2D2B)
+      // Soft pale engraving moon / mist halo
       const moonX = canvas.width * 0.68;
-      const moonY = canvas.height * 0.30;
-      const halo = ctx.createRadialGradient(moonX, moonY, 18, moonX, moonY, 260);
-      halo.addColorStop(0.0, 'rgba(242, 239, 233, 0.24)');
-      halo.addColorStop(0.18, 'rgba(180, 176, 168, 0.14)');
-      halo.addColorStop(0.45, 'rgba(46, 45, 43, 0.42)');
-      halo.addColorStop(1.0, 'rgba(14, 14, 16, 0.0)');
+      const moonY = canvas.height * 0.32;
+      const halo = ctx.createRadialGradient(moonX, moonY, 18, moonX, moonY, 290);
+      halo.addColorStop(0.0, 'rgba(242, 239, 233, 0.55)');
+      halo.addColorStop(0.18, 'rgba(205, 200, 192, 0.28)');
+      halo.addColorStop(0.55, 'rgba(110, 108, 104, 0.18)');
+      halo.addColorStop(1.0, 'rgba(24, 26, 32, 0.0)');
       ctx.fillStyle = halo;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Crisp pale moon disc
       ctx.beginPath();
       ctx.arc(moonX, moonY, 34, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(242, 239, 233, 0.26)';
+      ctx.fillStyle = 'rgba(242, 239, 233, 0.62)';
       ctx.fill();
 
-      // Subtle low horizon mist band
-      const mist = ctx.createLinearGradient(0, canvas.height * 0.62, 0, canvas.height);
-      mist.addColorStop(0.0, 'rgba(46, 45, 43, 0.0)');
-      mist.addColorStop(0.55, 'rgba(107, 107, 112, 0.14)');
-      mist.addColorStop(1.0, 'rgba(14, 14, 16, 0.65)');
+      // Luminous horizon mist glow
+      const mist = ctx.createLinearGradient(0, canvas.height * 0.56, 0, canvas.height);
+      mist.addColorStop(0.0, 'rgba(180, 176, 168, 0.0)');
+      mist.addColorStop(0.55, 'rgba(180, 176, 168, 0.22)');
+      mist.addColorStop(1.0, 'rgba(28, 28, 32, 0.45)');
       ctx.fillStyle = mist;
-      ctx.fillRect(0, canvas.height * 0.62, canvas.width, canvas.height * 0.38);
-    }
-
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.minFilter = THREE.LinearFilter;
-    texture.magFilter = THREE.LinearFilter;
-    texture.needsUpdate = true;
-    managedTextures.add(texture);
-    return texture;
-  };
-
-  const createMidSilhouetteTexture = (): THREE.CanvasTexture => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      // Distant jagged gothic cliff/ridge silhouette
-      ctx.beginPath();
-      ctx.moveTo(0, canvas.height);
-      ctx.lineTo(0, 320);
-      ctx.lineTo(140, 290);
-      ctx.lineTo(250, 335);
-      ctx.lineTo(410, 255);
-      ctx.lineTo(540, 310);
-      ctx.lineTo(680, 240);
-      ctx.lineTo(810, 295);
-      ctx.lineTo(930, 260);
-      ctx.lineTo(canvas.width, 305);
-      ctx.lineTo(canvas.width, canvas.height);
-      ctx.closePath();
-
-      const ridgeGrad = ctx.createLinearGradient(0, 220, 0, canvas.height);
-      ridgeGrad.addColorStop(0.0, 'rgba(20, 20, 24, 0.88)');
-      ridgeGrad.addColorStop(1.0, 'rgba(14, 14, 16, 0.96)');
-      ctx.fillStyle = ridgeGrad;
-      ctx.fill();
-
-      // Soft fog veil drifting along the lower ridge
-      const fog = ctx.createLinearGradient(0, 250, 0, 470);
-      fog.addColorStop(0.0, 'rgba(180, 176, 168, 0.0)');
-      fog.addColorStop(0.5, 'rgba(107, 107, 112, 0.12)');
-      fog.addColorStop(1.0, 'rgba(14, 14, 16, 0.0)');
-      ctx.fillStyle = fog;
-      ctx.fillRect(0, 250, canvas.width, 220);
+      ctx.fillRect(0, canvas.height * 0.56, canvas.width, canvas.height * 0.44);
     }
 
     const texture = new THREE.CanvasTexture(canvas);
@@ -258,10 +214,16 @@ export function createDioramaScene(
   };
 
   const mountDefaultArenaBackdrop = async (): Promise<void> => {
-    const platformTexture = await loadTexture4K('/assets/sprites/platform-000.png');
+    const [platformTexture, platformRocksTexture, cloudTexture, fogTexture] =
+      await Promise.all([
+        loadTexture4K('/assets/sprites/platform-000.png'),
+        loadTexture4K('/assets/sprites/platform-rocks.png'),
+        loadTexture4K('/assets/sprites/cloud.png'),
+        loadTexture4K('/assets/sprites/fog-1.png'),
+      ]);
     if (disposed) return;
 
-    // skyLayer (Z=-20): clean procedural gothic night/paper gradient with moon halo
+    // skyLayer (Z=-20): luminous misty ash-silver night sky
     const skyTexture = createGothicSkyTexture();
     const skyHeight = 31;
     const skyWidth = skyHeight * (16 / 9);
@@ -277,23 +239,56 @@ export function createDioramaScene(
     managedGeometries.add(skyGeometry);
     managedMaterials.add(skyMaterial);
 
-    // midLayer (Z=-10): dark cliff silhouette and mist veil
-    const midTexture = createMidSilhouetteTexture();
-    const midGeometry = new THREE.PlaneGeometry(38, 19);
-    const midMaterial = new THREE.MeshBasicMaterial({
-      map: midTexture,
-      transparent: true,
-      depthWrite: false,
-    });
-    const midMesh = new THREE.Mesh(midGeometry, midMaterial);
-    midMesh.name = 'defaultMidRidgeSilhouette';
-    midMesh.position.set(0, -1.6, 0);
-    midLayer.add(midMesh);
-    managedGeometries.add(midGeometry);
-    managedMaterials.add(midMaterial);
+    // midLayer (Z=-10): authentic Unity hand-drawn clouds and drifting valley fog
+    const cloudConfigs = [
+      { x: -12, y: 6.4, w: 12.5, h: 6.8, opacity: 0.42, speedX: 0.22 },
+      { x: 2.5, y: 7.4, w: 14.5, h: 7.4, opacity: 0.36, speedX: 0.16 },
+      { x: 14.5, y: 5.8, w: 11.5, h: 6.2, opacity: 0.38, speedX: 0.28 },
+    ];
+    for (const cfg of cloudConfigs) {
+      const geo = new THREE.PlaneGeometry(cfg.w, cfg.h);
+      const mat = new THREE.MeshBasicMaterial({
+        map: cloudTexture,
+        transparent: true,
+        opacity: cfg.opacity,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(cfg.x, cfg.y, 0.2);
+      midLayer.add(mesh);
+      managedGeometries.add(geo);
+      managedMaterials.add(mat);
+      driftingLayers.push({ mesh, speedX: cfg.speedX, wrapX: 24 });
+    }
 
-    // playLayer (Z=0): left cliff platform from Unity's Platform000.png
-    const platformGeometry = new THREE.PlaneGeometry(8.2, 8.2);
+    const fogConfigs = [
+      { x: -13, y: -3.2, w: 19, h: 9.5, opacity: 0.36, speedX: -0.35 },
+      { x: 3.5, y: -2.6, w: 22, h: 10.5, opacity: 0.32, speedX: -0.26 },
+      { x: 17, y: -3.5, w: 20, h: 9.8, opacity: 0.34, speedX: -0.4 },
+    ];
+    for (const cfg of fogConfigs) {
+      const geo = new THREE.PlaneGeometry(cfg.w, cfg.h);
+      const mat = new THREE.MeshBasicMaterial({
+        map: fogTexture,
+        transparent: true,
+        opacity: cfg.opacity,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(cfg.x, cfg.y, 0.5);
+      midLayer.add(mesh);
+      managedGeometries.add(geo);
+      managedMaterials.add(mat);
+      driftingLayers.push({ mesh, speedX: cfg.speedX, wrapX: 26 });
+    }
+
+    // playLayer (Z=0): left cliff ledge (platform-000.png) + cliff rock base (platform-rocks.png)
+    // Standing ledge of platform-000.png sits at ~17.5% from bottom -> aligned to DEFAULT_PLATFORM_SURFACE_Y (-2.2).
+    const platformGroup = new THREE.Group();
+    platformGroup.name = 'defaultCliffPlatformGroup';
+
+    const platformSize = 10.0;
+    const platformGeometry = new THREE.PlaneGeometry(platformSize, platformSize);
     const platformMaterial = new THREE.MeshBasicMaterial({
       map: platformTexture,
       transparent: true,
@@ -302,10 +297,26 @@ export function createDioramaScene(
     });
     const platformMesh = new THREE.Mesh(platformGeometry, platformMaterial);
     platformMesh.name = 'defaultCliffPlatform';
-    platformMesh.position.set(-5.6, -2.55, 0);
-    playLayer.add(platformMesh);
+    platformMesh.position.set(-6.2, DEFAULT_PLATFORM_SURFACE_Y + 3.25, -0.04);
+    platformGroup.add(platformMesh);
     managedGeometries.add(platformGeometry);
     managedMaterials.add(platformMaterial);
+
+    const rocksGeometry = new THREE.PlaneGeometry(platformSize, platformSize);
+    const rocksMaterial = new THREE.MeshBasicMaterial({
+      map: platformRocksTexture,
+      transparent: true,
+      alphaTest: 0.02,
+      depthWrite: true,
+    });
+    const rocksMesh = new THREE.Mesh(rocksGeometry, rocksMaterial);
+    rocksMesh.name = 'defaultCliffPlatformRocks';
+    rocksMesh.position.set(-6.2, DEFAULT_PLATFORM_SURFACE_Y - 6.55, -0.05);
+    platformGroup.add(rocksMesh);
+    managedGeometries.add(rocksGeometry);
+    managedMaterials.add(rocksMaterial);
+
+    playLayer.add(platformGroup);
   };
 
   const setParallaxTarget = (normX: number, normY: number): void => {
@@ -328,6 +339,16 @@ export function createDioramaScene(
       CAMERA_BASE_Z,
     );
     camera.lookAt(CAMERA_BASE_X, CAMERA_BASE_Y, 0);
+
+    for (let i = 0; i < driftingLayers.length; i++) {
+      const layer = driftingLayers[i]!;
+      layer.mesh.position.x += layer.speedX * dt;
+      if (layer.speedX > 0 && layer.mesh.position.x > layer.wrapX) {
+        layer.mesh.position.x = -layer.wrapX;
+      } else if (layer.speedX < 0 && layer.mesh.position.x < -layer.wrapX) {
+        layer.mesh.position.x = layer.wrapX;
+      }
+    }
   };
 
   const renderFrame = (elapsedSec: number): void => {
@@ -374,6 +395,7 @@ export function createDioramaScene(
     }
     managedTextures.clear();
 
+    driftingLayers.length = 0;
     scene.clear();
     postProcess.dispose();
     renderer.dispose();

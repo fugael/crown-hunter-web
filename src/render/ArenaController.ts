@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import {
   type ArenaSimulation,
   type ArenaSnapshot,
@@ -20,7 +19,11 @@ import {
   createArenaInputController,
 } from './ArenaInputController';
 import { type CrowRig, createCrowRig } from './CrowRig';
-import type { DioramaScene } from './DioramaScene';
+import {
+  DEFAULT_HUNTER_GROUND_X,
+  DEFAULT_PLATFORM_SURFACE_Y,
+  type DioramaScene,
+} from './DioramaScene';
 import {
   type PooledArrowRenderState,
   type ProjectileAndParticlePool,
@@ -73,8 +76,8 @@ export function createArenaController(
   let simulation: ArenaSimulation | null = null;
   let currentNodeId = options.initialNodeId ?? 1;
   let currentFacingX: 1 | -1 = 1;
-  let hunterOriginX = -5.2;
-  let hunterOriginY = 1.15;
+  let hunterOriginX = DEFAULT_HUNTER_GROUND_X + 0.6;
+  let hunterOriginY = DEFAULT_PLATFORM_SURFACE_Y + 1.65;
   let worldAimAngleRad = 0.2;
   let localAimAngleRad = 0.2;
   let elapsedSec = 0;
@@ -88,6 +91,10 @@ export function createArenaController(
   const crowRigs = new Map<number, CrowRig>();
   const pendingCrowRigs = new Set<number>();
   const lastCrowPositions = new Map<number, { x: number; y: number }>();
+  const firedArrowMeta = new Map<
+    number,
+    { material: 'steel' | 'twig'; isParryShot: boolean }
+  >();
   const arrowRenderBuffer: PooledArrowRenderState[] = [];
   const simUnsubscribes: (() => void)[] = [];
 
@@ -109,15 +116,25 @@ export function createArenaController(
   };
 
   const alignPlatformForFacing = (mirrorHorizontal: boolean): void => {
-    const platform = diorama.playLayer.getObjectByName('defaultCliffPlatform');
-    if (platform instanceof THREE.Mesh) {
-      platform.position.x = mirrorHorizontal ? 5.6 : -5.6;
-      platform.scale.x = mirrorHorizontal ? -1 : 1;
+    const platformGroup = diorama.playLayer.getObjectByName(
+      'defaultCliffPlatformGroup',
+    );
+    if (platformGroup) {
+      platformGroup.scale.x = mirrorHorizontal ? -1 : 1;
     }
   };
 
   const attachEventJuice = (sim: ArenaSimulation): void => {
     clearSimulationSubscriptions();
+
+    simUnsubscribes.push(
+      sim.events.on('arrow:fired', (e) => {
+        firedArrowMeta.set(e.arrowId, {
+          material: e.material,
+          isParryShot: e.isParryShot,
+        });
+      }),
+    );
 
     simUnsubscribes.push(
       sim.events.on('arrow:hit', (e) => {
@@ -183,14 +200,18 @@ export function createArenaController(
 
     currentNodeId = encounter.nodeId;
     currentFacingX = encounter.mirrorHorizontal ? -1 : 1;
-    hunterOriginX = encounter.mirrorHorizontal ? 5.2 : -5.2;
-    hunterOriginY = 1.15;
+    const archerGroundX = encounter.mirrorHorizontal
+      ? -DEFAULT_HUNTER_GROUND_X
+      : DEFAULT_HUNTER_GROUND_X;
+    hunterOriginX = archerGroundX + currentFacingX * 0.6;
+    hunterOriginY = DEFAULT_PLATFORM_SURFACE_Y + 1.65;
     baseCorruption = 0;
     corruptionSpike = 0;
+    firedArrowMeta.clear();
 
     alignPlatformForFacing(encounter.mirrorHorizontal);
     if (archerRig) {
-      archerRig.setPosition(hunterOriginX, -0.62, 0);
+      archerRig.setPosition(archerGroundX, DEFAULT_PLATFORM_SURFACE_Y, 0);
       archerRig.setFacing(currentFacingX);
     }
 
@@ -403,15 +424,21 @@ export function createArenaController(
 
     // Sync pooled arrows (no heap churn)
     arrowRenderBuffer.length = 0;
+    const liveArrowIds = new Set<number>();
     for (const arrow of snapshot.arrows) {
+      liveArrowIds.add(arrow.id);
+      const meta = firedArrowMeta.get(arrow.id);
       arrowRenderBuffer.push({
         x: arrow.x,
         y: arrow.y,
         angleRad: arrow.angleRad,
-        material: 'steel',
+        material: meta?.material ?? 'steel',
         isDisruptor: arrow.gravityScale === 0,
-        isParryShot: false,
+        isParryShot: meta?.isParryShot ?? false,
       });
+    }
+    for (const id of firedArrowMeta.keys()) {
+      if (!liveArrowIds.has(id)) firedArrowMeta.delete(id);
     }
     vfxPool.syncArrows(arrowRenderBuffer);
     vfxPool.update(safeDt);

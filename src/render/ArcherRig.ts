@@ -153,12 +153,12 @@ export async function createArcherRig(
     THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>,
   ] = [bow0, bow1, bow2, bow3];
 
-  const bowScale = ARCHER_UNITY_HIERARCHY.bowScale;
+  const bowScale = 0.85;
   for (let i = 0; i < bowMeshes.length; i++) {
     const mesh = bowMeshes[i]!;
     mesh.scale.set(bowScale, bowScale, 1);
-    // Align grip vertically centered near the extended hand of Archer_4
-    mesh.position.set(0.32, -1.28 * bowScale, 0.02);
+    // Align bow grip clearly in front of extended hand of Archer_4
+    mesh.position.set(0.26, -1.28 * bowScale, 0.06);
     mesh.visible = i === 0;
     aimPivot.add(mesh);
   }
@@ -166,7 +166,7 @@ export async function createArcherRig(
   // Exact muzzle anchor at bow release point
   const muzzleAnchor = new THREE.Object3D();
   muzzleAnchor.name = 'ArcherMuzzleAnchor';
-  muzzleAnchor.position.set(1.15, 0, 0.03);
+  muzzleAnchor.position.set(1.25, 0, 0.07);
   aimPivot.add(muzzleAnchor);
 
   // Diegetic 1.2m max aim hint line in world units (compensate bodyScaleGroup.scale)
@@ -174,10 +174,10 @@ export async function createArcherRig(
   const hintPositions = new Float32Array([
     muzzleAnchor.position.x,
     0,
-    0.04,
+    0.08,
     muzzleAnchor.position.x,
     0,
-    0.04,
+    0.08,
   ]);
   const hintGeometry = new THREE.BufferGeometry();
   hintGeometry.setAttribute(
@@ -187,13 +187,25 @@ export async function createArcherRig(
   const hintMaterial = new THREE.LineBasicMaterial({
     color: PAPER_WHITE_HEX,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.92,
     depthWrite: false,
   });
   const aimHintLine = new THREE.Line(hintGeometry, hintMaterial);
   aimHintLine.name = 'ArcherAimHintLine';
   aimHintLine.visible = false;
   aimPivot.add(aimHintLine);
+
+  const tipGeometry = new THREE.CircleGeometry(0.08, 10);
+  const tipMaterial = new THREE.MeshBasicMaterial({
+    color: PAPER_WHITE_HEX,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+  });
+  const aimHintTip = new THREE.Mesh(tipGeometry, tipMaterial);
+  aimHintTip.name = 'ArcherAimHintTip';
+  aimHintTip.visible = false;
+  aimPivot.add(aimHintTip);
 
   const baseCloakRotZ = ARCHER_UNITY_HIERARCHY.archer0Cloak.rotZRad;
   const baseTorsoY = ARCHER_UNITY_HIERARCHY.archer3Torso.y;
@@ -222,15 +234,21 @@ export async function createArcherRig(
     const clampedDraw = Math.max(0, Math.min(1, state.drawRatio));
     if (clampedDraw <= 0) {
       aimHintLine.visible = false;
+      aimHintTip.visible = false;
       return;
     }
 
     const hintLength = clampedDraw * localHintMax;
+    const tipX = muzzleAnchor.position.x + hintLength;
     const posAttr = hintGeometry.getAttribute('position') as THREE.BufferAttribute;
-    posAttr.setXYZ(1, muzzleAnchor.position.x + hintLength, 0, 0.04);
+    posAttr.setXYZ(1, tipX, 0, 0.08);
     posAttr.needsUpdate = true;
-    hintMaterial.color.setHex(state.sweetSpotActive ? OLD_GOLD_HEX : PAPER_WHITE_HEX);
+    const colorHex = state.sweetSpotActive ? OLD_GOLD_HEX : PAPER_WHITE_HEX;
+    hintMaterial.color.setHex(colorHex);
+    tipMaterial.color.setHex(colorHex);
+    aimHintTip.position.set(tipX, 0, 0.085);
     aimHintLine.visible = true;
+    aimHintTip.visible = true;
   };
 
   const getMuzzleWorldPosition = (out: THREE.Vector3): THREE.Vector3 => {
@@ -258,6 +276,8 @@ export async function createArcherRig(
 
     hintGeometry.dispose();
     hintMaterial.dispose();
+    tipGeometry.dispose();
+    tipMaterial.dispose();
     root.clear();
   };
 

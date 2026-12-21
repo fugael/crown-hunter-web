@@ -272,5 +272,51 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
 
     expect(sim.getSnapshot().outcome).toBe('victory');
     expect(outcomes).toContain('victory');
+    expect(sim.getSnapshot().flockAdaptation.sampleCount).toBeGreaterThanOrEqual(
+      1,
+    );
+  });
+
+  it('retreats diving crow back into sky orbit after dive contact instead of sticking to hunter', () => {
+    const singleCarrion: EncounterProfile = {
+      ...singleArmoredTestEncounter,
+      waves: [
+        {
+          delaySec: 0,
+          spawns: [{ crowId: 'carrion', count: 1, intervalSec: 0 }],
+        },
+      ],
+    };
+    const sim = createArenaSimulation({
+      seed: 21,
+      bowsConfig,
+      crowsConfig,
+      encounter: singleCarrion,
+      hunterOrigin: { x: -6.4, y: -0.55 },
+      diveTelegraphSec: 0.05,
+      diveDurationSec: 0.35,
+    });
+
+    let sawDamage = false;
+    sim.events.on('hunter:damaged', () => {
+      sawDamage = true;
+    });
+
+    // Advance until first dive hits hunter
+    for (let t = 0; t < 120 && !sawDamage; t++) {
+      sim.stepFixedTick();
+    }
+    expect(sawDamage).toBe(true);
+
+    // Advance 60 ticks (1.0s, within post-dive lockout) so crow retreats cleanly to sky orbit
+    for (let t = 0; t < 60; t++) {
+      sim.stepFixedTick();
+    }
+
+    const crow = sim.getSnapshot().crows[0]!;
+    expect(crow).toBeDefined();
+    const distFromHunter = Math.hypot(crow.x - -6.4, crow.y - -0.55);
+    expect(distFromHunter).toBeGreaterThan(4.0);
+    expect(crow.y).toBeGreaterThan(1.5);
   });
 });

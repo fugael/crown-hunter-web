@@ -66,11 +66,16 @@ interface ShockwaveSlot {
 export function createProjectileAndParticlePool(
   parent: THREE.Group,
 ): ProjectileAndParticlePool {
-  const arrowGeometry = new THREE.PlaneGeometry(0.92, 0.065);
-  const featherGeometry = new THREE.PlaneGeometry(0.26, 0.09);
+  // Bold legible arrow shaft + translucent trailing wind streak (zero runtime GC)
+  const arrowGeometry = new THREE.PlaneGeometry(1.38, 0.1);
+  const trailGeometry = new THREE.PlaneGeometry(1.55, 0.045);
+  const featherGeometry = new THREE.PlaneGeometry(0.28, 0.1);
   const shockwaveGeometry = new THREE.RingGeometry(0.76, 1.0, 28);
 
-  const arrowMeshes: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
+  const arrowSlots: {
+    mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+    trail: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  }[] = [];
   for (let i = 0; i < ARROW_POOL_SIZE; i++) {
     const material = new THREE.MeshBasicMaterial({
       color: STEEL_ARROW_HEX,
@@ -79,8 +84,19 @@ export function createProjectileAndParticlePool(
     const mesh = new THREE.Mesh(arrowGeometry, material);
     mesh.visible = false;
     mesh.position.z = 0.08;
+
+    const trailMat = new THREE.MeshBasicMaterial({
+      color: STEEL_ARROW_HEX,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    });
+    const trail = new THREE.Mesh(trailGeometry, trailMat);
+    trail.position.set(-1.35, 0, -0.005);
+    mesh.add(trail);
+
     parent.add(mesh);
-    arrowMeshes.push(mesh);
+    arrowSlots.push({ mesh, trail });
   }
 
   const featherSlots: FeatherSlot[] = [];
@@ -130,7 +146,7 @@ export function createProjectileAndParticlePool(
   }
 
   const totalAllocatedMeshes =
-    arrowMeshes.length + featherSlots.length + shockwaveSlots.length;
+    arrowSlots.length + featherSlots.length + shockwaveSlots.length;
   let activeArrows = 0;
   let featherCursor = 0;
   let shockwaveCursor = 0;
@@ -143,7 +159,7 @@ export function createProjectileAndParticlePool(
     activeArrows = count;
 
     for (let i = 0; i < ARROW_POOL_SIZE; i++) {
-      const mesh = arrowMeshes[i]!;
+      const { mesh, trail } = arrowSlots[i]!;
       if (i < count) {
         const arrow = arrows[i]!;
         mesh.visible = true;
@@ -152,15 +168,23 @@ export function createProjectileAndParticlePool(
 
         if (arrow.isDisruptor) {
           mesh.material.color.setHex(DISRUPTOR_HEX);
-          mesh.scale.set(1.25, 1.85, 1);
+          trail.material.color.setHex(DISRUPTOR_HEX);
+          trail.material.opacity = 0.65;
+          mesh.scale.set(1.25, 1.7, 1);
         } else if (arrow.isParryShot) {
           mesh.material.color.setHex(PARRY_GOLD_HEX);
-          mesh.scale.set(1.15, 1.4, 1);
+          trail.material.color.setHex(PARRY_GOLD_HEX);
+          trail.material.opacity = 0.62;
+          mesh.scale.set(1.15, 1.35, 1);
         } else if (arrow.material === 'twig') {
           mesh.material.color.setHex(TWIG_ARROW_HEX);
+          trail.material.color.setHex(TWIG_ARROW_HEX);
+          trail.material.opacity = 0.32;
           mesh.scale.set(0.92, 0.9, 1);
         } else {
           mesh.material.color.setHex(STEEL_ARROW_HEX);
+          trail.material.color.setHex(PARRY_GOLD_HEX);
+          trail.material.opacity = 0.45;
           mesh.scale.set(1.0, 1.0, 1);
         }
       } else {
@@ -287,9 +311,10 @@ export function createProjectileAndParticlePool(
     if (disposed) return;
     disposed = true;
 
-    for (const mesh of arrowMeshes) {
-      parent.remove(mesh);
-      mesh.material.dispose();
+    for (const slot of arrowSlots) {
+      parent.remove(slot.mesh);
+      slot.mesh.material.dispose();
+      slot.trail.material.dispose();
     }
     for (const slot of featherSlots) {
       parent.remove(slot.mesh);
@@ -301,6 +326,7 @@ export function createProjectileAndParticlePool(
     }
 
     arrowGeometry.dispose();
+    trailGeometry.dispose();
     featherGeometry.dispose();
     shockwaveGeometry.dispose();
   };

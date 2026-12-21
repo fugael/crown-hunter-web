@@ -32,6 +32,10 @@ export function createPostProcessPipeline(
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
+      type: renderer.capabilities.isWebGL2
+        ? THREE.HalfFloatType
+        : THREE.UnsignedByteType,
+      colorSpace: THREE.LinearSRGBColorSpace,
       depthBuffer: true,
       stencilBuffer: false,
     },
