@@ -709,3 +709,979 @@ body {
   accent-color: var(--color-old-gold);
   cursor: pointer;
 }
+
+.ch-debug-jump-row {
+  display: flex;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.ch-debug-jump-btn {
+  padding: 0.14rem 0.42rem;
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  color: var(--color-paper-white);
+  background: rgba(14, 14, 16, 0.8);
+  border: 1px solid rgba(180, 176, 168, 0.3);
+  cursor: pointer;
+}
+
+.ch-debug-jump-btn:hover {
+  border-color: var(--color-old-gold);
+  color: var(--color-old-gold);
+}
+
+/* ==========================================================================
+   EPOCH 5B — Full Game Shell (MainMenu, Cutscene, Map, Camp, Notebook, Lore, Pause)
+   ========================================================================== */
+
+.ch-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-ink-black);
+  color: var(--color-paper-white);
+  overflow: hidden;
+}
+
+.ch-screen[hidden],
+.ch-modal-backdrop[hidden],
+.ch-cutscene-overlay[hidden] {
+  display: none !important;
+}
+
+/* Shared Gothic Engraving Buttons */
+.ch-btn {
+  padding: 0.62rem 1.45rem;
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  letter-spacing: 0.09em;
+  color: var(--color-paper-white);
+  background:
+    url('/assets/sprites/button-border.png') center / 100% 100% no-repeat,
+    rgba(14, 14, 16, 0.84);
+  border: none;
+  border-bottom: 1px solid rgba(180, 176, 168, 0.35);
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+
+.ch-btn:hover:not(:disabled),
+.ch-btn:focus-visible:not(:disabled) {
+  color: var(--color-old-gold);
+  border-bottom-color: var(--color-old-gold);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.ch-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.ch-btn--gold {
+  color: var(--color-old-gold);
+  border-bottom-color: var(--color-old-gold);
+}
+
+.ch-btn--gold:hover:not(:disabled) {
+  color: var(--color-paper-white);
+  border-bottom-color: var(--color-paper-white);
+}
+
+.ch-btn--danger {
+  color: var(--color-blood-red);
+  border-bottom-color: var(--color-blood-red);
+}
+
+.ch-btn--subtle {
+  color: var(--color-brush-light);
+  font-size: 0.8rem;
+}
+
+.ch-btn--compact {
+  padding: 0.4rem 0.92rem;
+  font-size: 0.76rem;
+}
+
+/* ---------- F46 Main Menu (2.5D menu-000.png parallax) ---------- */
+.ch-menu-backdrop {
+  position: absolute;
+  inset: -24px;
+  background-size: cover;
+  background-position: center;
+  filter: brightness(0.76) contrast(1.06);
+  transition: transform 0.18s ease-out;
+  will-change: transform;
+}
+
+.ch-menu-mist {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 26% 48%, rgba(14, 14, 16, 0.88) 0%, rgba(14, 14, 16, 0.48) 54%, rgba(14, 14, 16, 0.82) 100%);
+  transition: transform 0.25s ease-out;
+}
+
+.ch-menu-ash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+@keyframes ch-ash-drift {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.55;
+  }
+  80% {
+    opacity: 0.4;
+  }
+  100% {
+    transform: translate3d(-8vw, 108vh, 0) rotate(140deg);
+    opacity: 0;
+  }
+}
+
+.ch-menu-ash-mote {
+  position: absolute;
+  top: 0;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--color-brush-light);
+  opacity: 0;
+  animation: ch-ash-drift 9s linear infinite;
+}
+
+.ch-menu-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  max-width: 520px;
+  padding: 3.4rem 3.5rem 2.2rem;
+}
+
+.ch-menu-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(2.4rem, 4.8vw, 3.6rem);
+  letter-spacing: 0.18em;
+  color: var(--color-paper-white);
+  text-shadow: 0 4px 20px rgba(14, 14, 16, 0.95);
+}
+
+.ch-menu-subtitle {
+  margin: 0.55rem 0 0;
+  font-family: var(--font-lore);
+  font-style: italic;
+  font-size: 1.32rem;
+  color: var(--color-brush-light);
+}
+
+.ch-menu-iron-badge {
+  display: inline-block;
+  margin-top: 0.9rem;
+  padding: 0.25rem 0.7rem;
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  color: var(--color-brush-dark);
+  border: 1px solid rgba(107, 107, 112, 0.45);
+  background: rgba(14, 14, 16, 0.65);
+}
+
+.ch-menu-iron-badge--unlocked {
+  color: var(--color-old-gold);
+  border-color: var(--color-old-gold);
+}
+
+.ch-menu-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.72rem;
+  margin: 1.8rem 0;
+}
+
+.ch-menu-nav .ch-btn {
+  min-width: 260px;
+  text-align: left;
+}
+
+.ch-menu-confirm {
+  padding: 1rem 1.2rem;
+  background: rgba(14, 14, 16, 0.94);
+  border: 1px solid var(--color-blood-red);
+}
+
+.ch-menu-confirm-text {
+  margin: 0 0 0.8rem;
+  font-family: var(--font-ui);
+  font-size: 0.96rem;
+}
+
+.ch-menu-confirm-actions {
+  display: flex;
+  gap: 0.65rem;
+}
+
+.ch-menu-version {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  color: var(--color-brush-dark);
+}
+
+/* ---------- Shared Modals (Settings, Notebook, LoreCard, Pause) ---------- */
+.ch-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: radial-gradient(circle at center, rgba(14, 14, 16, 0.78) 0%, rgba(14, 14, 16, 0.94) 100%);
+}
+
+.ch-modal-card {
+  width: min(560px, 94vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 1.8rem 2.1rem;
+  background: rgba(14, 14, 16, 0.96);
+  border: 1px solid rgba(201, 164, 92, 0.45);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.75);
+}
+
+.ch-modal-title {
+  margin: 0 0 1.15rem;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  letter-spacing: 0.12em;
+  color: var(--color-old-gold);
+}
+
+.ch-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.35rem;
+}
+
+/* Settings Modal */
+.ch-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.ch-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid rgba(107, 107, 112, 0.24);
+}
+
+.ch-settings-label {
+  font-family: var(--font-ui);
+  font-size: 0.98rem;
+  color: var(--color-paper-white);
+}
+
+.ch-settings-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.ch-settings-slider {
+  width: 148px;
+  accent-color: var(--color-old-gold);
+  cursor: pointer;
+}
+
+.ch-settings-pct {
+  min-width: 38px;
+  text-align: right;
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  color: var(--color-brush-light);
+}
+
+/* ---------- F45 CutsceneDirector ---------- */
+.ch-cutscene-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--color-ink-black);
+  overflow: hidden;
+}
+
+.ch-cutscene-viewport {
+  position: absolute;
+  inset: 0;
+}
+
+.ch-cutscene-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity 0.45s ease;
+  will-change: transform, opacity;
+}
+
+.ch-cutscene-ink-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 55;
+  pointer-events: none;
+}
+
+.ch-cutscene-subtitle {
+  position: fixed;
+  bottom: 4.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 56;
+  max-width: min(720px, 86vw);
+  margin: 0;
+  padding: 0.65rem 1.4rem;
+  text-align: center;
+  background: rgba(14, 14, 16, 0.76);
+  border-top: 1px solid rgba(201, 164, 92, 0.35);
+  border-bottom: 1px solid rgba(201, 164, 92, 0.35);
+}
+
+.ch-cutscene-subtitle--narrator {
+  font-family: var(--font-lore);
+  font-size: 1.38rem;
+  color: var(--color-paper-white);
+}
+
+.ch-cutscene-subtitle--whisper {
+  font-family: var(--font-lore);
+  font-style: italic;
+  font-size: 1.32rem;
+  color: var(--color-brush-light);
+}
+
+.ch-cutscene-subtitle--notebook {
+  font-family: var(--font-ui);
+  font-style: italic;
+  font-size: 1.18rem;
+  color: var(--color-old-gold);
+}
+
+.ch-cutscene-subtitle--boss_clean {
+  font-family: var(--font-display);
+  font-size: 1.32rem;
+  letter-spacing: 0.08em;
+  color: var(--color-paper-white);
+}
+
+.ch-cutscene-choices {
+  position: fixed;
+  bottom: 9.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 57;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.9rem;
+}
+
+.ch-cutscene-choice-btn {
+  padding: 0.65rem 1.35rem;
+  font-family: var(--font-display);
+  font-size: 0.86rem;
+  letter-spacing: 0.06em;
+  color: var(--color-old-gold);
+  background:
+    url('/assets/sprites/button-border.png') center / 100% 100% no-repeat,
+    rgba(14, 14, 16, 0.9);
+  border: none;
+  border-bottom: 1px solid var(--color-old-gold);
+  cursor: pointer;
+}
+
+.ch-cutscene-choice-btn:hover {
+  color: var(--color-paper-white);
+  border-bottom-color: var(--color-ice-cyan);
+}
+
+.ch-cutscene-skip {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.35rem;
+  z-index: 58;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.7rem;
+  background: rgba(14, 14, 16, 0.72);
+  border: 1px solid rgba(180, 176, 168, 0.25);
+}
+
+.ch-cutscene-skip-label {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--color-brush-light);
+}
+
+/* ---------- F47 Campaign Map (map.png + map-000.png) ---------- */
+.ch-map-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.5rem;
+  background: rgba(14, 14, 16, 0.94);
+  border-bottom: 1px solid rgba(201, 164, 92, 0.32);
+}
+
+.ch-map-title-group {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.ch-map-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  letter-spacing: 0.14em;
+  color: var(--color-paper-white);
+}
+
+.ch-map-feathers-badge {
+  padding: 0.24rem 0.65rem;
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+  color: var(--color-old-gold);
+  border: 1px solid rgba(201, 164, 92, 0.55);
+  background: rgba(14, 14, 16, 0.8);
+}
+
+.ch-map-top-actions {
+  display: flex;
+  gap: 0.55rem;
+}
+
+.ch-map-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 330px;
+  min-height: 0;
+}
+
+.ch-map-canvas {
+  position: relative;
+  overflow: hidden;
+  background: #141418;
+}
+
+.ch-map-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.ch-map-art--painted {
+  opacity: 0.82;
+  filter: contrast(1.06) brightness(0.84);
+}
+
+.ch-map-art--lines {
+  opacity: 0.62;
+  mix-blend-mode: screen;
+}
+
+.ch-map-route-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.ch-map-nodes-layer {
+  position: absolute;
+  inset: 0;
+}
+
+@keyframes ch-node-pulse-gold {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(201, 164, 92, 0.55); }
+  50% { box-shadow: 0 0 0 10px rgba(201, 164, 92, 0); }
+}
+
+@keyframes ch-node-pulse-blood {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(184, 29, 36, 0.72); }
+  50% { box-shadow: 0 0 0 12px rgba(184, 29, 36, 0); }
+}
+
+.ch-map-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  color: var(--color-paper-white);
+  background:
+    url('/assets/sprites/border.png') center / contain no-repeat,
+    rgba(14, 14, 16, 0.88);
+  border: 1.5px solid var(--color-brush-dark);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.ch-map-node--locked {
+  opacity: 0.45;
+  color: var(--color-brush-dark);
+}
+
+.ch-map-node--available {
+  border-color: var(--color-old-gold);
+  color: var(--color-old-gold);
+  animation: ch-node-pulse-gold 2.2s infinite;
+}
+
+.ch-map-node--infested {
+  border-color: var(--color-blood-red);
+  color: var(--color-paper-white);
+  background-color: rgba(184, 29, 36, 0.45);
+  animation: ch-node-pulse-blood 1.5s infinite;
+}
+
+.ch-map-node--cleared {
+  border-color: var(--color-brush-light);
+  color: var(--color-paper-white);
+}
+
+.ch-map-node--boss {
+  width: 48px;
+  height: 48px;
+  font-size: 1rem;
+}
+
+.ch-map-node--selected {
+  transform: translate(-50%, -50%) scale(1.18);
+  border-color: var(--color-ice-cyan);
+}
+
+.ch-map-node-marker {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.ch-map-node-marker--stolen {
+  background: var(--color-old-gold);
+  color: var(--color-ink-black);
+}
+
+.ch-map-node-marker--infested {
+  background: var(--color-blood-red);
+  color: var(--color-paper-white);
+}
+
+.ch-map-info-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.5rem 1.4rem;
+  background: rgba(14, 14, 16, 0.96);
+  border-left: 1px solid rgba(201, 164, 92, 0.32);
+}
+
+.ch-map-info-act {
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  letter-spacing: 0.12em;
+  color: var(--color-old-gold);
+}
+
+.ch-map-info-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  color: var(--color-paper-white);
+}
+
+.ch-map-info-status {
+  align-self: flex-start;
+  padding: 0.18rem 0.55rem;
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  border: 1px solid var(--color-brush-dark);
+}
+
+.ch-map-info-status--available {
+  color: var(--color-old-gold);
+  border-color: var(--color-old-gold);
+}
+
+.ch-map-info-status--infested {
+  color: var(--color-blood-red);
+  border-color: var(--color-blood-red);
+}
+
+.ch-map-info-desc {
+  margin: 0;
+  font-family: var(--font-lore);
+  font-size: 1.12rem;
+  line-height: 1.45;
+  color: var(--color-brush-light);
+}
+
+.ch-map-info-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ch-map-tag {
+  padding: 0.16rem 0.5rem;
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  color: var(--color-brush-light);
+  border: 1px solid rgba(180, 176, 168, 0.32);
+}
+
+.ch-map-tag--boss {
+  color: var(--color-blood-red);
+  border-color: var(--color-blood-red);
+}
+
+.ch-map-info-alert {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  font-family: var(--font-ui);
+  font-size: 0.9rem;
+  border-left: 2px solid var(--color-old-gold);
+  background: rgba(201, 164, 92, 0.08);
+}
+
+.ch-map-info-alert--blood {
+  border-left-color: var(--color-blood-red);
+  background: rgba(184, 29, 36, 0.14);
+}
+
+.ch-map-enter-btn {
+  margin-top: auto;
+  width: 100%;
+}
+
+/* ---------- F48 Campfire & Half-Voice ---------- */
+.ch-camp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.1rem 1.8rem;
+  border-bottom: 1px solid rgba(201, 164, 92, 0.3);
+}
+
+.ch-camp-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  letter-spacing: 0.14em;
+  color: var(--color-old-gold);
+}
+
+.ch-camp-subtitle {
+  margin: 0.25rem 0 0;
+  font-family: var(--font-lore);
+  font-style: italic;
+  font-size: 1.08rem;
+  color: var(--color-brush-light);
+}
+
+.ch-camp-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.ch-camp-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 1.25rem;
+  padding: 1.4rem 1.8rem;
+  overflow-y: auto;
+}
+
+.ch-camp-panel {
+  padding: 1.25rem;
+  background: rgba(22, 22, 26, 0.85);
+  border: 1px solid rgba(180, 176, 168, 0.2);
+}
+
+.ch-camp-section-title {
+  margin: 0 0 0.8rem;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  letter-spacing: 0.1em;
+  color: var(--color-old-gold);
+}
+
+.ch-camp-slots-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.65rem;
+  margin-bottom: 1.3rem;
+}
+
+.ch-camp-slot {
+  padding: 0.65rem;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  color: var(--color-brush-dark);
+  border: 1px dashed rgba(107, 107, 112, 0.55);
+  background: rgba(14, 14, 16, 0.65);
+}
+
+.ch-camp-slot--filled {
+  color: var(--color-paper-white);
+  border-style: solid;
+  border-color: var(--color-old-gold);
+}
+
+.ch-camp-relic-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ch-relic-card {
+  padding: 0.85rem 1rem;
+  background: rgba(14, 14, 16, 0.78);
+  border: 1px solid rgba(107, 107, 112, 0.35);
+}
+
+.ch-relic-card--equipped {
+  border-color: var(--color-old-gold);
+}
+
+.ch-relic-card--stolen {
+  border-color: var(--color-blood-red);
+  opacity: 0.78;
+}
+
+.ch-relic-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.ch-relic-name {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  color: var(--color-paper-white);
+}
+
+.ch-relic-badge {
+  padding: 0.12rem 0.45rem;
+  font-family: var(--font-display);
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+}
+
+.ch-relic-badge--gold {
+  color: var(--color-ink-black);
+  background: var(--color-old-gold);
+}
+
+.ch-relic-badge--blood {
+  color: var(--color-paper-white);
+  background: var(--color-blood-red);
+}
+
+.ch-relic-bonus {
+  margin: 0.2rem 0;
+  font-size: 0.92rem;
+  color: var(--color-paper-white);
+}
+
+.ch-relic-drawback {
+  margin: 0.15rem 0 0.6rem;
+  font-size: 0.86rem;
+  font-style: italic;
+  color: var(--color-blood-red);
+}
+
+.ch-relic-actions {
+  display: flex;
+  gap: 0.55rem;
+}
+
+.ch-camp-yarim {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.ch-camp-ember {
+  height: 76px;
+  border-radius: 4px;
+  background: radial-gradient(circle at 50% 85%, rgba(201, 164, 92, 0.34) 0%, rgba(184, 29, 36, 0.12) 45%, rgba(14, 14, 16, 0) 78%);
+}
+
+.ch-camp-quote {
+  margin: 0;
+  font-family: var(--font-lore);
+  font-style: italic;
+  font-size: 1.18rem;
+  line-height: 1.5;
+  color: var(--color-paper-white);
+}
+
+.ch-camp-yarim-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.ch-camp-yarim-result {
+  margin: 0;
+  padding: 0.7rem;
+  font-family: var(--font-lore);
+  font-style: italic;
+  color: var(--color-old-gold);
+  border-left: 2px solid var(--color-old-gold);
+}
+
+/* ---------- F49 Field Notebook ---------- */
+.ch-notebook-subtitle {
+  margin: -0.75rem 0 1rem;
+  font-family: var(--font-lore);
+  font-style: italic;
+  color: var(--color-brush-light);
+}
+
+.ch-notebook-pages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.ch-notebook-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  font-family: var(--font-lore);
+  font-size: 1.08rem;
+  background: rgba(242, 239, 233, 0.04);
+  border-left: 2px solid var(--color-brush-light);
+}
+
+.ch-notebook-empty {
+  font-family: var(--font-lore);
+  font-style: italic;
+  color: var(--color-brush-light);
+}
+
+/* ---------- F50 Lore Card & Pause & Defeat Detail ---------- */
+.ch-lore-card {
+  text-align: center;
+}
+
+.ch-lore-banner {
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  letter-spacing: 0.16em;
+  color: var(--color-brush-light);
+  margin-bottom: 0.6rem;
+}
+
+.ch-lore-art {
+  width: 196px;
+  height: 196px;
+  object-fit: contain;
+  margin: 0.35rem auto 0.85rem;
+  display: block;
+}
+
+.ch-lore-rewards {
+  list-style: none;
+  margin: 0.8rem 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.ch-lore-reward-item {
+  padding: 0.45rem 0.75rem;
+  font-family: var(--font-ui);
+  font-size: 0.96rem;
+  background: rgba(201, 164, 92, 0.08);
+  border: 1px solid rgba(201, 164, 92, 0.28);
+}
+
+.ch-lore-reward-item--gold {
+  color: var(--color-old-gold);
+}
+
+.ch-pause-card {
+  width: min(380px, 90vw);
+  text-align: center;
+}
+
+.ch-pause-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.ch-outcome-detail {
+  margin: 0;
+  max-width: 420px;
+  font-family: var(--font-lore);
+  font-style: italic;
+  font-size: 1.08rem;
+  color: var(--color-old-gold);
+}

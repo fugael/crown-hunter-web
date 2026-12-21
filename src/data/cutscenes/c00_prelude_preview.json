@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "id": "c00_prelude_preview",
+  "skippable": true,
+  "commands": [
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/menu-000.png",
+      "zDepth": -10,
+      "opacity": 0.92,
+      "durationSec": 0.6
+    },
+    {
+      "type": "inkReveal",
+      "maskCenterX": 0.5,
+      "maskCenterY": 0.45,
+      "durationSec": 1.1
+    },
+    {
+      "type": "tweenCamera",
+      "x": 0.0,
+      "y": -0.02,
+      "z": 1.07,
+      "durationSec": 2.2,
+      "easing": "easeOut"
+    },
+    {
+      "type": "playVoice",
+      "id": "act1_arrived",
+      "dryWet": 1.0,
+      "semitoneShift": 2.2,
+      "syllables": [0.22, 0.28],
+      "i18nKey": "voice.act1.arrived",
+      "durationSec": 2.4
+    },
+    {
+      "type": "showSubtitle",
+      "i18nKey": "cutscene.prelude.line1",
+      "style": "narrator",
+      "durationSec": 2.6
+    },
+    {
+      "type": "showSubtitle",
+      "i18nKey": "cutscene.prelude.line2",
+      "style": "whisper",
+      "durationSec": 2.4
+    },
+    {
+      "type": "triggerChoice",
+      "choiceId": "prelude_stance",
+      "options": [
+        { "id": "draw_bow", "i18nKey": "cutscene.prelude.choiceDraw" },
+        { "id": "listen_silence", "i18nKey": "cutscene.prelude.choiceSilent" }
+      ]
+    },
+    {
+      "type": "playSfx",
+      "id": "bow_release_hunter",
+      "filterPreset": "none"
+    },
+    {
+      "type": "handoffToGameplay",
+      "targetNodeId": 1
+    }
+  ]
+}

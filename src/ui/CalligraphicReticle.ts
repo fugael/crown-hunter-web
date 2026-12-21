@@ -2,6 +2,7 @@ import type { ArenaSnapshot } from '../core/ArenaSimulation';
 
 export interface CalligraphicReticle {
   update(snapshot: ArenaSnapshot): void;
+  setEnabled(enabled: boolean): void;
   dispose(): void;
 }
 
@@ -109,12 +110,14 @@ export function createCalligraphicReticle(
   let lastStrokeColor = '#F2EFE9';
   let lastWeak = false;
   let disposed = false;
+  let enabled = false;
 
   const isOverInteractiveUi = (target: EventTarget | null): boolean => {
     if (!(target instanceof HTMLElement)) return false;
     return (
-      target.closest('button, aside, .ch-outcome-overlay, .ch-hud-top-left, .ch-hud-bottom-center') !==
-      null
+      target.closest(
+        'button, aside, .ch-screen, .ch-modal-backdrop, .ch-cutscene-overlay, .ch-outcome-overlay, .ch-hud-top-left, .ch-hud-bottom-center',
+      ) !== null
     );
   };
 
@@ -122,7 +125,7 @@ export function createCalligraphicReticle(
     if (disposed) return;
     pointerX = event.clientX;
     pointerY = event.clientY;
-    pointerInsideCanvas = !isOverInteractiveUi(event.target);
+    pointerInsideCanvas = enabled && !isOverInteractiveUi(event.target);
     wrap.hidden = !pointerInsideCanvas;
     if (pointerInsideCanvas) {
       wrap.style.transform = `translate3d(${pointerX - 28}px, ${pointerY - 28}px, 0)`;
@@ -160,7 +163,7 @@ export function createCalligraphicReticle(
   };
 
   const update = (snapshot: ArenaSnapshot): void => {
-    if (disposed || !pointerInsideCanvas) return;
+    if (disposed || !enabled || !pointerInsideCanvas) return;
 
     const { drawRatio, sweetSpotActive, phase, tremorAngleRad, overdrawSpreadDeg } =
       snapshot.charge;
@@ -222,5 +225,13 @@ export function createCalligraphicReticle(
     wrap.remove();
   };
 
-  return { update, dispose };
+  const setEnabled = (nextEnabled: boolean): void => {
+    enabled = nextEnabled;
+    if (!enabled) {
+      pointerInsideCanvas = false;
+      wrap.hidden = true;
+    }
+  };
+
+  return { update, setEnabled, dispose };
 }

@@ -30,6 +30,8 @@ export const AudioAndDisplaySettingsSchema = z.object({
   voiceVolume: z.number().min(0).max(1),
   muted: z.boolean(),
   shaderEnabled: z.boolean(),
+  shaderIntensity: z.number().min(0).max(1).default(1),
+  screenShakeIntensity: z.number().min(0).max(1).default(1),
 });
 
 export const StolenRelicStateSchema = z.object({
@@ -122,6 +124,8 @@ export function createDefaultSaveData(): SaveData {
       voiceVolume: 0.92,
       muted: false,
       shaderEnabled: true,
+      shaderIntensity: 1,
+      screenShakeIntensity: 1,
     },
     unlockedIronQuiverMode: campaign.unlockedIronQuiverMode,
   };

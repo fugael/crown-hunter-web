@@ -4,9 +4,13 @@ import { subscribeLocale, t } from './i18n';
 
 export interface ArenaHud {
   update(snapshot: ArenaSnapshot): void;
+  setVisible(visible: boolean): void;
+  setDefeatDetails(detailText: string | null): void;
+  setUseExternalVictoryCard(enabled: boolean): void;
   onSelectNode(cb: (nodeId: number) => void): void;
   onSelectBow(cb: (bowId: BowId) => void): void;
   onRetry(cb: () => void): void;
+  onReturnMap(cb: () => void): void;
   onToggleMute(cb: () => void): void;
   setMuted(muted: boolean): void;
   showWhisper(text: string, durationSec?: number): void;
@@ -38,7 +42,9 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   let selectNodeCb: ((nodeId: number) => void) | null = null;
   let selectBowCb: ((bowId: BowId) => void) | null = null;
   let retryCb: (() => void) | null = null;
+  let returnMapCb: (() => void) | null = null;
   let toggleMuteCb: (() => void) | null = null;
+  let useExternalVictoryCard = false;
   let isMuted = false;
   let whisperHideTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -162,15 +168,27 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   const outcomeTitle = document.createElement('h2');
   outcomeTitle.className = 'ch-outcome-title';
 
+  const outcomeDetail = document.createElement('p');
+  outcomeDetail.className = 'ch-outcome-detail';
+  outcomeDetail.hidden = true;
+
   const outcomeActions = document.createElement('div');
   outcomeActions.className = 'ch-outcome-actions';
 
   const retryButton = document.createElement('button');
   retryButton.type = 'button';
-  retryButton.className = 'ch-outcome-btn';
+  retryButton.className = 'ch-outcome-btn ch-outcome-btn--gold';
   retryButton.textContent = t('combat.retryPrompt');
   retryButton.addEventListener('click', () => {
     retryCb?.();
+  });
+
+  const returnMapButton = document.createElement('button');
+  returnMapButton.type = 'button';
+  returnMapButton.className = 'ch-outcome-btn';
+  returnMapButton.textContent = t('pause.returnMap');
+  returnMapButton.addEventListener('click', () => {
+    returnMapCb?.();
   });
 
   const nextNodeButton = document.createElement('button');
@@ -183,8 +201,8 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     selectNodeCb?.(nextId);
   });
 
-  outcomeActions.append(retryButton, nextNodeButton);
-  outcomeCard.append(outcomeImage, outcomeTitle, outcomeActions);
+  outcomeActions.append(retryButton, returnMapButton, nextNodeButton);
+  outcomeCard.append(outcomeImage, outcomeTitle, outcomeDetail, outcomeActions);
   outcomeOverlay.append(outcomeCard);
 
   // Top-right minimal Mute button [M]
@@ -228,6 +246,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       }
     }
     retryButton.textContent = t('combat.retryPrompt');
+    returnMapButton.textContent = t('pause.returnMap');
     nextNodeButton.textContent = t('hud.nextNode');
     muteButton.textContent = isMuted ? t('audio.unmute') : t('audio.mute');
     // Force localized dynamic strings to refresh on next/current snapshot
@@ -388,6 +407,8 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
         outcomeTitle.textContent = t('hud.defeatTitle');
         outcomeTitle.className = 'ch-outcome-title ch-outcome-title--defeat';
         nextNodeButton.hidden = true;
+      } else if (useExternalVictoryCard) {
+        outcomeOverlay.hidden = true;
       } else {
         outcomeOverlay.hidden = false;
         outcomeImage.hidden = true;
@@ -432,8 +453,29 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     root.remove();
   };
 
+  const setVisible = (visible: boolean): void => {
+    root.hidden = !visible;
+  };
+
+  const setDefeatDetails = (detailText: string | null): void => {
+    if (detailText) {
+      outcomeDetail.hidden = false;
+      outcomeDetail.textContent = detailText;
+    } else {
+      outcomeDetail.hidden = true;
+      outcomeDetail.textContent = '';
+    }
+  };
+
+  const setUseExternalVictoryCard = (enabled: boolean): void => {
+    useExternalVictoryCard = enabled;
+  };
+
   return {
     update,
+    setVisible,
+    setDefeatDetails,
+    setUseExternalVictoryCard,
     onSelectNode: (cb) => {
       selectNodeCb = cb;
     },
@@ -442,6 +484,9 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     },
     onRetry: (cb) => {
       retryCb = cb;
+    },
+    onReturnMap: (cb) => {
+      returnMapCb = cb;
     },
     onToggleMute: (cb) => {
       toggleMuteCb = cb;

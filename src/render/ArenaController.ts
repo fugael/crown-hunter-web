@@ -13,13 +13,16 @@ import type { ArenaHazard } from '../core/combat/EnvironmentHazardSystem';
 import {
   type BowId,
   type CrowId,
+  type EncounterProfile,
   parseBowsConfig,
   parseCrowsConfig,
   parseEncountersConfig,
+  parseRelicsConfig,
 } from '../core/schemas/gameDataSchemas';
 import bowsRaw from '../data/bows.json';
 import crowsRaw from '../data/crows.json';
 import encountersRaw from '../data/encounters.json';
+import relicsRaw from '../data/relics.json';
 import { type ArcherRig, createArcherRig } from './ArcherRig';
 import {
   type ArenaInputController,
@@ -52,20 +55,35 @@ const INK_BLACK_HEX = 0x0e0e10;
 
 const EMPTY_EMBEDDED: readonly EmbeddedArrowRecord[] = Object.freeze([]);
 
+export interface ArenaLaunchContext {
+  readonly unlockedBows?: readonly BowId[];
+  readonly disruptorUnlocked?: boolean;
+  readonly equippedRelicIds?: readonly string[];
+  readonly upgradedRelicIds?: readonly string[];
+  readonly stolenRelicId?: string | null;
+  readonly corruptionLevel?: number;
+}
+
 export interface ArenaControllerOptions {
   initialNodeId?: number;
   unlockAllForPlaytest?: boolean;
   onSnapshot?: (snapshot: ArenaSnapshot) => void;
   audio?: ArenaAudioBridge;
   onWhisper?: WhisperCallback;
+  onOutcome?: (event: { nodeId: number; outcome: 'victory' | 'defeat' }) => void;
+  onRelicRecovered?: (relicId: string) => void;
 }
 
 export interface ArenaController {
   start(): Promise<void>;
   update(rawDt: number): void;
-  switchNode(nodeId: number): void;
+  switchNode(nodeId: number, context?: ArenaLaunchContext): void;
   selectBow(bowId: BowId): void;
-  retry(): void;
+  setPaused(paused: boolean): void;
+  setScreenShakeIntensity(scale: number): void;
+  setUnlockAllForPlaytest(enabled: boolean): void;
+  isUnlockAllForPlaytest(): boolean;
+  retry(context?: ArenaLaunchContext): void;
   dispose(): void;
 }
 
@@ -82,6 +100,25 @@ interface HazardVisualEntry {
 const bowsConfig = parseBowsConfig(bowsRaw);
 const crowsConfig = parseCrowsConfig(crowsRaw);
 const encountersConfig = parseEncountersConfig(encountersRaw);
+const relicsConfig = parseRelicsConfig(relicsRaw);
+
+function resolveEncounterForNode(nodeId: number): EncounterProfile {
+  const exact = encountersConfig.encounters.find((e) => e.nodeId === nodeId);
+  if (exact) return exact;
+  // Clean fallback template for Act II/III nodes (5..12) before EPOCH 6-8 bespoke encounters
+  const templateIndex = (Math.max(1, nodeId) - 1) % encountersConfig.encounters.length;
+  const template = encountersConfig.encounters[templateIndex]!;
+  const act = nodeId <= 4 ? 1 : nodeId <= 8 ? 2 : 3;
+  return {
+    ...template,
+    nodeId,
+    act,
+    localeKey: `node.${nodeId}`,
+    mirrorHorizontal: nodeId % 3 === 0,
+    maxActiveTokens: act >= 2 ? 2 : template.maxActiveTokens,
+    windEnabled: nodeId >= 2,
+  };
+}
 
 function buildHazardVisual(hazard: ArenaHazard): HazardVisualEntry {
   const group = new THREE.Group();
@@ -181,7 +218,10 @@ export function createArenaController(
   diorama: DioramaScene,
   options: ArenaControllerOptions = {},
 ): ArenaController {
-  const unlockAllForPlaytest = options.unlockAllForPlaytest ?? true;
+  let unlockAllForPlaytest = options.unlockAllForPlaytest ?? false;
+  let paused = false;
+  let screenShakeIntensity = 1.0;
+  let currentLaunchContext: ArenaLaunchContext = {};
   const atlasLoader: SpriteAtlasLoader = createSpriteAtlasLoader(
     diorama.loadTexture4K,
   );
@@ -425,13 +465,27 @@ export function createArenaController(
         shakeIntensity = Math.max(shakeIntensity, 0.3);
       }),
     );
+
+    simUnsubscribes.push(
+      sim.events.on('arena:outcome', (e) => {
+        options.onOutcome?.({ nodeId: currentNodeId, outcome: e.outcome });
+      }),
+    );
+
+    simUnsubscribes.push(
+      sim.events.on('relic:recovered', (e) => {
+        options.onRelicRecovered?.(e.relicId);
+      }),
+    );
   };
 
-  const buildSimulation = (nodeId: number): void => {
+  const buildSimulation = (
+    nodeId: number,
+    context: ArenaLaunchContext = currentLaunchContext,
+  ): void => {
     simGeneration += 1;
-    const encounter =
-      encountersConfig.encounters.find((e) => e.nodeId === nodeId) ??
-      encountersConfig.encounters[0]!;
+    currentLaunchContext = { ...context };
+    const encounter = resolveEncounterForNode(nodeId);
 
     currentNodeId = encounter.nodeId;
     currentFacingX = encounter.mirrorHorizontal ? -1 : 1;
@@ -445,11 +499,14 @@ export function createArenaController(
     worldAimAngleRad = currentFacingX === 1 ? 0.2 : Math.PI - 0.2;
     localAimAngleRad = 0.2;
 
-    baseCorruption = 0;
+    baseCorruption = Math.max(0, Math.min(1, context.corruptionLevel ?? 0));
     corruptionSpike = 0;
     flashFramesRemaining = 0;
     shakeIntensity = 0;
-    diorama.postProcess.setUniforms({ uCorruption: 0, uNegativeFlash: 0 });
+    diorama.postProcess.setUniforms({
+      uCorruption: baseCorruption,
+      uNegativeFlash: 0,
+    });
     firedArrowMeta.clear();
 
     alignPlatformForFacing(encounter.mirrorHorizontal);
@@ -476,8 +533,14 @@ export function createArenaController(
       hunterOrigin: { x: hunterOriginX, y: hunterOriginY },
       initialUnlockedBows: unlockAllForPlaytest
         ? ['hunter', 'willow', 'bone']
-        : undefined,
-      initiallyUnlockDisruptor: unlockAllForPlaytest ? true : undefined,
+        : context.unlockedBows,
+      initiallyUnlockDisruptor: unlockAllForPlaytest
+        ? true
+        : context.disruptorUnlocked,
+      equippedRelicIds: context.equippedRelicIds,
+      upgradedRelicIds: context.upgradedRelicIds,
+      relicsConfig,
+      stolenRelicId: context.stolenRelicId ?? null,
     });
 
     simulation = sim;
@@ -532,8 +595,12 @@ export function createArenaController(
     if (nextBow) simulation.selectBow(nextBow);
   };
 
-  const retry = (): void => {
+  const retry = (context?: ArenaLaunchContext): void => {
     if (!simulation) return;
+    if (context) {
+      buildSimulation(currentNodeId, context);
+      return;
+    }
     simGeneration += 1;
     clearCrowRigs();
     firedArrowMeta.clear();
@@ -543,14 +610,17 @@ export function createArenaController(
     corruptionSpike = 0;
     flashFramesRemaining = 0;
     shakeIntensity = 0;
-    diorama.postProcess.setUniforms({ uCorruption: 0, uNegativeFlash: 0 });
+    diorama.postProcess.setUniforms({
+      uCorruption: baseCorruption,
+      uNegativeFlash: 0,
+    });
     syncShotOriginFromMuzzle();
     syncHazardVisuals(simulation.getSnapshot().hazards);
   };
 
-  const switchNode = (nodeId: number): void => {
+  const switchNode = (nodeId: number, context?: ArenaLaunchContext): void => {
     if (disposed) return;
-    buildSimulation(nodeId);
+    buildSimulation(nodeId, context ?? currentLaunchContext);
   };
 
   const start = async (): Promise<void> => {
@@ -600,10 +670,12 @@ export function createArenaController(
           diorama.setParallaxTarget(normX, normY);
         },
         onDrawStart: () => {
+          if (paused) return;
           syncShotOriginFromMuzzle();
           simulation?.beginDraw();
         },
         onDrawRelease: () => {
+          if (paused) return;
           syncShotOriginFromMuzzle();
           simulation?.releaseShot();
         },
@@ -611,6 +683,7 @@ export function createArenaController(
           simulation?.cancelDraw();
         },
         onDisruptorFire: () => {
+          if (paused) return;
           syncShotOriginFromMuzzle();
           const fired = simulation?.fireDisruptor(worldAimAngleRad);
           if (fired) {
@@ -618,15 +691,19 @@ export function createArenaController(
           }
         },
         onSelectBow: (bowId) => {
+          if (paused) return;
           selectBow(bowId);
         },
         onCycleBow: (dir) => {
+          if (paused) return;
           cycleBow(dir);
         },
         onFocusChange: (active) => {
+          if (paused && active) return;
           simulation?.setFocusActive(active);
         },
         onRetry: () => {
+          if (paused) return;
           retry();
         },
       },
@@ -635,6 +712,10 @@ export function createArenaController(
 
   const update = (rawDt: number): void => {
     if (disposed || !simulation) return;
+    if (paused) {
+      diorama.renderFrame(elapsedSec);
+      return;
+    }
     const safeDt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.1) : 0;
     elapsedSec += safeDt;
 
@@ -781,8 +862,9 @@ export function createArenaController(
     // Camera parallax + subtle shake decay
     diorama.update(safeDt);
     if (shakeIntensity > 0.001) {
-      const sx = Math.sin(elapsedSec * 67) * shakeIntensity;
-      const sy = Math.cos(elapsedSec * 83) * shakeIntensity;
+      const scaledShake = shakeIntensity * screenShakeIntensity;
+      const sx = Math.sin(elapsedSec * 67) * scaledShake;
+      const sy = Math.cos(elapsedSec * 83) * scaledShake;
       diorama.camera.position.x += sx;
       diorama.camera.position.y += sy;
       shakeIntensity = Math.max(0, shakeIntensity - safeDt * 1.4);
@@ -815,6 +897,23 @@ export function createArenaController(
     update,
     switchNode,
     selectBow,
+    setPaused: (nextPaused: boolean) => {
+      paused = nextPaused;
+      if (paused) {
+        simulation?.cancelDraw();
+        simulation?.setFocusActive(false);
+      }
+    },
+    setScreenShakeIntensity: (scale: number) => {
+      screenShakeIntensity = Number.isFinite(scale)
+        ? Math.max(0, Math.min(1, scale))
+        : 1;
+    },
+    setUnlockAllForPlaytest: (enabled: boolean) => {
+      unlockAllForPlaytest = enabled;
+      buildSimulation(currentNodeId, currentLaunchContext);
+    },
+    isUnlockAllForPlaytest: () => unlockAllForPlaytest,
     retry,
     dispose,
   };

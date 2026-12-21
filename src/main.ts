@@ -6,16 +6,39 @@ import {
   createArenaAudioBridge,
 } from './audio/ArenaAudioBridge';
 import type { AudioChannel } from './audio/AudioEngine';
+import type { SfxId } from './audio/SfxLibrary';
+import type { AudioAndDisplaySettings } from './core/save/SaveManager';
+import preludeCutsceneRaw from './data/cutscenes/c00_prelude_preview.json';
 import {
   type ArenaController,
+  type ArenaLaunchContext,
   createArenaController,
 } from './render/ArenaController';
+import {
+  type CutsceneDirector,
+  createCutsceneDirector,
+} from './render/CutsceneDirector';
 import { type DioramaScene, createDioramaScene } from './render/DioramaScene';
+import { type AppShell, createAppShell } from './ui/AppShell';
 import { type ArenaHud, createArenaHud } from './ui/ArenaHud';
+import { createBrowserStorageAdapter } from './ui/BrowserStorageAdapter';
 import {
   type CalligraphicReticle,
   createCalligraphicReticle,
 } from './ui/CalligraphicReticle';
+import { type CampUI, createCampUI } from './ui/CampUI';
+import { type CampaignMapUI, createCampaignMapUI } from './ui/CampaignMapUI';
+import {
+  type FieldNotebookUI,
+  createFieldNotebookUI,
+} from './ui/FieldNotebookUI';
+import { type LoreCardUI, createLoreCardUI } from './ui/LoreCardUI';
+import { type MainMenuUI, createMainMenuUI } from './ui/MainMenuUI';
+import { type PauseMenuUI, createPauseMenuUI } from './ui/PauseMenuUI';
+import {
+  type SettingsModal,
+  createSettingsModal,
+} from './ui/SettingsModal';
 import {
   type TranslationKey,
   getLocale,
@@ -36,7 +59,21 @@ if (app) {
   let reticle: CalligraphicReticle | null = null;
   let audio: ArenaAudioBridge | null = null;
   let controller: ArenaController | null = null;
+  let cutsceneDirector: CutsceneDirector | null = null;
+  let mainMenu: MainMenuUI | null = null;
+  let campaignMap: CampaignMapUI | null = null;
+  let campUI: CampUI | null = null;
+  let notebookUI: FieldNotebookUI | null = null;
+  let loreCardUI: LoreCardUI | null = null;
+  let pauseMenuUI: PauseMenuUI | null = null;
+  let settingsModal: SettingsModal | null = null;
   let rafId = 0;
+
+  const shell: AppShell = createAppShell(createBrowserStorageAdapter());
+
+  // Restore saved locale before mounting UI screens
+  setLocale(shell.getSettings().locale);
+  document.documentElement.lang = getLocale();
 
   try {
     diorama = createDioramaScene(stage);
@@ -49,38 +86,320 @@ if (app) {
 
   if (diorama) {
     const activeDiorama = diorama;
-    hud = createArenaHud(stage);
-    reticle = createCalligraphicReticle(stage);
-    audio = createArenaAudioBridge();
+    audio = createArenaAudioBridge({
+      initialVolumes: {
+        master: shell.getSettings().masterVolume,
+        sfx: shell.getSettings().sfxVolume,
+        ambience: shell.getSettings().ambienceVolume,
+        voice: shell.getSettings().voiceVolume,
+      },
+      initialMuted: shell.getSettings().muted,
+    });
     const activeAudio = audio;
+
+    hud = createArenaHud(stage);
+    hud.setUseExternalVictoryCard(true);
+    hud.setVisible(false);
+
+    reticle = createCalligraphicReticle(stage);
+    reticle.setEnabled(false);
 
     const showLocalizedWhisper = (localeKey: string, durationSec: number): void => {
       const translated = t(localeKey as TranslationKey);
       hud?.showWhisper(translated, durationSec);
     };
 
+    const buildLaunchContext = (nodeId: number): ArenaLaunchContext => {
+      const snap = shell.getCampaignSnapshot();
+      const stolenHere =
+        snap.stolenRelicState && snap.stolenRelicState.nodeId === nodeId
+          ? snap.stolenRelicState.relicId
+          : null;
+      return {
+        unlockedBows: snap.unlockedBowIds,
+        disruptorUnlocked: snap.disruptorUnlocked,
+        equippedRelicIds: snap.equippedRelicIds,
+        upgradedRelicIds: snap.upgradedRelicIds,
+        stolenRelicId: stolenHere,
+        corruptionLevel: snap.corruptionLevel,
+      };
+    };
+
+    const applyAudioAndDisplaySettings = (next: AudioAndDisplaySettings): void => {
+      const saved = shell.applySettings(next);
+      activeAudio.engine.setChannelVolume('master', saved.masterVolume);
+      activeAudio.engine.setChannelVolume('sfx', saved.sfxVolume);
+      activeAudio.engine.setChannelVolume('ambience', saved.ambienceVolume);
+      activeAudio.engine.setChannelVolume('voice', saved.voiceVolume);
+      activeAudio.engine.setMuted(saved.muted);
+      activeDiorama.postProcess.setEnabled(saved.shaderEnabled);
+      activeDiorama.postProcess.setUniforms({
+        uPaperGrainStrength: 0.052 * saved.shaderIntensity,
+        uLineBoilStrength: 0.0014 * saved.shaderIntensity,
+        uVignetteStrength: 0.28 * saved.shaderIntensity,
+      });
+      controller?.setScreenShakeIntensity(saved.screenShakeIntensity);
+    };
+
+    let pauseAudioBaseMaster = shell.getSettings().masterVolume;
+    let isArenaPaused = false;
+
+    const setArenaPaused = (paused: boolean): void => {
+      if (isArenaPaused === paused) return;
+      isArenaPaused = paused;
+      controller?.setPaused(paused);
+      reticle?.setEnabled(!paused && shell.getScreen() === 'arena');
+      if (paused) {
+        pauseAudioBaseMaster = activeAudio.engine.getChannelVolume('master');
+        activeAudio.engine.setChannelVolume('master', pauseAudioBaseMaster * 0.35);
+        pauseMenuUI?.open();
+      } else {
+        activeAudio.engine.setChannelVolume('master', pauseAudioBaseMaster);
+        pauseMenuUI?.close();
+      }
+    };
+
+    const hideAllPrimaryScreens = (): void => {
+      mainMenu?.hide();
+      campaignMap?.hide();
+      campUI?.hide();
+      loreCardUI?.hide();
+      pauseMenuUI?.close();
+      hud?.setVisible(false);
+      reticle?.setEnabled(false);
+    };
+
+    const openMainMenu = (): void => {
+      setArenaPaused(false);
+      cutsceneDirector?.cancel();
+      hideAllPrimaryScreens();
+      controller?.setPaused(true);
+      shell.setScreen('main_menu');
+      mainMenu?.show({
+        hasSave: shell.hasExistingSave(),
+        unlockedIronQuiverMode: shell.getCampaignSnapshot().unlockedIronQuiverMode,
+      });
+    };
+
+    const openCampaignMap = (): void => {
+      setArenaPaused(false);
+      cutsceneDirector?.cancel();
+      hideAllPrimaryScreens();
+      controller?.setPaused(true);
+      shell.setScreen('campaign_map');
+      campaignMap?.show(
+        shell.getCampaignSnapshot(),
+        shell.hasUnreadNotebookEntries(),
+      );
+    };
+
+    const openCamp = (): void => {
+      setArenaPaused(false);
+      hideAllPrimaryScreens();
+      controller?.setPaused(true);
+      shell.setScreen('camp');
+      campUI?.show(shell.getCampaignSnapshot());
+    };
+
+    const enterArenaNode = (nodeId: number): void => {
+      setArenaPaused(false);
+      cutsceneDirector?.cancel();
+      hideAllPrimaryScreens();
+      shell.setScreen('arena');
+      hud?.setDefeatDetails(null);
+      hud?.setVisible(true);
+      reticle?.setEnabled(true);
+      controller?.switchNode(nodeId, buildLaunchContext(nodeId));
+      controller?.setPaused(false);
+    };
+
+    const playPreludeCutscene = (onCompleteNodeId = 1): void => {
+      setArenaPaused(false);
+      hideAllPrimaryScreens();
+      controller?.setPaused(true);
+      shell.setScreen('cutscene');
+      cutsceneDirector?.play(preludeCutsceneRaw, {
+        onPlaySfx: (id) => {
+          activeAudio.engine.unlock();
+          activeAudio.sfx.play(id as SfxId);
+        },
+        onPlayVoice: (params) => {
+          activeAudio.engine.unlock();
+          activeAudio.crowVoice.playPhrase({
+            dryWet: params.dryWet,
+            semitoneShift: params.semitoneShift,
+            syllables: params.syllables,
+          });
+        },
+        onFinish: (result) => {
+          enterArenaNode(result.handoffNodeId ?? onCompleteNodeId);
+        },
+      });
+    };
+
+    const openNotebook = (): void => {
+      const snap = shell.getCampaignSnapshot();
+      notebookUI?.open(snap.discoveredNotebookEntries, shell.getSeenNotebookCount());
+      shell.markNotebookSeen();
+      if (campaignMap?.isVisible()) {
+        campaignMap.show(shell.getCampaignSnapshot(), false);
+      }
+    };
+
     controller = createArenaController(activeDiorama, {
       initialNodeId: 1,
-      unlockAllForPlaytest: true,
+      unlockAllForPlaytest: false,
       audio: activeAudio,
       onWhisper: showLocalizedWhisper,
       onSnapshot: (snapshot) => {
         hud?.update(snapshot);
         reticle?.update(snapshot);
       },
+      onOutcome: ({ nodeId, outcome }) => {
+        if (shell.getScreen() !== 'arena') return;
+        if (outcome === 'victory') {
+          const result = shell.recordArenaVictory(nodeId);
+          controller?.setPaused(true);
+          reticle?.setEnabled(false);
+          loreCardUI?.showVictory(result);
+        } else {
+          const defeat = shell.recordArenaDefeat(nodeId);
+          if (defeat.stolenRelicId) {
+            const relicName = t(
+              `relic.${defeat.stolenRelicId}.name` as TranslationKey,
+            );
+            hud?.setDefeatDetails(
+              t('lore.defeatRelicStolen', { relic: relicName }),
+            );
+          } else if (defeat.infestedNodeId !== null) {
+            hud?.setDefeatDetails(
+              t('lore.defeatNodeInfested', { node: defeat.infestedNodeId }),
+            );
+          } else {
+            hud?.setDefeatDetails(t('lore.defeatRetryHint'));
+          }
+        }
+      },
+      onRelicRecovered: (relicId) => {
+        shell.recordMidCombatRelicRecovery();
+        const relicName = t(`relic.${relicId}.name` as TranslationKey);
+        hud?.showWhisper(t('lore.recoveredRelic', { relic: relicName }), 3.4);
+      },
+    });
+
+    // Mount all F45-F50 screens
+    cutsceneDirector = createCutsceneDirector(stage);
+
+    mainMenu = createMainMenuUI(stage, {
+      onContinue: () => {
+        shell.continueExpedition();
+        openCampaignMap();
+      },
+      onNewGame: () => {
+        shell.startNewExpedition();
+        playPreludeCutscene(1);
+      },
+      onPlayPrelude: () => {
+        playPreludeCutscene(1);
+      },
+      onOpenSettings: () => {
+        settingsModal?.open(shell.getSettings());
+      },
+    });
+
+    campaignMap = createCampaignMapUI(stage, {
+      onEnterNode: (nodeId) => {
+        enterArenaNode(nodeId);
+      },
+      onOpenCamp: () => {
+        openCamp();
+      },
+      onOpenNotebook: () => {
+        openNotebook();
+      },
+      onBackToMenu: () => {
+        openMainMenu();
+      },
+    });
+
+    campUI = createCampUI(stage, {
+      onEquipRelic: (relicId) => {
+        shell.equipRelic(relicId);
+        campUI?.show(shell.getCampaignSnapshot());
+      },
+      onUnequipRelic: (relicId) => {
+        shell.unequipRelic(relicId);
+        campUI?.show(shell.getCampaignSnapshot());
+      },
+      onUpgradeRelic: (relicId) => {
+        shell.upgradeRelic(relicId);
+        campUI?.show(shell.getCampaignSnapshot());
+      },
+      onYarimSesChoice: (choice) => {
+        shell.resolveYarimSesChoice(choice);
+        campUI?.show(shell.getCampaignSnapshot());
+      },
+      onBackToMap: () => {
+        openCampaignMap();
+      },
+    });
+
+    loreCardUI = createLoreCardUI(stage, {
+      onReturnMap: () => {
+        openCampaignMap();
+      },
+      onNextNode: (nextNodeId) => {
+        enterArenaNode(nextNodeId);
+      },
+    });
+
+    pauseMenuUI = createPauseMenuUI(stage, {
+      onResume: () => {
+        setArenaPaused(false);
+      },
+      onOpenSettings: () => {
+        settingsModal?.open(shell.getSettings());
+      },
+      onOpenNotebook: () => {
+        openNotebook();
+      },
+      onReturnMap: () => {
+        openCampaignMap();
+      },
+      onMainMenu: () => {
+        openMainMenu();
+      },
+    });
+
+    notebookUI = createFieldNotebookUI(stage);
+    settingsModal = createSettingsModal(stage, {
+      onChange: (next) => {
+        applyAudioAndDisplaySettings(next);
+      },
     });
 
     hud.onSelectNode((nodeId) => {
-      controller?.switchNode(nodeId);
+      enterArenaNode(nodeId);
     });
     hud.onSelectBow((bowId) => {
       controller?.selectBow(bowId);
     });
     hud.onRetry(() => {
-      controller?.retry();
+      hud?.setDefeatDetails(null);
+      const nodeId = Math.max(
+        1,
+        shell.getCampaignSnapshot().unlockedNodeIds[
+          shell.getCampaignSnapshot().unlockedNodeIds.length - 1
+        ] ?? 1,
+      );
+      controller?.retry(buildLaunchContext(nodeId));
+    });
+    hud.onReturnMap(() => {
+      openCampaignMap();
     });
     hud.onToggleMute(() => {
-      activeAudio.engine.toggleMuted();
+      const nextMuted = activeAudio.engine.toggleMuted();
+      shell.applySettings({ ...shell.getSettings(), muted: nextMuted });
     });
 
     const unsubAudio = activeAudio.engine.subscribe((audioState) => {
@@ -88,16 +407,22 @@ if (app) {
     });
     hud.setMuted(activeAudio.engine.isMuted());
 
+    // Apply initial persisted display & audio settings
+    applyAudioAndDisplaySettings(shell.getSettings());
+
+    // Start Three.js diorama & rig assets in background, paused until Arena is entered
+    controller.setPaused(true);
     void controller.start().catch(() => {
       // Surface startup errors safely without crashing page shell.
     });
+    openMainMenu();
 
     const onResize = (): void => {
       activeDiorama.resize(window.innerWidth, window.innerHeight);
     };
     window.addEventListener('resize', onResize, { passive: true });
 
-    // Compact Technical / Shader / Locale Strip — HIDDEN by default (toggle with F3)
+    // Compact Technical / Dev / Shader / Audio Strip — HIDDEN by default (toggle with F3)
     const debugStrip = document.createElement('aside');
     debugStrip.className = 'ch-debug-strip';
     debugStrip.hidden = true;
@@ -106,23 +431,65 @@ if (app) {
     stripToggle.type = 'button';
     stripToggle.className = 'ch-debug-toggle';
 
-    const onDebugKeyDown = (event: KeyboardEvent): void => {
+    const onGlobalKeyDown = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null;
+      const inInput =
+        target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
+
       if (event.code === 'F3') {
         event.preventDefault();
         debugStrip.hidden = !debugStrip.hidden;
-      } else if (
+        return;
+      }
+
+      if (event.code === 'Escape') {
+        if (settingsModal?.isOpen()) {
+          event.preventDefault();
+          settingsModal.close();
+          return;
+        }
+        if (notebookUI?.isOpen()) {
+          event.preventDefault();
+          notebookUI.close();
+          return;
+        }
+        if (shell.getScreen() === 'arena' && !loreCardUI?.isVisible()) {
+          event.preventDefault();
+          setArenaPaused(!isArenaPaused);
+          return;
+        }
+      }
+
+      if (event.code === 'Tab' && !inInput) {
+        const screen = shell.getScreen();
+        if (
+          screen === 'campaign_map' ||
+          screen === 'camp' ||
+          (screen === 'arena' && isArenaPaused)
+        ) {
+          event.preventDefault();
+          if (notebookUI?.isOpen()) {
+            notebookUI.close();
+          } else {
+            openNotebook();
+          }
+          return;
+        }
+      }
+
+      if (
         event.code === 'KeyM' &&
+        !inInput &&
         !event.ctrlKey &&
         !event.altKey &&
         !event.metaKey
       ) {
-        const target = event.target as HTMLElement | null;
-        if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
         event.preventDefault();
-        activeAudio.engine.toggleMuted();
+        const nextMuted = activeAudio.engine.toggleMuted();
+        shell.applySettings({ ...shell.getSettings(), muted: nextMuted });
       }
     };
-    window.addEventListener('keydown', onDebugKeyDown);
+    window.addEventListener('keydown', onGlobalKeyDown);
 
     const panel = document.createElement('div');
     panel.className = 'ch-debug-panel';
@@ -169,8 +536,25 @@ if (app) {
 
     shaderBtn.addEventListener('click', () => {
       const next = !activeDiorama.postProcess.isEnabled();
-      activeDiorama.postProcess.setEnabled(next);
+      applyAudioAndDisplaySettings({
+        ...shell.getSettings(),
+        shaderEnabled: next,
+      });
       updateShaderLabel();
+    });
+
+    const devUnlockBtn = document.createElement('button');
+    devUnlockBtn.type = 'button';
+    devUnlockBtn.className = 'ch-debug-btn';
+    const updateDevUnlockLabel = (): void => {
+      devUnlockBtn.textContent = controller?.isUnlockAllForPlaytest()
+        ? t('debug.unlockAllOn')
+        : t('debug.unlockAllOff');
+    };
+    devUnlockBtn.addEventListener('click', () => {
+      const next = !(controller?.isUnlockAllForPlaytest() ?? false);
+      controller?.setUnlockAllForPlaytest(next);
+      updateDevUnlockLabel();
     });
 
     const localeBtn = document.createElement('button');
@@ -208,7 +592,9 @@ if (app) {
       slider.type = 'range';
       slider.min = '0';
       slider.max = '100';
-      slider.value = Math.round(activeAudio.engine.getChannelVolume(def.channel) * 100).toString();
+      slider.value = Math.round(
+        activeAudio.engine.getChannelVolume(def.channel) * 100,
+      ).toString();
       slider.className = 'ch-debug-slider';
       slider.addEventListener('input', () => {
         activeAudio.engine.setChannelVolume(def.channel, Number(slider.value) / 100);
@@ -233,19 +619,40 @@ if (app) {
       activeAudio.testCrowDsp(0.0, showLocalizedWhisper);
     });
 
+    // Quick Dev Jump buttons (Nodes 1..4) without corrupting save flow
+    const jumpRow = document.createElement('div');
+    jumpRow.className = 'ch-debug-jump-row';
+    const jumpLabel = document.createElement('span');
+    jumpLabel.className = 'ch-debug-slider-label';
+    jumpRow.appendChild(jumpLabel);
+    for (const nodeId of [1, 2, 3, 4]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ch-debug-jump-btn';
+      btn.textContent = `${nodeId}`;
+      btn.addEventListener('click', () => {
+        enterArenaNode(nodeId);
+      });
+      jumpRow.appendChild(btn);
+    }
+
     const updateLocalizedDebugLabels = (): void => {
       document.documentElement.lang = getLocale();
       stripToggle.textContent = t('debug.panelToggle');
       localeBtn.textContent = `${t('menu.language')}: ${getLocale().toUpperCase()}`;
       dspCrowBtn.textContent = t('debug.dspTestCrow');
       dspCleanBtn.textContent = t('debug.dspTestClean');
+      jumpLabel.textContent = t('debug.jumpNode');
       for (const item of channelLabels) {
         item.el.textContent = t(item.localeKey);
       }
       updateShaderLabel();
+      updateDevUnlockLabel();
     };
     localeBtn.addEventListener('click', () => {
-      setLocale(getLocale() === 'tr' ? 'en' : 'tr');
+      const nextLocale = getLocale() === 'tr' ? 'en' : 'tr';
+      setLocale(nextLocale);
+      shell.applySettings({ ...shell.getSettings(), locale: nextLocale });
     });
     const unsubLocale = subscribeLocale(updateLocalizedDebugLabels);
     updateLocalizedDebugLabels();
@@ -257,7 +664,9 @@ if (app) {
     panel.append(
       metricsGrid,
       shaderBtn,
+      devUnlockBtn,
       localeBtn,
+      jumpRow,
       audioControls,
       dspCrowBtn,
       dspCleanBtn,
@@ -274,7 +683,11 @@ if (app) {
       lastTimeMs = nowMs;
       const dtSec = dtMs / 1000;
 
-      controller?.update(dtSec);
+      if (cutsceneDirector?.isPlaying()) {
+        cutsceneDirector.update(dtSec);
+      } else {
+        controller?.update(dtSec);
+      }
 
       accumMs += dtMs;
       frameCount += 1;
@@ -299,9 +712,17 @@ if (app) {
       () => {
         window.cancelAnimationFrame(rafId);
         window.removeEventListener('resize', onResize);
-        window.removeEventListener('keydown', onDebugKeyDown);
+        window.removeEventListener('keydown', onGlobalKeyDown);
         unsubLocale();
         unsubAudio();
+        cutsceneDirector?.dispose();
+        mainMenu?.dispose();
+        campaignMap?.dispose();
+        campUI?.dispose();
+        notebookUI?.dispose();
+        loreCardUI?.dispose();
+        pauseMenuUI?.dispose();
+        settingsModal?.dispose();
         controller?.dispose();
         audio?.dispose();
         reticle?.dispose();

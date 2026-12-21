@@ -239,6 +239,15 @@ export const CutsceneCommandSchema = z.discriminatedUnion('type', [
     filterPreset: CutsceneFilterPresetSchema.optional(),
   }),
   z.object({
+    type: z.literal('playVoice'),
+    id: NonEmptyStringSchema,
+    dryWet: z.number().min(0).max(1),
+    semitoneShift: z.number().min(1.5).max(3.0).optional(),
+    syllables: z.array(z.number().positive()).min(1).optional(),
+    i18nKey: NonEmptyStringSchema.optional(),
+    durationSec: z.number().positive().optional(),
+  }),
+  z.object({
     type: z.literal('showSubtitle'),
     i18nKey: NonEmptyStringSchema,
     style: CutsceneSubtitleStyleSchema,
