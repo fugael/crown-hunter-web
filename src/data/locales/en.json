@@ -30,5 +30,14 @@
   "debug.panelToggle": "Tech / Shader",
   "debug.shaderOn": "Shader: On",
   "debug.shaderOff": "Shader: Off",
-  "debug.webglFallback": "WebGL unavailable — playable arena preview disabled."
+  "debug.webglFallback": "WebGL unavailable — playable arena preview disabled.",
+  "audio.mute": "Mute [M]",
+  "audio.unmute": "Unmute [M]",
+  "debug.dspTestCrow": "Crow DSP Test (Crow 1.0)",
+  "debug.dspTestClean": "Crow DSP Test (Clean 0.0)",
+  "voice.act1.arrived": "...he came...",
+  "voice.act1.quiverEmpty": "Five... five... empty...",
+  "voice.act1.hat": "The hat... the hat...",
+  "voice.act1.closeDoor": "Do not be afraid... come inside... close the door...",
+  "voice.act1.hushBell": "The bell... do not ring... hush..."
 }

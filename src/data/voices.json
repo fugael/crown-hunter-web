@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "voices": [
+    {
+      "id": "act1_arrived",
+      "trigger": "dive_telegraph",
+      "nodeIds": [1, 2, 3, 4],
+      "localeKey": "voice.act1.arrived",
+      "dryWet": 1.0,
+      "semitoneShift": 2.2,
+      "syllables": [0.22, 0.28],
+      "durationSec": 2.8
+    },
+    {
+      "id": "act1_quiver_empty",
+      "trigger": "quiver_empty",
+      "nodeIds": [1, 2, 3, 4],
+      "localeKey": "voice.act1.quiverEmpty",
+      "dryWet": 1.0,
+      "semitoneShift": 2.5,
+      "syllables": [0.2, 0.22, 0.3],
+      "durationSec": 3.2
+    },
+    {
+      "id": "act1_hat",
+      "trigger": "dive_telegraph",
+      "nodeIds": [2, 3, 4],
+      "localeKey": "voice.act1.hat",
+      "dryWet": 1.0,
+      "semitoneShift": 2.8,
+      "syllables": [0.18, 0.2, 0.18, 0.24],
+      "durationSec": 2.9
+    },
+    {
+      "id": "act1_close_door",
+      "trigger": "last_crow_death",
+      "nodeIds": [3, 4],
+      "localeKey": "voice.act1.closeDoor",
+      "dryWet": 0.92,
+      "semitoneShift": 1.8,
+      "syllables": [0.24, 0.18, 0.24, 0.2, 0.28],
+      "durationSec": 3.8
+    },
+    {
+      "id": "act1_hush_bell",
+      "trigger": "last_crow_death",
+      "nodeIds": [1, 2, 4],
+      "localeKey": "voice.act1.hushBell",
+      "dryWet": 1.0,
+      "semitoneShift": 2.0,
+      "syllables": [0.22, 0.2, 0.24, 0.26],
+      "durationSec": 3.3
+    },
+    {
+      "id": "dsp_demo_door",
+      "trigger": "dsp_test",
+      "nodeIds": [1, 2, 3, 4],
+      "localeKey": "voice.act1.closeDoor",
+      "dryWet": 1.0,
+      "semitoneShift": 2.3,
+      "syllables": [0.24, 0.18, 0.24, 0.2, 0.28],
+      "durationSec": 3.8
+    }
+  ]
+}

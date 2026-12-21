@@ -7,6 +7,9 @@ export interface ArenaHud {
   onSelectNode(cb: (nodeId: number) => void): void;
   onSelectBow(cb: (bowId: BowId) => void): void;
   onRetry(cb: () => void): void;
+  onToggleMute(cb: () => void): void;
+  setMuted(muted: boolean): void;
+  showWhisper(text: string, durationSec?: number): void;
   dispose(): void;
 }
 
@@ -35,6 +38,9 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   let selectNodeCb: ((nodeId: number) => void) | null = null;
   let selectBowCb: ((bowId: BowId) => void) | null = null;
   let retryCb: (() => void) | null = null;
+  let toggleMuteCb: (() => void) | null = null;
+  let isMuted = false;
+  let whisperHideTimer: ReturnType<typeof setTimeout> | null = null;
 
   for (const nodeId of NODE_IDS) {
     const btn = document.createElement('button');
@@ -181,7 +187,28 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   outcomeCard.append(outcomeImage, outcomeTitle, outcomeActions);
   outcomeOverlay.append(outcomeCard);
 
-  root.append(topLeft, bottomLeft, bottomCenter, outcomeOverlay);
+  // Top-right minimal Mute button [M]
+  const muteButton = document.createElement('button');
+  muteButton.type = 'button';
+  muteButton.className = 'ch-hud-mute-btn';
+  muteButton.textContent = t('audio.mute');
+  muteButton.addEventListener('click', () => {
+    toggleMuteCb?.();
+  });
+
+  // Diegetic Crow Whisper subtitle (Cormorant Garamond italic, ink-fade)
+  const whisperEl = document.createElement('div');
+  whisperEl.className = 'ch-whisper-subtitle';
+  whisperEl.setAttribute('aria-live', 'polite');
+
+  root.append(
+    topLeft,
+    muteButton,
+    whisperEl,
+    bottomLeft,
+    bottomCenter,
+    outcomeOverlay,
+  );
   container.appendChild(root);
 
   // Dirty-check caches to avoid unnecessary 60 Hz DOM layout/style writes
@@ -202,6 +229,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     }
     retryButton.textContent = t('combat.retryPrompt');
     nextNodeButton.textContent = t('hud.nextNode');
+    muteButton.textContent = isMuted ? t('audio.unmute') : t('audio.mute');
     // Force localized dynamic strings to refresh on next/current snapshot
     lastWaveText = '';
     lastWindText = '';
@@ -372,9 +400,34 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
 
   const unsubscribeLocale = subscribeLocale(refreshLocaleLabels);
 
+  const setMuted = (muted: boolean): void => {
+    isMuted = muted;
+    muteButton.textContent = isMuted ? t('audio.unmute') : t('audio.mute');
+    muteButton.classList.toggle('ch-hud-mute-btn--muted', isMuted);
+  };
+
+  const showWhisper = (text: string, durationSec = 3.2): void => {
+    if (disposed) return;
+    if (whisperHideTimer !== null) {
+      clearTimeout(whisperHideTimer);
+      whisperHideTimer = null;
+    }
+    whisperEl.textContent = text;
+    whisperEl.classList.add('ch-whisper-subtitle--visible');
+    const ms = Math.max(800, Math.round(durationSec * 1000));
+    whisperHideTimer = setTimeout(() => {
+      whisperHideTimer = null;
+      whisperEl.classList.remove('ch-whisper-subtitle--visible');
+    }, ms);
+  };
+
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    if (whisperHideTimer !== null) {
+      clearTimeout(whisperHideTimer);
+      whisperHideTimer = null;
+    }
     unsubscribeLocale();
     root.remove();
   };
@@ -390,6 +443,11 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     onRetry: (cb) => {
       retryCb = cb;
     },
+    onToggleMute: (cb) => {
+      toggleMuteCb = cb;
+    },
+    setMuted,
+    showWhisper,
     dispose,
   };
 }

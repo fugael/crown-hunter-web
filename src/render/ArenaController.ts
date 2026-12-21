@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import type {
+  ArenaAudioBridge,
+  WhisperCallback,
+} from '../audio/ArenaAudioBridge';
 import {
   type ArenaSimulation,
   type ArenaSnapshot,
@@ -52,6 +56,8 @@ export interface ArenaControllerOptions {
   initialNodeId?: number;
   unlockAllForPlaytest?: boolean;
   onSnapshot?: (snapshot: ArenaSnapshot) => void;
+  audio?: ArenaAudioBridge;
+  onWhisper?: WhisperCallback;
 }
 
 export interface ArenaController {
@@ -214,6 +220,7 @@ export function createArenaController(
   >();
   const arrowRenderBuffer: PooledArrowRenderState[] = [];
   const simUnsubscribes: (() => void)[] = [];
+  let audioDetach: (() => void) | null = null;
 
   // Reusable scratch allocations (zero per-frame heap churn)
   const activeIdsSet = new Set<number>();
@@ -259,6 +266,8 @@ export function createArenaController(
       unsub();
     }
     simUnsubscribes.length = 0;
+    audioDetach?.();
+    audioDetach = null;
   };
 
   const alignPlatformForFacing = (mirrorHorizontal: boolean): void => {
@@ -473,6 +482,9 @@ export function createArenaController(
 
     simulation = sim;
     attachEventJuice(sim);
+    audioDetach =
+      options.audio?.attachSimulation(sim, encounter.nodeId, options.onWhisper) ??
+      null;
     sim.setAimAngle(worldAimAngleRad);
     syncShotOriginFromMuzzle();
     syncHazardVisuals(sim.getSnapshot().hazards);
@@ -526,6 +538,7 @@ export function createArenaController(
     clearCrowRigs();
     firedArrowMeta.clear();
     simulation.resetForRetry();
+    options.audio?.resetForRetry();
     vfxPool.syncArrows([]);
     corruptionSpike = 0;
     flashFramesRemaining = 0;
@@ -599,7 +612,10 @@ export function createArenaController(
         },
         onDisruptorFire: () => {
           syncShotOriginFromMuzzle();
-          simulation?.fireDisruptor(worldAimAngleRad);
+          const fired = simulation?.fireDisruptor(worldAimAngleRad);
+          if (fired) {
+            options.audio?.onDisruptorFire();
+          }
         },
         onSelectBow: (bowId) => {
           selectBow(bowId);
@@ -773,6 +789,7 @@ export function createArenaController(
     }
 
     diorama.renderFrame(elapsedSec);
+    options.audio?.syncFrame(snapshot, safeDt);
     options.onSnapshot?.(snapshot);
   };
 
