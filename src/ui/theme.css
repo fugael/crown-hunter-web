@@ -98,3 +98,127 @@ body {
   background: var(--color-blood-red);
   opacity: 0.85;
 }
+
+.ch-stage {
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  overflow: hidden;
+  background: var(--color-ink-black);
+}
+
+.ch-diorama-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.ch-shell--overlay {
+  position: relative;
+  z-index: 2;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(14, 14, 16, 0.56) 0%,
+    rgba(14, 14, 16, 0.18) 65%,
+    rgba(14, 14, 16, 0.45) 100%
+  );
+  pointer-events: none;
+}
+
+.ch-shell--overlay .ch-locale-toggle {
+  pointer-events: auto;
+  background: rgba(14, 14, 16, 0.68);
+}
+
+.ch-webgl-fallback {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 1.5rem;
+  font-family: var(--font-ui);
+  font-size: 0.9rem;
+  color: var(--color-brush-light);
+  pointer-events: none;
+}
+
+.ch-debug-strip {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.45rem;
+  font-family: var(--font-ui);
+  font-size: 0.82rem;
+  color: var(--color-paper-white);
+}
+
+.ch-debug-toggle {
+  padding: 0.3rem 0.7rem;
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  color: var(--color-old-gold);
+  background: rgba(14, 14, 16, 0.82);
+  border: 1px solid var(--color-brush-dark);
+  cursor: pointer;
+}
+
+.ch-debug-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 196px;
+  padding: 0.65rem 0.75rem;
+  background: rgba(14, 14, 16, 0.86);
+  border: 1px solid var(--color-brush-dark);
+}
+
+.ch-debug-panel[hidden] {
+  display: none;
+}
+
+.ch-debug-metrics {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.15rem 0.85rem;
+  color: var(--color-brush-light);
+}
+
+.ch-debug-value {
+  text-align: right;
+  color: var(--color-paper-white);
+  font-variant-numeric: tabular-nums;
+}
+
+.ch-debug-btn {
+  padding: 0.32rem 0.6rem;
+  font-family: var(--font-ui);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  color: var(--color-paper-white);
+  background: transparent;
+  border: 1px solid var(--color-brush-dark);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 140ms ease, color 140ms ease;
+}
+
+.ch-debug-btn:hover,
+.ch-debug-btn:focus-visible {
+  border-color: var(--color-ice-cyan);
+  color: var(--color-ice-cyan);
+  outline: none;
+}
+
+.ch-debug-btn--danger {
+  border-color: var(--color-blood-red);
+  color: var(--color-paper-white);
+}

@@ -1,0 +1,167 @@
+import * as THREE from 'three';
+import {
+  DEFAULT_INK_PAPER_UNIFORMS,
+  INK_PAPER_FRAGMENT_SHADER,
+  INK_PAPER_VERTEX_SHADER,
+  type InkPaperUniformValues,
+} from './shaders/inkPaperShader';
+
+export interface PostProcessPipeline {
+  render(scene: THREE.Scene, camera: THREE.Camera, elapsedSec: number): void;
+  setUniforms(patch: Partial<InkPaperUniformValues>): void;
+  getUniforms(): InkPaperUniformValues;
+  setEnabled(enabled: boolean): void;
+  isEnabled(): boolean;
+  resize(width: number, height: number): void;
+  dispose(): void;
+}
+
+export function createPostProcessPipeline(
+  renderer: THREE.WebGLRenderer,
+  width: number,
+  height: number,
+): PostProcessPipeline {
+  const safeWidth = Math.max(1, Math.floor(width));
+  const safeHeight = Math.max(1, Math.floor(height));
+  const pixelRatio = renderer.getPixelRatio();
+
+  const renderTarget = new THREE.WebGLRenderTarget(
+    Math.max(1, Math.floor(safeWidth * pixelRatio)),
+    Math.max(1, Math.floor(safeHeight * pixelRatio)),
+    {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat,
+      depthBuffer: true,
+      stencilBuffer: false,
+    },
+  );
+
+  const postScene = new THREE.Scene();
+  const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const quadGeometry = new THREE.PlaneGeometry(2, 2);
+
+  const uniformValues: InkPaperUniformValues = {
+    ...DEFAULT_INK_PAPER_UNIFORMS,
+  };
+
+  const shaderMaterial = new THREE.ShaderMaterial({
+    vertexShader: INK_PAPER_VERTEX_SHADER,
+    fragmentShader: INK_PAPER_FRAGMENT_SHADER,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      tDiffuse: { value: renderTarget.texture },
+      uTime: { value: uniformValues.uTime },
+      uLineBoilFps: { value: uniformValues.uLineBoilFps },
+      uLineBoilStrength: { value: uniformValues.uLineBoilStrength },
+      uPaperGrainStrength: { value: uniformValues.uPaperGrainStrength },
+      uInkContrast: { value: uniformValues.uInkContrast },
+      uVignetteStrength: { value: uniformValues.uVignetteStrength },
+      uNegativeFlash: { value: uniformValues.uNegativeFlash },
+      uCorruption: { value: uniformValues.uCorruption },
+    },
+  });
+
+  const quadMesh = new THREE.Mesh(quadGeometry, shaderMaterial);
+  postScene.add(quadMesh);
+
+  let enabled = true;
+  let disposed = false;
+
+  const syncUniform = <K extends keyof InkPaperUniformValues>(
+    key: K,
+    value: InkPaperUniformValues[K],
+  ): void => {
+    uniformValues[key] = value;
+    const uniform = shaderMaterial.uniforms[key];
+    if (uniform) {
+      uniform.value = value;
+    }
+  };
+
+  const setUniforms = (patch: Partial<InkPaperUniformValues>): void => {
+    if (disposed) return;
+    if (patch.uTime !== undefined) syncUniform('uTime', patch.uTime);
+    if (patch.uLineBoilFps !== undefined) {
+      syncUniform('uLineBoilFps', patch.uLineBoilFps);
+    }
+    if (patch.uLineBoilStrength !== undefined) {
+      syncUniform('uLineBoilStrength', patch.uLineBoilStrength);
+    }
+    if (patch.uPaperGrainStrength !== undefined) {
+      syncUniform('uPaperGrainStrength', patch.uPaperGrainStrength);
+    }
+    if (patch.uInkContrast !== undefined) {
+      syncUniform('uInkContrast', patch.uInkContrast);
+    }
+    if (patch.uVignetteStrength !== undefined) {
+      syncUniform('uVignetteStrength', patch.uVignetteStrength);
+    }
+    if (patch.uNegativeFlash !== undefined) {
+      syncUniform('uNegativeFlash', patch.uNegativeFlash);
+    }
+    if (patch.uCorruption !== undefined) {
+      syncUniform('uCorruption', patch.uCorruption);
+    }
+  };
+
+  const getUniforms = (): InkPaperUniformValues => ({ ...uniformValues });
+
+  const render = (
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    elapsedSec: number,
+  ): void => {
+    if (disposed) return;
+    if (!enabled) {
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera);
+      return;
+    }
+
+    syncUniform('uTime', elapsedSec);
+
+    renderer.setRenderTarget(renderTarget);
+    renderer.render(scene, camera);
+
+    renderer.setRenderTarget(null);
+    renderer.render(postScene, postCamera);
+  };
+
+  const setEnabled = (nextEnabled: boolean): void => {
+    enabled = nextEnabled;
+  };
+
+  const isEnabled = (): boolean => enabled;
+
+  const resize = (nextWidth: number, nextHeight: number): void => {
+    if (disposed) return;
+    const w = Math.max(1, Math.floor(nextWidth));
+    const h = Math.max(1, Math.floor(nextHeight));
+    const pr = renderer.getPixelRatio();
+    renderTarget.setSize(
+      Math.max(1, Math.floor(w * pr)),
+      Math.max(1, Math.floor(h * pr)),
+    );
+  };
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    postScene.remove(quadMesh);
+    quadGeometry.dispose();
+    shaderMaterial.dispose();
+    renderTarget.dispose();
+  };
+
+  return {
+    render,
+    setUniforms,
+    getUniforms,
+    setEnabled,
+    isEnabled,
+    resize,
+    dispose,
+  };
+}
