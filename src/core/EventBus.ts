@@ -69,7 +69,7 @@ export function createEventBus<
 
     return () => {
       bucket.delete(entry);
-      if (bucket.size === 0) {
+      if (bucket.size === 0 && listenersByEvent.get(event) === bucket) {
         listenersByEvent.delete(event);
       }
     };
@@ -98,7 +98,7 @@ export function createEventBus<
         bucket.delete(entry);
       }
     }
-    if (bucket.size === 0) {
+    if (bucket.size === 0 && listenersByEvent.get(event) === bucket) {
       listenersByEvent.delete(event);
     }
   };
@@ -115,7 +115,7 @@ export function createEventBus<
       if (!bucket.has(entry)) continue;
       if (entry.once) {
         bucket.delete(entry);
-        if (bucket.size === 0) {
+        if (bucket.size === 0 && listenersByEvent.get(event) === bucket) {
           listenersByEvent.delete(event);
         }
       }
@@ -125,10 +125,17 @@ export function createEventBus<
 
   const clear = (event?: keyof TEventMap): void => {
     if (event === undefined) {
+      for (const bucket of listenersByEvent.values()) {
+        bucket.clear();
+      }
       listenersByEvent.clear();
       return;
     }
-    listenersByEvent.delete(event);
+    const bucket = listenersByEvent.get(event);
+    if (bucket) {
+      bucket.clear();
+      listenersByEvent.delete(event);
+    }
   };
 
   const listenerCount = (event?: keyof TEventMap): number => {

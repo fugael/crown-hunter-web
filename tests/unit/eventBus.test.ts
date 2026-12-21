@@ -107,4 +107,54 @@ describe('EventBus', () => {
     expect(seenA).toEqual([0.4]);
     expect(seenB).toEqual([]);
   });
+
+  it('stops remaining in-flight listeners when clear(event) or clear() is called during emit', () => {
+    const bus = createCoreEventBus();
+    const calls: string[] = [];
+
+    bus.on('simulation:reset', () => {
+      calls.push('first-clear-event');
+      bus.clear('simulation:reset');
+    });
+    bus.on('simulation:reset', () => {
+      calls.push('second-should-not-run');
+    });
+
+    bus.emit('simulation:reset', { previousTickCount: 5 });
+    expect(calls).toEqual(['first-clear-event']);
+    expect(bus.listenerCount('simulation:reset')).toBe(0);
+
+    calls.length = 0;
+    bus.on('simulation:reset', () => {
+      calls.push('first-clear-all');
+      bus.clear();
+    });
+    bus.on('simulation:reset', () => {
+      calls.push('second-should-not-run-all');
+    });
+
+    bus.emit('simulation:reset', { previousTickCount: 6 });
+    expect(calls).toEqual(['first-clear-all']);
+    expect(bus.listenerCount()).toBe(0);
+  });
+
+  it('does not allow a stale unsubscribe function to delete a recreated bucket', () => {
+    const bus = createCoreEventBus();
+    const calls: string[] = [];
+
+    const unsub1 = bus.on('simulation:reset', () => {
+      calls.push('fn1');
+    });
+    bus.clear('simulation:reset');
+    bus.on('simulation:reset', () => {
+      calls.push('fn2');
+    });
+
+    unsub1();
+    expect(bus.listenerCount('simulation:reset')).toBe(1);
+
+    bus.emit('simulation:reset', { previousTickCount: 9 });
+    expect(calls).toEqual(['fn2']);
+    expect(bus.listenerCount('simulation:reset')).toBe(1);
+  });
 });
