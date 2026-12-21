@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run build"
   },
   "dependencies": {
     "howler": "^2.2.4",
@@ -19,6 +20,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/howler": "^2.2.13",
+    "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
