@@ -2,7 +2,12 @@ import './ui/fonts';
 import './ui/theme.css';
 
 import { ENGINE_VERSION } from './core/version';
+import { type ArcherRig, createArcherRig } from './render/ArcherRig';
 import { type DioramaScene, createDioramaScene } from './render/DioramaScene';
+import {
+  type SpriteAtlasLoader,
+  createSpriteAtlasLoader,
+} from './render/SpriteAtlasLoader';
 import { getLocale, setLocale, subscribeLocale, t } from './ui/i18n';
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -49,6 +54,8 @@ if (app) {
   app.replaceChildren(stage);
 
   let diorama: DioramaScene | null = null;
+  let atlasLoader: SpriteAtlasLoader | null = null;
+  let archerRig: ArcherRig | null = null;
   let rafId = 0;
   let flashFramesRemaining = 0;
   let corruptionActive = false;
@@ -65,9 +72,25 @@ if (app) {
 
   if (diorama) {
     const activeDiorama = diorama;
+    atlasLoader = createSpriteAtlasLoader(activeDiorama.loadTexture4K);
+
+    let aimAngleRad = 0.25;
+    let isHoldingDraw = false;
+    let previewDrawRatio = 0;
+
     void activeDiorama.mountDefaultArenaBackdrop().catch(() => {
       // Backdrop load errors are surfaced safely without crashing UI shell.
     });
+
+    void createArcherRig(atlasLoader, { scale: 1.0 })
+      .then((rig) => {
+        archerRig = rig;
+        rig.setPosition(-5.4, -0.35, 0);
+        activeDiorama.playLayer.add(rig.root);
+      })
+      .catch(() => {
+        // Rig load errors are surfaced safely without crashing UI shell.
+      });
 
     const onPointerMove = (event: PointerEvent): void => {
       const w = Math.max(1, window.innerWidth);
@@ -75,6 +98,23 @@ if (app) {
       const normX = (event.clientX / w) * 2 - 1;
       const normY = -((event.clientY / h) * 2 - 1);
       activeDiorama.setParallaxTarget(normX, normY);
+
+      // Rotate archer aim toward pointer relative to approximate left-platform anchor
+      const anchorX = w * 0.28;
+      const anchorY = h * 0.58;
+      aimAngleRad = Math.atan2(anchorY - event.clientY, event.clientX - anchorX);
+    };
+
+    const onPointerDown = (event: PointerEvent): void => {
+      if (event.button !== 0) return;
+      const target = event.target as HTMLElement | null;
+      if (target && target.closest('button')) return;
+      isHoldingDraw = true;
+    };
+
+    const onPointerUp = (): void => {
+      isHoldingDraw = false;
+      previewDrawRatio = 0;
     };
 
     const onResize = (): void => {
@@ -82,6 +122,8 @@ if (app) {
     };
 
     window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true });
     window.addEventListener('resize', onResize, { passive: true });
 
     // Compact toggleable Technical & Shader Control Strip
@@ -176,6 +218,29 @@ if (app) {
       const dtSec = dtMs / 1000;
       elapsedSec += dtSec;
 
+      if (isHoldingDraw) {
+        previewDrawRatio = Math.min(1, previewDrawRatio + dtSec / 0.55);
+      }
+
+      if (archerRig) {
+        const frameIndex: 0 | 1 | 2 | 3 =
+          previewDrawRatio < 0.25
+            ? 0
+            : previewDrawRatio < 0.6
+              ? 1
+              : previewDrawRatio < 0.92
+                ? 2
+                : 3;
+        archerRig.setAimState({
+          aimAngleRad,
+          drawRatio: previewDrawRatio,
+          drawFrameIndex: frameIndex,
+          sweetSpotActive: previewDrawRatio >= 0.92,
+          tremorAngleRad: 0,
+        });
+        archerRig.update(dtSec);
+      }
+
       if (flashFramesRemaining > 0) {
         activeDiorama.postProcess.setUniforms({ uNegativeFlash: 1.0 });
         flashFramesRemaining -= 1;
@@ -209,7 +274,11 @@ if (app) {
       () => {
         window.cancelAnimationFrame(rafId);
         window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerdown', onPointerDown);
+        window.removeEventListener('pointerup', onPointerUp);
         window.removeEventListener('resize', onResize);
+        archerRig?.dispose();
+        atlasLoader?.dispose();
         activeDiorama.dispose();
       },
       { once: true },
