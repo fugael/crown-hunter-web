@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "crows": [
+    {
+      "id": "carrion",
+      "localeKey": "crow.carrion",
+      "maxHp": 45,
+      "damageToHunter": 1,
+      "hasFrontArmor": false,
+      "canFeint": false,
+      "tokenSpeedMultiplier": 1.0,
+      "spawnsMiniOnNormalDeath": 0,
+      "baseSpeed": 6.5,
+      "hitboxRadius": 0.55,
+      "headHitboxRatio": 0.42
+    },
+    {
+      "id": "scout",
+      "localeKey": "crow.scout",
+      "maxHp": 30,
+      "damageToHunter": 1,
+      "hasFrontArmor": false,
+      "canFeint": true,
+      "tokenSpeedMultiplier": 1.35,
+      "spawnsMiniOnNormalDeath": 0,
+      "baseSpeed": 9.2,
+      "hitboxRadius": 0.45,
+      "headHitboxRatio": 0.45
+    },
+    {
+      "id": "armored",
+      "localeKey": "crow.armored",
+      "maxHp": 90,
+      "damageToHunter": 1,
+      "hasFrontArmor": true,
+      "canFeint": false,
+      "tokenSpeedMultiplier": 0.85,
+      "spawnsMiniOnNormalDeath": 0,
+      "baseSpeed": 5.2,
+      "hitboxRadius": 0.72,
+      "headHitboxRatio": 0.38
+    },
+    {
+      "id": "shrieker",
+      "localeKey": "crow.shrieker",
+      "maxHp": 40,
+      "damageToHunter": 0,
+      "hasFrontArmor": false,
+      "canFeint": false,
+      "tokenSpeedMultiplier": 1.0,
+      "spawnsMiniOnNormalDeath": 0,
+      "baseSpeed": 5.8,
+      "hitboxRadius": 0.52,
+      "headHitboxRatio": 0.44
+    },
+    {
+      "id": "thief",
+      "localeKey": "crow.thief",
+      "maxHp": 50,
+      "damageToHunter": 0,
+      "hasFrontArmor": false,
+      "canFeint": true,
+      "tokenSpeedMultiplier": 1.25,
+      "spawnsMiniOnNormalDeath": 0,
+      "baseSpeed": 8.6,
+      "hitboxRadius": 0.48,
+      "headHitboxRatio": 0.42
+    },
+    {
+      "id": "carrier",
+      "localeKey": "crow.carrier",
+      "maxHp": 85,
+      "damageToHunter": 1,
+      "hasFrontArmor": false,
+      "canFeint": false,
+      "tokenSpeedMultiplier": 0.8,
+      "spawnsMiniOnNormalDeath": 2,
+      "baseSpeed": 4.8,
+      "hitboxRadius": 0.75,
+      "headHitboxRatio": 0.36
+    }
+  ]
+}
