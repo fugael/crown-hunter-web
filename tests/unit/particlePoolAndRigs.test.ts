@@ -12,6 +12,7 @@ import {
   ARROW_POOL_SIZE,
   FEATHER_PARTICLE_POOL_SIZE,
   SHOCKWAVE_POOL_SIZE,
+  SPARK_POOL_SIZE,
   createProjectileAndParticlePool,
 } from '../../src/render/ProjectileAndParticlePool';
 
@@ -20,12 +21,16 @@ describe('ProjectileAndParticlePool (Zero-GC Object Pooling)', () => {
     const parent = new THREE.Group();
     const pool = createProjectileAndParticlePool(parent);
     const expectedTotal =
-      ARROW_POOL_SIZE + FEATHER_PARTICLE_POOL_SIZE + SHOCKWAVE_POOL_SIZE;
+      ARROW_POOL_SIZE +
+      FEATHER_PARTICLE_POOL_SIZE +
+      SHOCKWAVE_POOL_SIZE +
+      SPARK_POOL_SIZE;
 
     expect(pool.getPoolStats()).toEqual({
       activeArrows: 0,
       activeFeathers: 0,
       activeShockwaves: 0,
+      activeSparks: 0,
       totalAllocatedMeshes: expectedTotal,
     });
     expect(parent.children.length).toBe(expectedTotal);
@@ -50,22 +55,25 @@ describe('ProjectileAndParticlePool (Zero-GC Object Pooling)', () => {
     ]);
     pool.spawnFeatherBurst(4, 2, 16, 0xb81d24);
     pool.spawnShockwave(4, 2, 3.0, 0x29b6c9);
+    pool.spawnSparks(4, 2, 10, 0xc9a45c);
 
     const midStats = pool.getPoolStats();
     expect(midStats.activeArrows).toBe(2);
     expect(midStats.activeFeathers).toBe(16);
     expect(midStats.activeShockwaves).toBe(1);
+    expect(midStats.activeSparks).toBe(10);
     expect(midStats.totalAllocatedMeshes).toBe(expectedTotal);
     expect(parent.children.length).toBe(expectedTotal);
 
     // Advance past max particle lifetime so all return cleanly to inactive pool
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 120; i++) {
       pool.update(1 / 60);
     }
 
     const afterStats = pool.getPoolStats();
     expect(afterStats.activeFeathers).toBe(0);
     expect(afterStats.activeShockwaves).toBe(0);
+    expect(afterStats.activeSparks).toBe(0);
     expect(afterStats.totalAllocatedMeshes).toBe(expectedTotal);
 
     pool.syncArrows([]);

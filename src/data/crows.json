@@ -11,8 +11,8 @@
       "tokenSpeedMultiplier": 1.0,
       "spawnsMiniOnNormalDeath": 0,
       "baseSpeed": 6.5,
-      "hitboxRadius": 0.55,
-      "headHitboxRatio": 0.42
+      "hitboxRadius": 0.66,
+      "headHitboxRatio": 0.44
     },
     {
       "id": "scout",
@@ -21,11 +21,11 @@
       "damageToHunter": 1,
       "hasFrontArmor": false,
       "canFeint": true,
-      "tokenSpeedMultiplier": 1.35,
+      "tokenSpeedMultiplier": 1.3,
       "spawnsMiniOnNormalDeath": 0,
       "baseSpeed": 9.2,
-      "hitboxRadius": 0.45,
-      "headHitboxRatio": 0.45
+      "hitboxRadius": 0.56,
+      "headHitboxRatio": 0.46
     },
     {
       "id": "armored",
@@ -37,8 +37,8 @@
       "tokenSpeedMultiplier": 0.85,
       "spawnsMiniOnNormalDeath": 0,
       "baseSpeed": 5.2,
-      "hitboxRadius": 0.72,
-      "headHitboxRatio": 0.38
+      "hitboxRadius": 0.82,
+      "headHitboxRatio": 0.4
     },
     {
       "id": "shrieker",
@@ -50,8 +50,8 @@
       "tokenSpeedMultiplier": 1.0,
       "spawnsMiniOnNormalDeath": 0,
       "baseSpeed": 5.8,
-      "hitboxRadius": 0.52,
-      "headHitboxRatio": 0.44
+      "hitboxRadius": 0.62,
+      "headHitboxRatio": 0.45
     },
     {
       "id": "thief",
@@ -60,11 +60,11 @@
       "damageToHunter": 0,
       "hasFrontArmor": false,
       "canFeint": true,
-      "tokenSpeedMultiplier": 1.25,
+      "tokenSpeedMultiplier": 1.2,
       "spawnsMiniOnNormalDeath": 0,
       "baseSpeed": 8.6,
-      "hitboxRadius": 0.48,
-      "headHitboxRatio": 0.42
+      "hitboxRadius": 0.58,
+      "headHitboxRatio": 0.44
     },
     {
       "id": "carrier",
@@ -76,8 +76,8 @@
       "tokenSpeedMultiplier": 0.8,
       "spawnsMiniOnNormalDeath": 2,
       "baseSpeed": 4.8,
-      "hitboxRadius": 0.75,
-      "headHitboxRatio": 0.36
+      "hitboxRadius": 0.86,
+      "headHitboxRatio": 0.38
     }
   ]
 }

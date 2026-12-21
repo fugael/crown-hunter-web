@@ -165,6 +165,7 @@ export function createArenaController(
   );
 
   let archerRig: ArcherRig | null = null;
+  let crowHelmTexture: THREE.Texture | null = null;
   let inputController: ArenaInputController | null = null;
   let simulation: ArenaSimulation | null = null;
   let currentNodeId = options.initialNodeId ?? 1;
@@ -267,25 +268,39 @@ export function createArenaController(
     simUnsubscribes.push(
       sim.events.on('arrow:hit', (e) => {
         const pos = lastCrowPositions.get(e.targetId) ?? { x: 0, y: 1.5 };
+        const crowRig = crowRigs.get(e.targetId);
+
+        if (e.ricocheted) {
+          // Sharp metallic/bone ricochet sparks — unmistakable feedback
+          vfxPool.spawnSparks(pos.x, pos.y, 10, PAPER_WHITE_HEX);
+          vfxPool.spawnSparks(pos.x, pos.y, 5, OLD_GOLD_HEX);
+          crowRig?.triggerHitFlinch(0.35);
+          shakeIntensity = Math.max(shakeIntensity, 0.08);
+          return;
+        }
+
         const color =
           e.zone === 'head' || e.isCrit
             ? BLOOD_RED_HEX
             : e.armorBroken
               ? OLD_GOLD_HEX
               : INK_BLACK_HEX;
-        const burstCount = e.zone === 'head' || e.isCrit ? 12 : 6;
+        const burstCount = e.zone === 'head' || e.isCrit ? 12 : 7;
         vfxPool.spawnFeatherBurst(pos.x, pos.y, burstCount, color);
 
-        const flashHex =
-          e.zone === 'head' || e.isCrit
-            ? BLOOD_RED_HEX
-            : e.armorBroken
-              ? OLD_GOLD_HEX
-              : PAPER_WHITE_HEX;
-        crowRigs.get(e.targetId)?.triggerHitFlash(flashHex, 0.085);
+        if (e.armorBroken) {
+          vfxPool.spawnSparks(pos.x, pos.y, 14, OLD_GOLD_HEX);
+        } else if (e.zone === 'head' || e.isCrit) {
+          vfxPool.spawnSparks(pos.x, pos.y, 7, PAPER_WHITE_HEX);
+        }
 
-        if (e.armorBroken || e.isCrit) {
+        crowRig?.triggerHitFlash(PAPER_WHITE_HEX, 0.055);
+        crowRig?.triggerHitFlinch(Math.max(0.45, e.knockbackApplied));
+
+        if (e.armorBroken || e.isCrit || e.zone === 'head') {
           shakeIntensity = Math.max(shakeIntensity, 0.14);
+        } else {
+          shakeIntensity = Math.max(shakeIntensity, 0.06);
         }
       }),
     );
@@ -414,6 +429,7 @@ export function createArenaController(
     void createCrowRig(atlasLoader, {
       archetypeId,
       corrupted: currentNodeId === 4 && archetypeId === 'armored',
+      helmTexture: archetypeId === 'armored' ? crowHelmTexture : null,
     })
       .then((rig) => {
         pendingCrowRigs.delete(crowId);
@@ -468,15 +484,18 @@ export function createArenaController(
   };
 
   const start = async (): Promise<void> => {
-    await diorama.mountDefaultArenaBackdrop();
-    if (disposed) return;
-
-    archerRig = await createArcherRig(atlasLoader);
+    const [, loadedHelm, loadedArcher] = await Promise.all([
+      diorama.mountDefaultArenaBackdrop(),
+      diorama.loadTexture4K('/assets/sprites/crow-helm.png').catch(() => null),
+      createArcherRig(atlasLoader),
+    ]);
     if (disposed) {
-      archerRig.dispose();
-      archerRig = null;
+      loadedArcher.dispose();
       return;
     }
+
+    crowHelmTexture = loadedHelm;
+    archerRig = loadedArcher;
 
     diorama.playLayer.add(archerRig.root);
     buildSimulation(currentNodeId);
@@ -631,6 +650,9 @@ export function createArenaController(
         uCorruption: Math.min(1, baseCorruption + corruptionSpike),
       });
     }
+
+    // Sync wind force to foreground ash particles & drifting mist
+    diorama.setWindForce(snapshot.wind.currentForce);
 
     // Camera parallax + subtle shake decay
     diorama.update(safeDt);

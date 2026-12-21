@@ -16,7 +16,6 @@ export const CROW_ARCHETYPE_SCALES: Readonly<Record<CrowId, number>> =
 
 const PAPER_WHITE_HEX = 0xf2efe9;
 const BRUSH_LIGHT_HEX = 0xb4b0a8;
-const BRUSH_DARK_HEX = 0x6b6b70;
 const BLOOD_RED_HEX = 0xb81d24;
 const ICE_CYAN_HEX = 0x29b6c9;
 const OLD_GOLD_HEX = 0xc9a45c;
@@ -51,20 +50,36 @@ export interface CrowVisualState {
 export interface CrowRigOptions {
   archetypeId: CrowId;
   corrupted?: boolean;
+  helmTexture?: THREE.Texture | null;
 }
 
 export interface CrowRig {
   readonly root: THREE.Group;
   syncState(state: CrowVisualState, dt: number): void;
   triggerHitFlash(colorHex?: number, durationSec?: number): void;
+  triggerHitFlinch(knockbackStrength?: number): void;
   dispose(): void;
+}
+
+function createEmbeddedArrowShapeGeometry(): THREE.ShapeGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.46, -0.025);
+  shape.lineTo(0.28, -0.02);
+  shape.lineTo(0.38, 0.0);
+  shape.lineTo(0.28, 0.02);
+  shape.lineTo(-0.46, 0.025);
+  shape.lineTo(-0.54, 0.065);
+  shape.lineTo(-0.48, 0.0);
+  shape.lineTo(-0.54, -0.065);
+  shape.closePath();
+  return new THREE.ShapeGeometry(shape);
 }
 
 export async function createCrowRig(
   atlas: SpriteAtlasLoader,
   options: CrowRigOptions,
 ): Promise<CrowRig> {
-  const { archetypeId, corrupted = false } = options;
+  const { archetypeId, corrupted = false, helmTexture = null } = options;
   const sheetName = corrupted ? 'crow-002' : 'crow-pieces';
   const wingSliceName = corrupted ? 'Crow002_1' : 'Crow Pieces_0';
   const bodySliceName = corrupted ? 'Crow002_2' : 'Crow Pieces_1';
@@ -76,6 +91,10 @@ export async function createCrowRig(
 
   const root = new THREE.Group();
   root.name = `CrowRig:${archetypeId}`;
+
+  const bodyPivot = new THREE.Group();
+  bodyPivot.name = 'CrowBodyPivot';
+  root.add(bodyPivot);
 
   const [wingMesh, bodyMesh] = await Promise.all([
     atlas.createSpriteMesh(sheetName, wingSliceName, {
@@ -94,90 +113,199 @@ export async function createCrowRig(
     bodyMesh.scale.y = 0.84;
   }
 
-  // Mount wing hinge slightly above body center
   wingMesh.position.set(0.06 * baseScale, 0.25 * baseScale, 0.02);
-  root.add(bodyMesh, wingMesh);
+  bodyPivot.add(bodyMesh, wingMesh);
 
-  // Archetype 4-color diegetic indicators (zero text / zero HP bars)
-  const armorGeometry = new THREE.RingGeometry(
+  // 1. Armored Crow: authentic hand-drawn Unity Crow helm.png (or carved bone crescent fallback)
+  let armorHelmGeo: THREE.BufferGeometry;
+  let armorHelmMat: THREE.MeshBasicMaterial;
+  if (helmTexture) {
+    // Crow helm.png is 184x257 (aspect ~0.716)
+    const helmH = 1.48 * baseScale;
+    const helmW = helmH * (184 / 257);
+    armorHelmGeo = new THREE.PlaneGeometry(helmW, helmH);
+    armorHelmMat = new THREE.MeshBasicMaterial({
+      map: helmTexture,
+      transparent: true,
+      alphaTest: 0.04,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+  } else {
+    armorHelmGeo = new THREE.RingGeometry(
+      0.48 * baseScale,
+      0.62 * baseScale,
+      16,
+      1,
+      Math.PI * 0.65,
+      Math.PI * 0.72,
+    );
+    armorHelmMat = new THREE.MeshBasicMaterial({
+      color: PAPER_WHITE_HEX,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+  }
+  const armorHelmMesh = new THREE.Mesh(armorHelmGeo, armorHelmMat);
+  armorHelmMesh.position.set(-0.76 * baseScale, 0.22 * baseScale, 0.045);
+  armorHelmMesh.visible = archetypeId === 'armored';
+  bodyPivot.add(armorHelmMesh);
+
+  // 2. Dive Telegraph: razor-sharp crimson eye glint + delicate calligraphic crescent warning
+  //    (NEVER flat-tint the crow body red!)
+  const telegraphGroup = new THREE.Group();
+  telegraphGroup.visible = false;
+  telegraphGroup.position.set(-0.72 * baseScale, 0.24 * baseScale, 0.05);
+
+  const eyeShape = new THREE.Shape();
+  const er = 0.14 * baseScale;
+  eyeShape.moveTo(0, er * 1.4);
+  eyeShape.lineTo(er * 0.45, er * 0.35);
+  eyeShape.lineTo(er * 1.8, 0);
+  eyeShape.lineTo(er * 0.45, -er * 0.35);
+  eyeShape.lineTo(0, -er * 1.4);
+  eyeShape.lineTo(-er * 0.45, -er * 0.35);
+  eyeShape.lineTo(-er * 1.8, 0);
+  eyeShape.lineTo(-er * 0.45, er * 0.35);
+  eyeShape.closePath();
+
+  const eyeGlintGeo = new THREE.ShapeGeometry(eyeShape);
+  const eyeGlintMat = new THREE.MeshBasicMaterial({
+    color: BLOOD_RED_HEX,
+    transparent: true,
+    opacity: 0.96,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const eyeGlintMesh = new THREE.Mesh(eyeGlintGeo, eyeGlintMat);
+
+  const telegraphArcGeo = new THREE.RingGeometry(
     0.42 * baseScale,
-    0.66 * baseScale,
-    18,
+    0.48 * baseScale,
+    20,
     1,
-    Math.PI * 0.65,
-    Math.PI * 0.72,
+    Math.PI * 0.62,
+    Math.PI * 0.76,
   );
-  const armorMaterial = new THREE.MeshBasicMaterial({
-    color: OLD_GOLD_HEX,
+  const telegraphArcMat = new THREE.MeshBasicMaterial({
+    color: BLOOD_RED_HEX,
     transparent: true,
     opacity: 0.88,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const armorShieldMesh = new THREE.Mesh(armorGeometry, armorMaterial);
-  armorShieldMesh.position.set(-0.24 * baseScale, 0.06 * baseScale, 0.03);
-  armorShieldMesh.visible = archetypeId === 'armored';
-  root.add(armorShieldMesh);
+  const telegraphArcMesh = new THREE.Mesh(telegraphArcGeo, telegraphArcMat);
+  telegraphGroup.add(eyeGlintMesh, telegraphArcMesh);
+  bodyPivot.add(telegraphGroup);
 
-  const shriekGeometry = new THREE.RingGeometry(
-    0.22 * baseScale,
-    0.34 * baseScale,
-    16,
-  );
-  const shriekMaterial = new THREE.MeshBasicMaterial({
-    color: BLOOD_RED_HEX,
+  // 3. Stunned Effect: 3 orbiting razor-thin Ice Cyan (#29B6C9) spark slashes above head
+  //    (NEVER flat-tint the crow body cyan!)
+  const stunGroup = new THREE.Group();
+  stunGroup.visible = false;
+  stunGroup.position.set(-0.45 * baseScale, 0.65 * baseScale, 0.055);
+  const stunSlashGeo = new THREE.PlaneGeometry(0.28 * baseScale, 0.045 * baseScale);
+  const stunSlashMat = new THREE.MeshBasicMaterial({
+    color: ICE_CYAN_HEX,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.95,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const shriekRingMesh = new THREE.Mesh(shriekGeometry, shriekMaterial);
-  shriekRingMesh.position.set(-0.92 * baseScale, 0.16 * baseScale, 0.03);
-  shriekRingMesh.visible = archetypeId === 'shrieker';
-  root.add(shriekRingMesh);
+  const stunSlashes: THREE.Mesh[] = [];
+  for (let i = 0; i < 3; i++) {
+    const slash = new THREE.Mesh(stunSlashGeo, stunSlashMat);
+    stunGroup.add(slash);
+    stunSlashes.push(slash);
+  }
+  bodyPivot.add(stunGroup);
 
-  const glintGeometry = new THREE.CircleGeometry(0.14 * baseScale, 8);
-  const glintMaterial = new THREE.MeshBasicMaterial({
+  // 4. Shrieker calligraphic sonic arcs around beak
+  const shriekGroup = new THREE.Group();
+  shriekGroup.visible = archetypeId === 'shrieker';
+  shriekGroup.position.set(-1.02 * baseScale, 0.16 * baseScale, 0.04);
+  const shriekInnerGeo = new THREE.RingGeometry(
+    0.22 * baseScale,
+    0.26 * baseScale,
+    16,
+    1,
+    Math.PI * 0.65,
+    Math.PI * 0.7,
+  );
+  const shriekOuterGeo = new THREE.RingGeometry(
+    0.36 * baseScale,
+    0.4 * baseScale,
+    16,
+    1,
+    Math.PI * 0.6,
+    Math.PI * 0.8,
+  );
+  const shriekMat = new THREE.MeshBasicMaterial({
+    color: BLOOD_RED_HEX,
+    transparent: true,
+    opacity: 0.82,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const shriekInner = new THREE.Mesh(shriekInnerGeo, shriekMat);
+  const shriekOuter = new THREE.Mesh(shriekOuterGeo, shriekMat);
+  shriekGroup.add(shriekInner, shriekOuter);
+  bodyPivot.add(shriekGroup);
+
+  // 5. Thief subtle Old Gold talon glint
+  const glintGeo = new THREE.CircleGeometry(0.11 * baseScale, 4);
+  const glintMat = new THREE.MeshBasicMaterial({
     color: OLD_GOLD_HEX,
     transparent: true,
     opacity: 0.92,
     depthWrite: false,
   });
-  const thiefGlintMesh = new THREE.Mesh(glintGeometry, glintMaterial);
-  thiefGlintMesh.position.set(-0.08 * baseScale, -0.45 * baseScale, 0.03);
+  const thiefGlintMesh = new THREE.Mesh(glintGeo, glintMat);
+  thiefGlintMesh.position.set(-0.08 * baseScale, -0.45 * baseScale, 0.04);
   thiefGlintMesh.visible = archetypeId === 'thief';
-  root.add(thiefGlintMesh);
+  bodyPivot.add(thiefGlintMesh);
 
-  // Pre-allocated pool of 6 diegetic embedded arrows (zero runtime allocations)
-  const embeddedArrowGeometry = new THREE.PlaneGeometry(0.75, 0.06);
+  // 6. Pre-allocated pool of 6 diegetic embedded arrows (zero HP bar, zero runtime GC)
+  const embeddedArrowGeometry = createEmbeddedArrowShapeGeometry();
   const embeddedArrowMeshes: THREE.Mesh<
-    THREE.PlaneGeometry,
+    THREE.ShapeGeometry,
     THREE.MeshBasicMaterial
   >[] = [];
   for (let i = 0; i < CROW_EMBEDDED_ARROW_SLOTS; i++) {
     const mat = new THREE.MeshBasicMaterial({
       color: PAPER_WHITE_HEX,
+      side: THREE.DoubleSide,
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(embeddedArrowGeometry, mat);
     mesh.visible = false;
-    mesh.position.z = 0.04;
-    root.add(mesh);
+    mesh.position.z = 0.042;
+    bodyPivot.add(mesh);
     embeddedArrowMeshes.push(mesh);
   }
 
   let flapPhase = 0;
+  let stunOrbitPhase = 0;
   let hitFlashRemainingSec = 0;
-  let hitFlashColorHex = PAPER_WHITE_HEX;
+  let flinchRemainingSec = 0;
+  let flinchMagnitude = 0;
   let disposed = false;
 
   const triggerHitFlash = (
-    colorHex: number = PAPER_WHITE_HEX,
-    durationSec: number = 0.085,
+    _colorHex: number = PAPER_WHITE_HEX,
+    durationSec: number = 0.06,
   ): void => {
+    void _colorHex;
     if (disposed) return;
-    hitFlashColorHex = colorHex;
+    // Brief subtle silhouette pulse — never flat-paints the crow garish red/cyan
     hitFlashRemainingSec = Math.max(hitFlashRemainingSec, durationSec);
+  };
+
+  const triggerHitFlinch = (knockbackStrength: number = 1.0): void => {
+    if (disposed) return;
+    flinchRemainingSec = 0.14;
+    flinchMagnitude = Math.min(1.0, Math.max(0.25, knockbackStrength));
   };
 
   const syncState = (state: CrowVisualState, dt: number): void => {
@@ -196,63 +324,93 @@ export async function createCrowRig(
     const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
     const flapSpeed =
       state.aiState === 'diving'
-        ? 18
+        ? 17
         : state.aiState === 'telegraph'
-          ? 24
+          ? 22
           : state.aiState === 'stunned'
-            ? 4
-            : 10.5;
+            ? 5
+            : 10;
     flapPhase += safeDt * flapSpeed;
 
-    if (state.aiState === 'diving') {
-      // Swept-back fast dive pose
-      wingMesh.rotation.z = -0.68 + Math.sin(flapPhase) * 0.14;
-      bodyMesh.rotation.z = 0.28;
-    } else if (state.aiState === 'stunned') {
-      wingMesh.rotation.z = Math.sin(flapPhase * 5.0) * 0.22;
-      bodyMesh.rotation.z = Math.sin(flapPhase * 7.0) * 0.16;
+    if (flinchRemainingSec > 0) {
+      flinchRemainingSec = Math.max(0, flinchRemainingSec - safeDt);
+      const flinchNorm = flinchRemainingSec / 0.14;
+      bodyPivot.position.set(flinchNorm * 0.22 * flinchMagnitude, flinchNorm * 0.08, 0);
+      bodyPivot.rotation.z = -flinchNorm * 0.34 * flinchMagnitude;
     } else {
-      wingMesh.rotation.z = Math.sin(flapPhase) * 0.58;
+      bodyPivot.position.set(0, 0, 0);
+      bodyPivot.rotation.z = 0;
+    }
+
+    if (state.aiState === 'diving') {
+      wingMesh.rotation.z = -0.68 + Math.sin(flapPhase) * 0.14;
+      bodyMesh.rotation.z = 0.24;
+    } else if (state.aiState === 'telegraph') {
+      // Dramatic wing-spread pose before diving
+      wingMesh.rotation.z = 0.42 + Math.sin(flapPhase * 1.4) * 0.18;
+      bodyMesh.rotation.z = -0.14;
+    } else if (state.aiState === 'stunned') {
+      wingMesh.rotation.z = Math.sin(flapPhase * 4.5) * 0.2;
+      bodyMesh.rotation.z = Math.sin(flapPhase * 6.0) * 0.14;
+    } else {
+      wingMesh.rotation.z = Math.sin(flapPhase) * 0.56;
       bodyMesh.rotation.z = 0;
     }
 
+    // Preserve pure crisp ink silhouette at all times (ZERO flat red/cyan body paint)
     if (hitFlashRemainingSec > 0) {
       hitFlashRemainingSec = Math.max(0, hitFlashRemainingSec - safeDt);
+      bodyMesh.material.opacity = 0.68;
+      wingMesh.material.opacity = 0.68;
+    } else {
+      bodyMesh.material.opacity = state.aiState === 'silenced' ? 0.78 : 1.0;
+      wingMesh.material.opacity = state.aiState === 'silenced' ? 0.78 : 1.0;
+    }
+    bodyMesh.material.color.setHex(0xffffff);
+    wingMesh.material.color.setHex(0xffffff);
+
+    // Calligraphic Dive Telegraph indicator
+    telegraphGroup.visible = state.aiState === 'telegraph';
+    if (telegraphGroup.visible) {
+      const pulse = 0.85 + Math.sin(flapPhase * 1.8) * 0.28;
+      eyeGlintMesh.scale.set(pulse, pulse, 1);
+      telegraphArcMesh.scale.set(0.95 + pulse * 0.2, 0.95 + pulse * 0.2, 1);
     }
 
-    // State-driven tint feedback (hit flash takes brief priority for impact crunch)
-    if (hitFlashRemainingSec > 0) {
-      bodyMesh.material.color.setHex(hitFlashColorHex);
-      wingMesh.material.color.setHex(hitFlashColorHex);
-    } else {
-      wingMesh.material.color.setHex(0xffffff);
-      if (state.aiState === 'telegraph') {
-        const pulse = 0.5 + 0.5 * Math.sin(flapPhase * 2.0);
-        bodyMesh.material.color.setHex(
-          pulse > 0.5 ? BLOOD_RED_HEX : PAPER_WHITE_HEX,
+    // Orbiting Ice Cyan stun spark slashes
+    stunGroup.visible = state.aiState === 'stunned';
+    if (stunGroup.visible) {
+      stunOrbitPhase += safeDt * 7.5;
+      for (let i = 0; i < stunSlashes.length; i++) {
+        const a = stunOrbitPhase + (i * Math.PI * 2) / stunSlashes.length;
+        const slash = stunSlashes[i]!;
+        slash.position.set(
+          Math.cos(a) * 0.45 * baseScale,
+          Math.sin(a) * 0.16 * baseScale,
+          0,
         );
-      } else if (state.aiState === 'stunned') {
-        bodyMesh.material.color.setHex(ICE_CYAN_HEX);
-      } else if (state.aiState === 'silenced') {
-        bodyMesh.material.color.setHex(BRUSH_DARK_HEX);
-      } else {
-        bodyMesh.material.color.setHex(0xffffff);
+        slash.rotation.z = a + Math.PI * 0.5;
       }
     }
 
-    // Diegetic archetype overlays
-    armorShieldMesh.visible =
+    // Diegetic archetype details
+    armorHelmMesh.visible =
       state.archetypeId === 'armored' && state.frontArmorIntact;
-    shriekRingMesh.visible =
-      state.archetypeId === 'shrieker' && state.aiState !== 'silenced';
-    if (shriekRingMesh.visible) {
-      const ringScale = 0.92 + Math.sin(flapPhase * 1.1) * 0.14;
-      shriekRingMesh.scale.set(ringScale, ringScale, 1);
-    }
-    thiefGlintMesh.visible = state.archetypeId === 'thief';
 
-    // Sync diegetic embedded arrows (zero HP bar!)
-    // Compensate root.scale.x=-1 when facingX===1 so world offsets and angles stay true.
+    shriekGroup.visible =
+      state.archetypeId === 'shrieker' && state.aiState !== 'silenced';
+    if (shriekGroup.visible) {
+      const wave = 0.9 + Math.sin(flapPhase * 1.1) * 0.18;
+      shriekInner.scale.set(wave, wave, 1);
+      shriekOuter.scale.set(0.85 + wave * 0.22, 0.85 + wave * 0.22, 1);
+    }
+
+    thiefGlintMesh.visible = state.archetypeId === 'thief';
+    if (thiefGlintMesh.visible) {
+      thiefGlintMesh.rotation.z = flapPhase * 0.4;
+    }
+
+    // Diegetic embedded arrows (compensate mirrored root.scale.x=-1 when facingX===1)
     const mirrorSign = state.facingX === 1 ? -1 : 1;
     const arrows = state.embeddedArrows;
     const count = Math.min(arrows.length, CROW_EMBEDDED_ARROW_SLOTS);
@@ -264,7 +422,7 @@ export async function createCrowRig(
         mesh.position.set(
           entry.localOffsetX * mirrorSign,
           entry.localOffsetY,
-          0.04,
+          0.042,
         );
         mesh.rotation.z =
           state.facingX === 1
@@ -288,12 +446,19 @@ export async function createCrowRig(
     bodyMesh.geometry.dispose();
     bodyMesh.material.dispose();
 
-    armorGeometry.dispose();
-    armorMaterial.dispose();
-    shriekGeometry.dispose();
-    shriekMaterial.dispose();
-    glintGeometry.dispose();
-    glintMaterial.dispose();
+    armorHelmGeo.dispose();
+    armorHelmMat.dispose();
+    eyeGlintGeo.dispose();
+    eyeGlintMat.dispose();
+    telegraphArcGeo.dispose();
+    telegraphArcMat.dispose();
+    stunSlashGeo.dispose();
+    stunSlashMat.dispose();
+    shriekInnerGeo.dispose();
+    shriekOuterGeo.dispose();
+    shriekMat.dispose();
+    glintGeo.dispose();
+    glintMat.dispose();
 
     embeddedArrowGeometry.dispose();
     for (const mesh of embeddedArrowMeshes) {
@@ -307,6 +472,7 @@ export async function createCrowRig(
     root,
     syncState,
     triggerHitFlash,
+    triggerHitFlinch,
     dispose,
   };
 }

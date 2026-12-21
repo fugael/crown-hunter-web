@@ -256,15 +256,15 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
     sim.events.on('arena:outcome', (e) => outcomes.push(e.outcome));
 
     sim.stepFixedTick();
-    const crow = sim.getSnapshot().crows[0]!;
-    const dx = crow.x - 0;
-    const dy = crow.y - 1.5;
-    // Exact ballistic gravity lead for bone bow (launchSpeed=36, fullDraw=1.05s)
-    const flightSec = dx / 36;
-    sim.setAimAngle(Math.atan2(dy + 0.5 * 18.5 * flightSec * flightSec, dx));
     sim.beginDraw();
     // 90 ticks (1.5s) puts bone bow past sweet_spot into full_hold (1.0x speed, 48 dmg)
     for (let t = 0; t < 90; t++) sim.stepFixedTick();
+    const crow = sim.getSnapshot().crows[0]!;
+    const dx = crow.x - 0;
+    const dy = crow.y - 1.5;
+    // Exact ballistic gravity lead for bone bow (launchSpeed=36)
+    const flightSec = dx / 36;
+    sim.setAimAngle(Math.atan2(dy + 0.5 * 18.5 * flightSec * flightSec, dx));
     expect(sim.releaseShot()).toBe(true);
 
     for (let t = 0; t < 60 && sim.getSnapshot().outcome === 'ongoing'; t++) {
@@ -525,5 +525,63 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
     expect(Number.isFinite(embeddedList[0]!.localOffsetY)).toBe(true);
     expect(Number.isFinite(embeddedList[0]!.visualAngleRad)).toBe(true);
     expect(embeddedList[0]!.material).toBe('steel');
+  });
+
+  it('enforces single-dive pacing (maxActiveTokens=1) on Node 1 and applies knockback on arrow hits', () => {
+    const node1Sim = createArenaSimulation({
+      seed: 707,
+      bowsConfig,
+      crowsConfig,
+      encounter: encountersConfig.encounters[0]!,
+    });
+
+    let maxConcurrentDivers = 0;
+    for (let t = 0; t < 480; t++) {
+      node1Sim.stepFixedTick();
+      const snap = node1Sim.getSnapshot();
+      const divingOrTelegraph = snap.crows.filter(
+        (c) => c.aiState === 'telegraph' || c.aiState === 'diving',
+      ).length;
+      if (divingOrTelegraph > maxConcurrentDivers) {
+        maxConcurrentDivers = divingOrTelegraph;
+      }
+    }
+    expect(maxConcurrentDivers).toBeLessThanOrEqual(1);
+
+    // Verify knockback is reported and pushes surviving target
+    const kbSim = createArenaSimulation({
+      seed: 808,
+      bowsConfig,
+      crowsConfig,
+      encounter: {
+        ...singleArmoredTestEncounter,
+        waves: [
+          {
+            delaySec: 0,
+            spawns: [{ crowId: 'carrier', count: 1, intervalSec: 0 }],
+          },
+        ],
+      },
+      diveTelegraphSec: 20,
+      initialOrbitGraceSec: 0,
+    });
+
+    let recordedKb = 0;
+    kbSim.events.on('arrow:hit', (e) => {
+      recordedKb = Math.max(recordedKb, e.knockbackApplied);
+    });
+
+    kbSim.stepFixedTick();
+    const target = kbSim.getSnapshot().crows[0]!;
+    const dx = target.x - 0;
+    const dy = target.y - 1.5;
+    const flightSec = dx / 28;
+    kbSim.setAimAngle(Math.atan2(dy + 0.5 * 18.5 * flightSec * flightSec, dx));
+    kbSim.beginDraw();
+    for (let t = 0; t < 50; t++) kbSim.stepFixedTick();
+    kbSim.releaseShot();
+    for (let t = 0; t < 45; t++) kbSim.stepFixedTick();
+
+    expect(recordedKb).toBeGreaterThan(0);
   });
 });

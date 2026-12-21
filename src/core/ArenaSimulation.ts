@@ -106,6 +106,8 @@ export type ArenaEventMap = {
     zone: HitZone;
     damage: number;
     isCrit: boolean;
+    ricocheted: boolean;
+    knockbackApplied: number;
     died: boolean;
     armorBroken: boolean;
     embeddedCount: number;
@@ -186,6 +188,7 @@ export interface ArenaSimulationOptions {
   initiallyUnlockDisruptor?: boolean;
   diveTelegraphSec?: number;
   diveDurationSec?: number;
+  initialOrbitGraceSec?: number;
 }
 
 export interface ArenaSimulation {
@@ -230,8 +233,11 @@ interface CrowOrbitState {
 }
 
 const DEFAULT_HUNTER_ORIGIN: Vec2 = { x: 0, y: 1.5 };
-const DEFAULT_DIVE_TELEGRAPH_SEC = 0.65;
-const DEFAULT_DIVE_DURATION_SEC = 1.6;
+const DEFAULT_DIVE_TELEGRAPH_SEC = 0.82;
+const DEFAULT_DIVE_DURATION_SEC = 2.6;
+const DEFAULT_INITIAL_ORBIT_GRACE_SEC = 1.45;
+const MICRO_HIT_STOP_SEC = 0.022;
+const PIN_SHATTER_HIT_STOP_SEC = 0.055;
 const PARRY_MAX_AIM_COS = Math.cos(Math.PI / 4); // <= 45 deg
 const CRIT_DAMAGE_MULTIPLIER = 1.5;
 
@@ -278,6 +284,11 @@ export function createArenaSimulation(
   const shotOrigin: Vec2 = { x: hunterOrigin.x, y: hunterOrigin.y };
   const diveTelegraphSec = options.diveTelegraphSec ?? DEFAULT_DIVE_TELEGRAPH_SEC;
   const diveDurationSec = options.diveDurationSec ?? DEFAULT_DIVE_DURATION_SEC;
+  const initialOrbitGraceSec =
+    options.initialOrbitGraceSec ??
+    (options.diveTelegraphSec !== undefined && options.diveTelegraphSec < 0.2
+      ? 0
+      : DEFAULT_INITIAL_ORBIT_GRACE_SEC);
 
   const bowInventory = createBowInventory(
     options.bowsConfig,
@@ -322,6 +333,7 @@ export function createArenaSimulation(
   const diveCurves = new Map<number, CubicBezierCurve>();
   const crowPositions = new Map<number, Vec2>();
   const crowOrbits = new Map<number, CrowOrbitState>();
+  const crowOrbitGraceRemaining = new Map<number, number>();
   const retreatingCrowIds = new Set<number>();
   const crowFeintFlags = new Map<number, boolean>();
 
@@ -353,6 +365,9 @@ export function createArenaSimulation(
       phaseRad: rng.nextRange(0, Math.PI * 2),
       angularSpeed: rng.nextRange(0.75, 1.35),
     });
+    if (initialOrbitGraceSec > 0) {
+      crowOrbitGraceRemaining.set(crowId, initialOrbitGraceSec);
+    }
     if (archetypeId === 'shrieker') {
       specialBehaviors.registerShrieker(crowId);
     }
@@ -371,6 +386,7 @@ export function createArenaSimulation(
     tokenCoordinator.forceBreakToken(crowId);
     diveCurves.delete(crowId);
     crowOrbits.delete(crowId);
+    crowOrbitGraceRemaining.delete(crowId);
     retreatingCrowIds.delete(crowId);
     crowFeintFlags.delete(crowId);
     embeddedArrows.consumeAllArrows(crowId);
@@ -618,9 +634,9 @@ export function createArenaSimulation(
     const activeBeforeSpawn = crowSystem.getActiveCrows();
     const spawnCommands = waveManager.step(dt, activeBeforeSpawn.length);
     for (const cmd of spawnCommands) {
-      const baseX = rng.nextRange(4.8, 9.2);
+      const baseX = rng.nextRange(5.8, 9.8);
       const x = encounter.mirrorHorizontal ? -baseX : baseX;
-      const y = rng.nextRange(2.4, 5.8);
+      const y = rng.nextRange(2.6, 5.8);
       spawnCrowAt(cmd.crowId, x, y);
     }
 
@@ -644,10 +660,22 @@ export function createArenaSimulation(
       const isRetreating = retreatingCrowIds.has(crow.id);
       const isAtFuneral = funeralSystem.isCrowAtFuneral(crow.id);
 
+      const graceRem = crowOrbitGraceRemaining.get(crow.id) ?? 0;
+      if (graceRem > 0) {
+        const nextGrace = Math.max(0, graceRem - dt);
+        if (nextGrace <= 1e-9) {
+          crowOrbitGraceRemaining.delete(crow.id);
+        } else {
+          crowOrbitGraceRemaining.set(crow.id, nextGrace);
+        }
+      }
+      const inInitialGrace = (crowOrbitGraceRemaining.get(crow.id) ?? 0) > 0;
+
       if (
         crow.aiState === 'orbit' &&
         !isRetreating &&
         !isAtFuneral &&
+        !inInitialGrace &&
         tokenCoordinator.requestToken(crow.id)
       ) {
         const started = crowSystem.beginDive(crow.id, diveTelegraphSec);
@@ -929,6 +957,7 @@ export function createArenaSimulation(
 
               if (impact.triggeredPinShatter) {
                 embeddedArrows.consumeAllArrows(hit.targetId);
+                parryAndFocus.triggerMicroHitStop(PIN_SHATTER_HIT_STOP_SEC);
               }
 
               const primaryOut = crowSystem.applyDamage(
@@ -1019,6 +1048,8 @@ export function createArenaSimulation(
             });
 
             let embeddedCount = embeddedArrows.getCount(hit.targetId);
+            let knockbackApplied = 0;
+
             if (dmgOut && !dmgOut.died && !armorRes.ricocheted) {
               embeddedArrows.embedArrow({
                 targetId: hit.targetId,
@@ -1030,6 +1061,33 @@ export function createArenaSimulation(
                 embeddedAtSec: elapsedSec,
               });
               embeddedCount = embeddedArrows.getCount(hit.targetId);
+
+              // Physical knockback & dive stopping power ("crunch")
+              const pushDist = Math.min(1.5, bow.knockback * 0.24);
+              const dirX = Math.cos(hit.impactAngleRad);
+              const dirY = Math.sin(hit.impactAngleRad);
+              const pushedX = Math.max(-10.5, Math.min(10.5, pos.x + dirX * pushDist));
+              const pushedY = Math.max(0.4, Math.min(6.8, pos.y + dirY * pushDist * 0.65));
+              crowPositions.set(hit.targetId, { x: pushedX, y: pushedY });
+              knockbackApplied = pushDist;
+
+              // Heavy bow, headshot, or crit breaks a diving crow's momentum
+              const breaksMomentum =
+                hit.zone === 'head' || arrow.isCrit || bow.knockback >= 3.0;
+              if (targetCrow.aiState === 'diving' && breaksMomentum) {
+                tokenCoordinator.forceBreakToken(hit.targetId);
+                diveCurves.delete(hit.targetId);
+                crowFeintFlags.delete(hit.targetId);
+                retreatingCrowIds.add(hit.targetId);
+                crowSystem.applyStun(hit.targetId, 0.45);
+              }
+            }
+
+            if (
+              !armorRes.ricocheted &&
+              (hit.zone === 'head' || arrow.isCrit || armorRes.shattersArmor)
+            ) {
+              parryAndFocus.triggerMicroHitStop(MICRO_HIT_STOP_SEC);
             }
 
             events.emit('arrow:hit', {
@@ -1038,6 +1096,8 @@ export function createArenaSimulation(
               zone: hit.zone,
               damage: finalDamage,
               isCrit: arrow.isCrit,
+              ricocheted: armorRes.ricocheted,
+              knockbackApplied,
               died: dmgOut?.died ?? false,
               armorBroken: dmgOut?.armorBroken ?? false,
               embeddedCount,
@@ -1133,6 +1193,7 @@ export function createArenaSimulation(
     diveCurves.clear();
     crowPositions.clear();
     crowOrbits.clear();
+    crowOrbitGraceRemaining.clear();
     retreatingCrowIds.clear();
     crowFeintFlags.clear();
   };

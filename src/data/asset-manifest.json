@@ -154,5 +154,41 @@
     "hasAlpha": true,
     "bytes": 109762,
     "sha256": "117fd7cbea0c69ed98d3d8d3bd50ccc68fef5cee94b182b8d15444489bd4a9f8"
+  },
+  {
+    "id": "crow-helm",
+    "path": "/assets/sprites/crow-helm.png",
+    "sourceUnityPath": "Assets/Crow helm.png",
+    "role": "crow_armored_helm",
+    "width": 184,
+    "height": 257,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 28636,
+    "sha256": "fd9951094e0e2285420af3f7660959a3a7f01a397e9f6b3b159e27961ba85637"
+  },
+  {
+    "id": "border",
+    "path": "/assets/sprites/border.png",
+    "sourceUnityPath": "Assets/border.png",
+    "role": "ui_ink_seal_border",
+    "width": 256,
+    "height": 256,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 11303,
+    "sha256": "56e5a9cfe246ea451263ff3ab71b0fbf90f92ae66f205e67465282cbbd009cdb"
+  },
+  {
+    "id": "button-border",
+    "path": "/assets/sprites/button-border.png",
+    "sourceUnityPath": "Assets/Button border.png",
+    "role": "ui_ink_button_border",
+    "width": 642,
+    "height": 146,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 84497,
+    "sha256": "06041fd1e6324489201d6c2dc940755fdead16ceaf1738c1cffac1a894068f10"
   }
 ]

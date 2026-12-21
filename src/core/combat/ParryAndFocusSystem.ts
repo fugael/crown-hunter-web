@@ -51,6 +51,7 @@ export interface ParryAndFocusSystem {
   beginFocus(): boolean;
   endFocus(): void;
   evaluateParryShot(threats: readonly ParryThreat[]): ParryTriggerResult;
+  triggerMicroHitStop(durationSec: number): void;
   step(rawDt: number): FocusAndParryState;
   stepRealTime(rawDt: number): FocusAndParryState;
   reset(): void;
@@ -237,6 +238,13 @@ export function createParryAndFocusSystem(
     negativeFlashFramesRemaining = 0;
   };
 
+  const triggerMicroHitStop = (durationSec: number): void => {
+    const duration = assertNonNegativeFinite(durationSec, 'durationSec');
+    if (duration > hitStopRemainingSec) {
+      hitStopRemainingSec = duration;
+    }
+  };
+
   const stepRealTime = (rawDt: number): FocusAndParryState => step(rawDt);
 
   return {
@@ -245,6 +253,7 @@ export function createParryAndFocusSystem(
     beginFocus,
     endFocus,
     evaluateParryShot,
+    triggerMicroHitStop,
     step,
     stepRealTime,
     reset,

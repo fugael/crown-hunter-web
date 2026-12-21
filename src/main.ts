@@ -61,13 +61,22 @@ if (app) {
     };
     window.addEventListener('resize', onResize, { passive: true });
 
-    // Compact toggleable Technical / Shader / Locale Strip (top-right)
+    // Compact Technical / Shader / Locale Strip — HIDDEN by default (toggle with F3)
     const debugStrip = document.createElement('aside');
     debugStrip.className = 'ch-debug-strip';
+    debugStrip.hidden = true;
 
     const stripToggle = document.createElement('button');
     stripToggle.type = 'button';
     stripToggle.className = 'ch-debug-toggle';
+
+    const onDebugKeyDown = (event: KeyboardEvent): void => {
+      if (event.code === 'F3') {
+        event.preventDefault();
+        debugStrip.hidden = !debugStrip.hidden;
+      }
+    };
+    window.addEventListener('keydown', onDebugKeyDown);
 
     const panel = document.createElement('div');
     panel.className = 'ch-debug-panel';
@@ -175,6 +184,7 @@ if (app) {
       () => {
         window.cancelAnimationFrame(rafId);
         window.removeEventListener('resize', onResize);
+        window.removeEventListener('keydown', onDebugKeyDown);
         unsubLocale();
         controller?.dispose();
         hud?.dispose();

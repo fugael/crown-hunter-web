@@ -20,6 +20,7 @@ const CAMERA_BASE_Y = 1.5;
 const CAMERA_BASE_Z = 16;
 const PARALLAX_DAMPING = 6.0;
 const INK_BLACK_HEX = 0x0e0e10;
+const ASH_MOTE_COUNT = 36;
 
 export interface DioramaMetrics {
   drawCalls: number;
@@ -45,11 +46,21 @@ export interface DioramaScene {
   loadTexture4K(path: string): Promise<THREE.Texture>;
   mountDefaultArenaBackdrop(): Promise<void>;
   setParallaxTarget(normX: number, normY: number): void;
+  setWindForce(windForce: number): void;
   update(dt: number): void;
   renderFrame(elapsedSec: number): void;
   resize(width: number, height: number): void;
   getMetrics(): DioramaMetrics;
   dispose(): void;
+}
+
+interface AshMote {
+  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  baseSpeedX: number;
+  fallSpeedY: number;
+  swayPhase: number;
+  swayFreq: number;
+  rotSpeed: number;
 }
 
 function clampUnit(value: number): number {
@@ -126,11 +137,14 @@ export function createDioramaScene(
   const managedGeometries = new Set<THREE.BufferGeometry>();
   const managedMaterials = new Set<THREE.Material>();
   const driftingLayers: { mesh: THREE.Mesh; speedX: number; wrapX: number }[] = [];
+  const ashMotes: AshMote[] = [];
 
+  let backdropMounted = false;
   let targetNormX = 0;
   let targetNormY = 0;
   let currentOffsetX = 0;
   let currentOffsetY = 0;
+  let currentWindForce = 0;
   let disposed = false;
 
   const loadTexture4K = (path: string): Promise<THREE.Texture> =>
@@ -169,39 +183,231 @@ export function createDioramaScene(
     canvas.height = 576;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      // Misty ash-silver night sky (#181A20 top -> #4A4946 misty parchment horizon)
-      // so black-ink crows and the gnarled cliff tree read razor-sharp.
+      // Deep engraving ash-night sky: darker slate zenith -> soft luminous parchment-ash horizon
       const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      grad.addColorStop(0.0, '#181A20');
-      grad.addColorStop(0.38, '#2B2D33');
-      grad.addColorStop(0.76, '#4A4946');
-      grad.addColorStop(1.0, '#2B2B2E');
+      grad.addColorStop(0.0, '#101217');
+      grad.addColorStop(0.28, '#1F222A');
+      grad.addColorStop(0.62, '#3D3E3D');
+      grad.addColorStop(0.84, '#54524C');
+      grad.addColorStop(1.0, '#222226');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Soft pale engraving moon / mist halo
-      const moonX = canvas.width * 0.68;
-      const moonY = canvas.height * 0.32;
-      const halo = ctx.createRadialGradient(moonX, moonY, 18, moonX, moonY, 290);
-      halo.addColorStop(0.0, 'rgba(242, 239, 233, 0.55)');
-      halo.addColorStop(0.18, 'rgba(205, 200, 192, 0.28)');
-      halo.addColorStop(0.55, 'rgba(110, 108, 104, 0.18)');
-      halo.addColorStop(1.0, 'rgba(24, 26, 32, 0.0)');
-      ctx.fillStyle = halo;
+      // Soft veiled moonlight bleeding through fog (no hard flat white circle!)
+      const glowX = canvas.width * 0.67;
+      const glowY = canvas.height * 0.34;
+      const moonHaze = ctx.createRadialGradient(
+        glowX,
+        glowY,
+        10,
+        glowX,
+        glowY,
+        360,
+      );
+      moonHaze.addColorStop(0.0, 'rgba(242, 239, 233, 0.36)');
+      moonHaze.addColorStop(0.14, 'rgba(225, 220, 212, 0.24)');
+      moonHaze.addColorStop(0.38, 'rgba(155, 152, 146, 0.14)');
+      moonHaze.addColorStop(0.7, 'rgba(72, 71, 68, 0.06)');
+      moonHaze.addColorStop(1.0, 'rgba(16, 18, 23, 0.0)');
+      ctx.fillStyle = moonHaze;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+      // Subtle misty cloud veil cutting across the moonlit haze
+      const cloudVeil = ctx.createLinearGradient(0, glowY - 40, 0, glowY + 90);
+      cloudVeil.addColorStop(0.0, 'rgba(24, 26, 32, 0.0)');
+      cloudVeil.addColorStop(0.45, 'rgba(26, 28, 34, 0.34)');
+      cloudVeil.addColorStop(1.0, 'rgba(24, 26, 32, 0.0)');
+      ctx.fillStyle = cloudVeil;
+      ctx.fillRect(0, glowY - 40, canvas.width, 130);
+
+      // Fine engraving sky crosshatch texture lines
+      ctx.strokeStyle = 'rgba(14, 14, 16, 0.07)';
+      ctx.lineWidth = 1;
+      for (let y = 8; y < canvas.height; y += 6) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y + ((y % 18) - 9) * 0.15);
+        ctx.stroke();
+      }
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    managedTextures.add(texture);
+    return texture;
+  };
+
+  const createValleyBlackTowerTexture = (): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Far-distance Ashvalley misty ridge (soft atmospheric perspective)
       ctx.beginPath();
-      ctx.arc(moonX, moonY, 34, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(242, 239, 233, 0.62)';
+      ctx.moveTo(0, canvas.height);
+      ctx.lineTo(0, 342);
+      ctx.bezierCurveTo(110, 316, 190, 336, 310, 304);
+      ctx.bezierCurveTo(420, 276, 515, 328, 635, 290);
+      ctx.bezierCurveTo(735, 258, 845, 268, 945, 294);
+      ctx.lineTo(canvas.width, 310);
+      ctx.lineTo(canvas.width, canvas.height);
+      ctx.closePath();
+
+      const farGrad = ctx.createLinearGradient(0, 240, 0, canvas.height);
+      farGrad.addColorStop(0.0, 'rgba(42, 43, 47, 0.72)');
+      farGrad.addColorStop(0.55, 'rgba(28, 29, 33, 0.84)');
+      farGrad.addColorStop(1.0, 'rgba(18, 18, 21, 0.92)');
+      ctx.fillStyle = farGrad;
       ctx.fill();
 
-      // Luminous horizon mist glow
-      const mist = ctx.createLinearGradient(0, canvas.height * 0.56, 0, canvas.height);
-      mist.addColorStop(0.0, 'rgba(180, 176, 168, 0.0)');
-      mist.addColorStop(0.55, 'rgba(180, 176, 168, 0.22)');
-      mist.addColorStop(1.0, 'rgba(28, 28, 32, 0.45)');
-      ctx.fillStyle = mist;
-      ctx.fillRect(0, canvas.height * 0.56, canvas.width, canvas.height * 0.44);
+      // Iconic Black Tower (Siyah Kule) rising from the distant eastern crag
+      const towerX = 742;
+      const towerBaseY = 278;
+      const towerTopY = 112;
+
+      ctx.save();
+      const towerGrad = ctx.createLinearGradient(0, towerTopY, 0, towerBaseY + 40);
+      towerGrad.addColorStop(0.0, 'rgba(22, 22, 26, 0.88)');
+      towerGrad.addColorStop(0.65, 'rgba(26, 26, 30, 0.78)');
+      towerGrad.addColorStop(1.0, 'rgba(34, 34, 38, 0.55)');
+      ctx.fillStyle = towerGrad;
+
+      // Craggy rocky spire foundation
+      ctx.beginPath();
+      ctx.moveTo(towerX - 52, towerBaseY + 28);
+      ctx.lineTo(towerX - 28, towerBaseY - 12);
+      ctx.lineTo(towerX - 18, towerTopY + 34);
+      // Fractured gothic crown battlements
+      ctx.lineTo(towerX - 24, towerTopY + 26);
+      ctx.lineTo(towerX - 21, towerTopY + 6);
+      ctx.lineTo(towerX - 13, towerTopY + 14);
+      ctx.lineTo(towerX - 7, towerTopY - 8);
+      ctx.lineTo(towerX - 1, towerTopY + 12);
+      ctx.lineTo(towerX + 8, towerTopY - 4);
+      ctx.lineTo(towerX + 16, towerTopY + 16);
+      ctx.lineTo(towerX + 23, towerTopY + 8);
+      ctx.lineTo(towerX + 21, towerTopY + 32);
+      ctx.lineTo(towerX + 19, towerBaseY - 10);
+      ctx.lineTo(towerX + 46, towerBaseY + 28);
+      ctx.closePath();
+      ctx.fill();
+
+      // Narrow glowing lancet slit catching faint mist light
+      ctx.fillStyle = 'rgba(201, 164, 92, 0.32)';
+      ctx.fillRect(towerX - 2, towerTopY + 42, 4, 18);
+      ctx.fillRect(towerX - 1.5, towerTopY + 76, 3, 12);
+
+      // Tiny distant crows circling the Black Tower spire
+      ctx.strokeStyle = 'rgba(20, 20, 24, 0.65)';
+      ctx.lineWidth = 1.6;
+      const specks = [
+        [towerX - 46, towerTopY + 18, 6],
+        [towerX - 30, towerTopY - 6, 5],
+        [towerX + 36, towerTopY + 10, 6],
+        [towerX + 54, towerTopY + 28, 5],
+        [towerX + 12, towerTopY - 22, 4],
+      ] as const;
+      for (const [sx, sy, sz] of specks) {
+        ctx.beginPath();
+        ctx.moveTo(sx - sz, sy + 2);
+        ctx.quadraticCurveTo(sx - sz * 0.4, sy - 3, sx, sy);
+        ctx.quadraticCurveTo(sx + sz * 0.4, sy - 3, sx + sz, sy + 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Closer silhouetted valley crags with gnarled dead pines
+      ctx.beginPath();
+      ctx.moveTo(0, canvas.height);
+      ctx.lineTo(0, 386);
+      ctx.bezierCurveTo(170, 362, 290, 405, 455, 376);
+      ctx.bezierCurveTo(610, 350, 770, 388, 910, 352);
+      ctx.lineTo(canvas.width, 368);
+      ctx.lineTo(canvas.width, canvas.height);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(18, 18, 22, 0.86)';
+      ctx.fill();
+
+      // Low valley mist dissolving the base organically
+      const baseMist = ctx.createLinearGradient(0, 330, 0, canvas.height);
+      baseMist.addColorStop(0.0, 'rgba(180, 176, 168, 0.0)');
+      baseMist.addColorStop(0.42, 'rgba(145, 142, 136, 0.16)');
+      baseMist.addColorStop(1.0, 'rgba(14, 14, 16, 0.55)');
+      ctx.fillStyle = baseMist;
+      ctx.fillRect(0, 330, canvas.width, canvas.height - 330);
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    managedTextures.add(texture);
+    return texture;
+  };
+
+  const createForegroundFrameTexture = (): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 576;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = 'rgba(12, 12, 14, 0.92)';
+      ctx.strokeStyle = 'rgba(12, 12, 14, 0.92)';
+      ctx.lineCap = 'round';
+
+      // Top-right overhanging gnarled dead branch framing the upper edge
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(canvas.width + 10, 22);
+      ctx.quadraticCurveTo(canvas.width - 130, 36, canvas.width - 235, 78);
+      ctx.stroke();
+
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(canvas.width - 110, 34);
+      ctx.quadraticCurveTo(canvas.width - 155, 75, canvas.width - 185, 118);
+      ctx.stroke();
+
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(canvas.width - 185, 58);
+      ctx.quadraticCurveTo(canvas.width - 245, 52, canvas.width - 295, 72);
+      ctx.stroke();
+
+      // Top-left subtle overhanging twig
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(-10, 14);
+      ctx.quadraticCurveTo(85, 28, 165, 62);
+      ctx.stroke();
+
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(78, 30);
+      ctx.quadraticCurveTo(112, 62, 134, 96);
+      ctx.stroke();
+
+      // Bottom-right dark foreground rock shoulder (extreme corner only)
+      ctx.beginPath();
+      ctx.moveTo(canvas.width, canvas.height);
+      ctx.lineTo(canvas.width - 190, canvas.height);
+      ctx.quadraticCurveTo(
+        canvas.width - 140,
+        canvas.height - 52,
+        canvas.width - 68,
+        canvas.height - 88,
+      );
+      ctx.lineTo(canvas.width, canvas.height - 120);
+      ctx.closePath();
+      ctx.fill();
     }
 
     const texture = new THREE.CanvasTexture(canvas);
@@ -214,6 +420,9 @@ export function createDioramaScene(
   };
 
   const mountDefaultArenaBackdrop = async (): Promise<void> => {
+    if (backdropMounted || disposed) return;
+    backdropMounted = true;
+
     const [platformTexture, platformRocksTexture, cloudTexture, fogTexture] =
       await Promise.all([
         loadTexture4K('/assets/sprites/platform-000.png'),
@@ -223,7 +432,7 @@ export function createDioramaScene(
       ]);
     if (disposed) return;
 
-    // skyLayer (Z=-20): luminous misty ash-silver night sky
+    // 1. skyLayer (Z=-20): deep engraving night sky + soft moonlit mist haze
     const skyTexture = createGothicSkyTexture();
     const skyHeight = 31;
     const skyWidth = skyHeight * (16 / 9);
@@ -239,11 +448,25 @@ export function createDioramaScene(
     managedGeometries.add(skyGeometry);
     managedMaterials.add(skyMaterial);
 
-    // midLayer (Z=-10): authentic Unity hand-drawn clouds and drifting valley fog
+    // 2. midLayer (Z=-10): Ashvalley cliffs + Black Tower silhouette + hand-drawn clouds & fog
+    const valleyTexture = createValleyBlackTowerTexture();
+    const valleyGeometry = new THREE.PlaneGeometry(42, 21);
+    const valleyMaterial = new THREE.MeshBasicMaterial({
+      map: valleyTexture,
+      transparent: true,
+      depthWrite: false,
+    });
+    const valleyMesh = new THREE.Mesh(valleyGeometry, valleyMaterial);
+    valleyMesh.name = 'ashvalleyBlackTowerSilhouette';
+    valleyMesh.position.set(0, -0.35, -0.4);
+    midLayer.add(valleyMesh);
+    managedGeometries.add(valleyGeometry);
+    managedMaterials.add(valleyMaterial);
+
     const cloudConfigs = [
-      { x: -12, y: 6.4, w: 12.5, h: 6.8, opacity: 0.42, speedX: 0.22 },
-      { x: 2.5, y: 7.4, w: 14.5, h: 7.4, opacity: 0.36, speedX: 0.16 },
-      { x: 14.5, y: 5.8, w: 11.5, h: 6.2, opacity: 0.38, speedX: 0.28 },
+      { x: -13, y: 6.6, w: 13.5, h: 7.0, opacity: 0.4, speedX: 0.2 },
+      { x: 2.0, y: 7.5, w: 15.0, h: 7.6, opacity: 0.34, speedX: 0.14 },
+      { x: 15.5, y: 6.0, w: 12.5, h: 6.4, opacity: 0.36, speedX: 0.25 },
     ];
     for (const cfg of cloudConfigs) {
       const geo = new THREE.PlaneGeometry(cfg.w, cfg.h);
@@ -258,13 +481,14 @@ export function createDioramaScene(
       midLayer.add(mesh);
       managedGeometries.add(geo);
       managedMaterials.add(mat);
-      driftingLayers.push({ mesh, speedX: cfg.speedX, wrapX: 24 });
+      driftingLayers.push({ mesh, speedX: cfg.speedX, wrapX: 25 });
     }
 
     const fogConfigs = [
-      { x: -13, y: -3.2, w: 19, h: 9.5, opacity: 0.36, speedX: -0.35 },
-      { x: 3.5, y: -2.6, w: 22, h: 10.5, opacity: 0.32, speedX: -0.26 },
-      { x: 17, y: -3.5, w: 20, h: 9.8, opacity: 0.34, speedX: -0.4 },
+      { x: -15, y: -3.2, w: 20, h: 9.8, opacity: 0.38, speedX: -0.32 },
+      { x: -1, y: -2.5, w: 22, h: 10.6, opacity: 0.34, speedX: -0.22 },
+      { x: 12, y: -3.4, w: 21, h: 10.0, opacity: 0.36, speedX: -0.38 },
+      { x: 22, y: -2.9, w: 19, h: 9.2, opacity: 0.3, speedX: -0.28 },
     ];
     for (const cfg of fogConfigs) {
       const geo = new THREE.PlaneGeometry(cfg.w, cfg.h);
@@ -279,11 +503,10 @@ export function createDioramaScene(
       midLayer.add(mesh);
       managedGeometries.add(geo);
       managedMaterials.add(mat);
-      driftingLayers.push({ mesh, speedX: cfg.speedX, wrapX: 26 });
+      driftingLayers.push({ mesh, speedX: cfg.speedX, wrapX: 27 });
     }
 
-    // playLayer (Z=0): left cliff ledge (platform-000.png) + cliff rock base (platform-rocks.png)
-    // Standing ledge of platform-000.png sits at ~17.5% from bottom -> aligned to DEFAULT_PLATFORM_SURFACE_Y (-2.2).
+    // 3. playLayer (Z=0): Heavy grounded cliff ledge (platform-000 + dual platform-rocks + deep base)
     const platformGroup = new THREE.Group();
     platformGroup.name = 'defaultCliffPlatformGroup';
 
@@ -302,26 +525,92 @@ export function createDioramaScene(
     managedGeometries.add(platformGeometry);
     managedMaterials.add(platformMaterial);
 
-    const rocksGeometry = new THREE.PlaneGeometry(platformSize, platformSize);
+    const rocksGeometry = new THREE.PlaneGeometry(10.4, 10.4);
     const rocksMaterial = new THREE.MeshBasicMaterial({
       map: platformRocksTexture,
       transparent: true,
       alphaTest: 0.02,
       depthWrite: true,
     });
-    const rocksMesh = new THREE.Mesh(rocksGeometry, rocksMaterial);
-    rocksMesh.name = 'defaultCliffPlatformRocks';
-    rocksMesh.position.set(-6.2, DEFAULT_PLATFORM_SURFACE_Y - 6.55, -0.05);
-    platformGroup.add(rocksMesh);
+    const rocksPrimary = new THREE.Mesh(rocksGeometry, rocksMaterial);
+    rocksPrimary.name = 'defaultCliffPlatformRocks';
+    rocksPrimary.position.set(-6.35, DEFAULT_PLATFORM_SURFACE_Y - 6.2, -0.05);
+    platformGroup.add(rocksPrimary);
+
+    // Secondary overlapping rock buttress eliminates any floating overhang cut-off
+    const rocksButtress = new THREE.Mesh(rocksGeometry, rocksMaterial);
+    rocksButtress.name = 'defaultCliffPlatformButtress';
+    rocksButtress.scale.set(0.92, 0.96, 1);
+    rocksButtress.position.set(-4.85, DEFAULT_PLATFORM_SURFACE_Y - 5.9, -0.06);
+    platformGroup.add(rocksButtress);
     managedGeometries.add(rocksGeometry);
     managedMaterials.add(rocksMaterial);
 
+    // Deep abyss rock base anchoring cliff solid past the bottom edge
+    const abyssBaseGeo = new THREE.PlaneGeometry(7.6, 6.2);
+    const abyssBaseMat = new THREE.MeshBasicMaterial({
+      color: 0x111114,
+      depthWrite: false,
+    });
+    const abyssBaseMesh = new THREE.Mesh(abyssBaseGeo, abyssBaseMat);
+    abyssBaseMesh.position.set(-9.0, DEFAULT_PLATFORM_SURFACE_Y - 4.8, -0.08);
+    platformGroup.add(abyssBaseMesh);
+    managedGeometries.add(abyssBaseGeo);
+    managedMaterials.add(abyssBaseMat);
+
     playLayer.add(platformGroup);
+
+    // 4. foreLayer (Z=+4): 1.33x parallax foreground branches/crag framing + drifting ash motes
+    const foreTexture = createForegroundFrameTexture();
+    const foreHeight = 10.6;
+    const foreWidth = foreHeight * (16 / 9);
+    const foreGeometry = new THREE.PlaneGeometry(foreWidth, foreHeight);
+    const foreMaterial = new THREE.MeshBasicMaterial({
+      map: foreTexture,
+      transparent: true,
+      depthWrite: false,
+    });
+    const foreMesh = new THREE.Mesh(foreGeometry, foreMaterial);
+    foreMesh.name = 'foregroundBranchFrame';
+    foreMesh.position.set(0, CAMERA_BASE_Y, 0);
+    foreLayer.add(foreMesh);
+    managedGeometries.add(foreGeometry);
+    managedMaterials.add(foreMaterial);
+
+    // Pre-allocated foreground wind-borne ash particles (zero GC)
+    const ashGeo = new THREE.PlaneGeometry(0.065, 0.028);
+    managedGeometries.add(ashGeo);
+    for (let i = 0; i < ASH_MOTE_COUNT; i++) {
+      const ashMat = new THREE.MeshBasicMaterial({
+        color: i % 3 === 0 ? 0xf2efe9 : 0xb4b0a8,
+        transparent: true,
+        opacity: 0.25 + (i % 4) * 0.11,
+        depthWrite: false,
+      });
+      managedMaterials.add(ashMat);
+      const mesh = new THREE.Mesh(ashGeo, ashMat);
+      const startX = -10 + ((i * 3.7) % 20);
+      const startY = -3.2 + ((i * 2.3) % 9.2);
+      mesh.position.set(startX, startY, 0.1);
+      foreLayer.add(mesh);
+      ashMotes.push({
+        mesh,
+        baseSpeedX: -0.25 - (i % 5) * 0.12,
+        fallSpeedY: 0.16 + (i % 4) * 0.08,
+        swayPhase: i * 1.13,
+        swayFreq: 1.4 + (i % 3) * 0.55,
+        rotSpeed: (i % 2 === 0 ? 1 : -1) * (0.9 + (i % 4) * 0.35),
+      });
+    }
   };
 
   const setParallaxTarget = (normX: number, normY: number): void => {
     targetNormX = clampUnit(normX);
     targetNormY = clampUnit(normY);
+  };
+
+  const setWindForce = (windForce: number): void => {
+    currentWindForce = Number.isFinite(windForce) ? windForce : 0;
   };
 
   const update = (dt: number): void => {
@@ -342,12 +631,29 @@ export function createDioramaScene(
 
     for (let i = 0; i < driftingLayers.length; i++) {
       const layer = driftingLayers[i]!;
-      layer.mesh.position.x += layer.speedX * dt;
-      if (layer.speedX > 0 && layer.mesh.position.x > layer.wrapX) {
+      const effectiveSpeed = layer.speedX + currentWindForce * 0.08;
+      layer.mesh.position.x += effectiveSpeed * dt;
+      if (effectiveSpeed > 0 && layer.mesh.position.x > layer.wrapX) {
         layer.mesh.position.x = -layer.wrapX;
-      } else if (layer.speedX < 0 && layer.mesh.position.x < -layer.wrapX) {
+      } else if (effectiveSpeed < 0 && layer.mesh.position.x < -layer.wrapX) {
         layer.mesh.position.x = layer.wrapX;
       }
+    }
+
+    for (let i = 0; i < ashMotes.length; i++) {
+      const mote = ashMotes[i]!;
+      mote.swayPhase += dt * mote.swayFreq;
+      const vx = mote.baseSpeedX + currentWindForce * 0.42;
+      const vy = -mote.fallSpeedY + Math.sin(mote.swayPhase) * 0.14;
+      mote.mesh.position.x += vx * dt;
+      mote.mesh.position.y += vy * dt;
+      mote.mesh.rotation.z += mote.rotSpeed * dt;
+
+      if (mote.mesh.position.x < -10.5) mote.mesh.position.x = 10.5;
+      else if (mote.mesh.position.x > 10.5) mote.mesh.position.x = -10.5;
+
+      if (mote.mesh.position.y < -3.8) mote.mesh.position.y = 6.2;
+      else if (mote.mesh.position.y > 6.4) mote.mesh.position.y = -3.4;
     }
   };
 
@@ -396,6 +702,7 @@ export function createDioramaScene(
     managedTextures.clear();
 
     driftingLayers.length = 0;
+    ashMotes.length = 0;
     scene.clear();
     postProcess.dispose();
     renderer.dispose();
@@ -414,6 +721,7 @@ export function createDioramaScene(
     loadTexture4K,
     mountDefaultArenaBackdrop,
     setParallaxTarget,
+    setWindForce,
     update,
     renderFrame,
     resize,

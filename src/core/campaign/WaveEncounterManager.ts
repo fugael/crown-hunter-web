@@ -3,6 +3,8 @@ import type {
   EncounterProfile,
 } from '../schemas/gameDataSchemas';
 
+export const DEFAULT_MAX_REMAINING_TO_ADVANCE_WAVE = 1;
+
 const BOUNDARY_EPSILON = 1e-9;
 
 export interface WaveSpawnCommand {
@@ -21,17 +23,30 @@ export interface WaveManagerState {
   readonly isVictory: boolean;
 }
 
+export interface WaveEncounterManagerOptions {
+  /**
+   * Maximum number of active crows allowed before the next wave begins
+   * counting down its breather delay. Defaults to 1 so waves never pile up.
+   */
+  maxRemainingToAdvanceWave?: number;
+}
+
 export interface WaveEncounterManager {
   getState(activeCrowCount: number): WaveManagerState;
   step(dt: number, activeCrowCount: number): readonly WaveSpawnCommand[];
   reset(): void;
 }
 
-interface ScheduledSpawn {
-  readonly waveIndex: number;
+interface WaveSpawnEntry {
   readonly spawnIndex: number;
   readonly crowId: CrowId;
-  readonly spawnAtSec: number;
+  readonly offsetSec: number;
+}
+
+interface CompiledWave {
+  readonly waveIndex: number;
+  readonly delaySec: number;
+  readonly entries: readonly WaveSpawnEntry[];
 }
 
 function assertPositiveFinite(value: number, name: string): number {
@@ -41,24 +56,23 @@ function assertPositiveFinite(value: number, name: string): number {
   return value;
 }
 
-function buildSchedule(encounter: Readonly<EncounterProfile>): ScheduledSpawn[] {
-  const schedule: ScheduledSpawn[] = [];
-  let cursorSec = 0;
+function compileWaves(encounter: Readonly<EncounterProfile>): CompiledWave[] {
+  const waves: CompiledWave[] = [];
 
   for (let w = 0; w < encounter.waves.length; w++) {
     const wave = encounter.waves[w];
     if (!wave) continue;
 
-    cursorSec += wave.delaySec;
+    const entries: WaveSpawnEntry[] = [];
+    let cursorSec = 0;
     let spawnIndex = 0;
 
     for (const group of wave.spawns) {
       for (let i = 0; i < group.count; i++) {
-        schedule.push({
-          waveIndex: w,
+        entries.push({
           spawnIndex,
           crowId: group.crowId,
-          spawnAtSec: cursorSec,
+          offsetSec: cursorSec,
         });
         spawnIndex += 1;
         if (i < group.count - 1 || group.intervalSec > 0) {
@@ -66,33 +80,53 @@ function buildSchedule(encounter: Readonly<EncounterProfile>): ScheduledSpawn[] 
         }
       }
     }
+
+    waves.push({
+      waveIndex: w,
+      delaySec: wave.delaySec,
+      entries,
+    });
   }
 
-  return schedule;
+  return waves;
 }
 
 export function createWaveEncounterManager(
   encounter: Readonly<EncounterProfile>,
+  options: WaveEncounterManagerOptions = {},
 ): WaveEncounterManager {
-  const schedule = buildSchedule(encounter);
-  const totalWaves = encounter.waves.length;
+  const maxRemainingToAdvanceWave =
+    options.maxRemainingToAdvanceWave ?? DEFAULT_MAX_REMAINING_TO_ADVANCE_WAVE;
+  if (
+    !Number.isInteger(maxRemainingToAdvanceWave) ||
+    maxRemainingToAdvanceWave < 0
+  ) {
+    throw new Error(
+      `maxRemainingToAdvanceWave must be an integer >= 0, got ${maxRemainingToAdvanceWave}.`,
+    );
+  }
+
+  const waves = compileWaves(encounter);
+  const totalWaves = waves.length;
+  const totalSpawnCount = waves.reduce((sum, w) => sum + w.entries.length, 0);
 
   let elapsedSec = 0;
-  let nextIndex = 0;
-
-  const getCurrentWaveIndex = (): number => {
-    if (totalWaves === 0) return 0;
-    const next = schedule[nextIndex];
-    if (next) return next.waveIndex;
-    return totalWaves - 1;
-  };
+  let spawnedTotal = 0;
+  let activeWaveIndex = 0;
+  let nextEntryIndex = 0;
+  let waitingForGate = false;
+  let delayRemainingSec = waves[0]?.delaySec ?? 0;
+  let waveElapsedSec = 0;
 
   const getState = (activeCrowCount: number): WaveManagerState => {
-    const pendingSpawnsCount = Math.max(0, schedule.length - nextIndex);
+    const pendingSpawnsCount = Math.max(0, totalSpawnCount - spawnedTotal);
     const allWavesSpawned = pendingSpawnsCount === 0;
+    const clampedWaveIdx =
+      totalWaves === 0 ? 0 : Math.min(activeWaveIndex, totalWaves - 1);
+
     return {
       nodeId: encounter.nodeId,
-      currentWaveIndex: getCurrentWaveIndex(),
+      currentWaveIndex: clampedWaveIdx,
       totalWaves,
       elapsedSec,
       pendingSpawnsCount,
@@ -103,24 +137,66 @@ export function createWaveEncounterManager(
 
   const step = (
     dt: number,
-    _activeCrowCount: number,
+    activeCrowCount: number,
   ): readonly WaveSpawnCommand[] => {
-    void _activeCrowCount;
     const stepDt = assertPositiveFinite(dt, 'dt');
     elapsedSec += stepDt;
 
+    if (activeWaveIndex >= totalWaves) {
+      return [];
+    }
+
     const spawned: WaveSpawnCommand[] = [];
-    while (nextIndex < schedule.length) {
-      const entry = schedule[nextIndex];
-      if (!entry || entry.spawnAtSec > elapsedSec + BOUNDARY_EPSILON) {
+    let remainingDt = stepDt;
+
+    // 1. If waiting on wave gate, only start the next wave's breather delay
+    //    once activeCrowCount <= maxRemainingToAdvanceWave (default <= 1).
+    if (waitingForGate) {
+      if (activeCrowCount > maxRemainingToAdvanceWave) {
+        return [];
+      }
+      waitingForGate = false;
+    }
+
+    // 2. Count down wave breather delay before spawning starts
+    if (delayRemainingSec > BOUNDARY_EPSILON) {
+      if (remainingDt + BOUNDARY_EPSILON < delayRemainingSec) {
+        delayRemainingSec = Math.max(0, delayRemainingSec - remainingDt);
+        return [];
+      }
+      remainingDt = Math.max(0, remainingDt - delayRemainingSec);
+      delayRemainingSec = 0;
+    }
+
+    // 3. Emit entries due in the active wave
+    const wave = waves[activeWaveIndex];
+    if (!wave) return [];
+
+    waveElapsedSec += remainingDt;
+
+    while (nextEntryIndex < wave.entries.length) {
+      const entry = wave.entries[nextEntryIndex];
+      if (!entry || entry.offsetSec > waveElapsedSec + BOUNDARY_EPSILON) {
         break;
       }
       spawned.push({
         crowId: entry.crowId,
-        waveIndex: entry.waveIndex,
+        waveIndex: wave.waveIndex,
         spawnIndex: entry.spawnIndex,
       });
-      nextIndex += 1;
+      nextEntryIndex += 1;
+      spawnedTotal += 1;
+    }
+
+    // 4. If current wave finished spawning, arm the gate for the next wave
+    if (nextEntryIndex >= wave.entries.length) {
+      activeWaveIndex += 1;
+      nextEntryIndex = 0;
+      waveElapsedSec = 0;
+      if (activeWaveIndex < totalWaves) {
+        waitingForGate = true;
+        delayRemainingSec = waves[activeWaveIndex]?.delaySec ?? 0;
+      }
     }
 
     return spawned;
@@ -128,7 +204,12 @@ export function createWaveEncounterManager(
 
   const reset = (): void => {
     elapsedSec = 0;
-    nextIndex = 0;
+    spawnedTotal = 0;
+    activeWaveIndex = 0;
+    nextEntryIndex = 0;
+    waitingForGate = false;
+    delayRemainingSec = waves[0]?.delaySec ?? 0;
+    waveElapsedSec = 0;
   };
 
   return {
