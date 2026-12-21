@@ -64,6 +64,7 @@ export interface CreateSpriteMeshOptions {
   scale?: number;
   zOffset?: number;
   alphaTest?: number;
+  trackForDispose?: boolean;
 }
 
 export interface SpriteAtlasLoader {
@@ -223,8 +224,10 @@ export function createSpriteAtlasLoader(
       depthWrite: false,
     });
 
-    managedGeometries.add(geometry);
-    managedMaterials.add(material);
+    if (options.trackForDispose !== false) {
+      managedGeometries.add(geometry);
+      managedMaterials.add(material);
+    }
 
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = `${sheetName}:${sliceName}`;

@@ -11,7 +11,11 @@ export interface ArenaHud {
 }
 
 const NODE_IDS = [1, 2, 3, 4] as const;
-const BOW_SLOTS: readonly { id: BowId; keyLabel: string; localeKey: 'bow.hunter' | 'bow.willow' | 'bow.bone' }[] = [
+const BOW_SLOTS: readonly {
+  id: BowId;
+  keyLabel: string;
+  localeKey: 'bow.hunter' | 'bow.willow' | 'bow.bone';
+}[] = [
   { id: 'hunter', keyLabel: '1', localeKey: 'bow.hunter' },
   { id: 'willow', keyLabel: '2', localeKey: 'bow.willow' },
   { id: 'bone', keyLabel: '3', localeKey: 'bow.bone' },
@@ -49,11 +53,9 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
 
   const waveLabel = document.createElement('span');
   waveLabel.className = 'ch-hud-wave';
-  waveLabel.textContent = 'Dalga 1/2';
 
   const windLabel = document.createElement('span');
   windLabel.className = 'ch-hud-wind';
-  windLabel.textContent = 'Sakin';
 
   waveWindRow.append(waveLabel, windLabel);
   topLeft.append(nodeRow, waveWindRow);
@@ -105,7 +107,10 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   const bottomCenter = document.createElement('section');
   bottomCenter.className = 'ch-hud-bottom-center';
 
-  const bowButtons = new Map<BowId, { btn: HTMLButtonElement; label: HTMLSpanElement }>();
+  const bowButtons = new Map<
+    BowId,
+    { btn: HTMLButtonElement; label: HTMLSpanElement }
+  >();
   for (const slot of BOW_SLOTS) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -165,7 +170,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   const nextNodeButton = document.createElement('button');
   nextNodeButton.type = 'button';
   nextNodeButton.className = 'ch-outcome-btn ch-outcome-btn--gold';
-  nextNodeButton.textContent = 'Sonraki Düğüm';
+  nextNodeButton.textContent = t('hud.nextNode');
   let currentNodeId = 1;
   nextNodeButton.addEventListener('click', () => {
     const nextId = currentNodeId < 4 ? currentNodeId + 1 : 1;
@@ -179,6 +184,15 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   root.append(topLeft, bottomLeft, bottomCenter, outcomeOverlay);
   container.appendChild(root);
 
+  // Dirty-check caches to avoid unnecessary 60 Hz DOM layout/style writes
+  let lastWaveText = '';
+  let lastWindText = '';
+  let lastFocusPct = -1;
+  let lastTwigPct = -1;
+  let lastDisruptorDeg = -1;
+  let lastOutcome: ArenaSnapshot['outcome'] | null = null;
+  let lastSnapshot: ArenaSnapshot | null = null;
+
   const refreshLocaleLabels = (): void => {
     for (const slot of BOW_SLOTS) {
       const entry = bowButtons.get(slot.id);
@@ -187,13 +201,21 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       }
     }
     retryButton.textContent = t('combat.retryPrompt');
+    nextNodeButton.textContent = t('hud.nextNode');
+    // Force localized dynamic strings to refresh on next/current snapshot
+    lastWaveText = '';
+    lastWindText = '';
+    lastOutcome = null;
+    if (lastSnapshot) {
+      update(lastSnapshot);
+    }
   };
-  const unsubscribeLocale = subscribeLocale(refreshLocaleLabels);
 
   let disposed = false;
 
   const update = (snapshot: ArenaSnapshot): void => {
     if (disposed) return;
+    lastSnapshot = snapshot;
 
     currentNodeId = snapshot.wave.nodeId;
     for (const [nodeId, btn] of nodeButtons) {
@@ -204,16 +226,36 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       snapshot.wave.totalWaves,
       snapshot.wave.currentWaveIndex + 1,
     );
-    waveLabel.textContent = `Dalga ${waveDisplay}/${snapshot.wave.totalWaves} · Karga ${snapshot.crows.length}`;
+    const waveText = t('hud.waveLabel', {
+      current: waveDisplay,
+      total: snapshot.wave.totalWaves,
+      crows: snapshot.crows.length,
+    });
+    if (waveText !== lastWaveText) {
+      lastWaveText = waveText;
+      waveLabel.textContent = waveText;
+    }
 
-    if (!snapshot.wind.enabled || snapshot.wind.phase === 'calm' || snapshot.wind.phase === 'disabled') {
-      windLabel.textContent = 'Sakin';
-      windLabel.classList.remove('ch-hud-wind--active');
+    let windText: string;
+    let windActive = false;
+    if (
+      !snapshot.wind.enabled ||
+      snapshot.wind.phase === 'calm' ||
+      snapshot.wind.phase === 'disabled'
+    ) {
+      windText = t('hud.windCalm');
     } else {
-      const arrow = snapshot.wind.upcomingDirection > 0 ? '→' : '←';
-      const label = snapshot.wind.phase === 'telegraph' ? 'Esinti' : 'Rüzgâr';
-      windLabel.textContent = `${label} ${arrow}`;
-      windLabel.classList.add('ch-hud-wind--active');
+      const dir = snapshot.wind.upcomingDirection > 0 ? '→' : '←';
+      windText =
+        snapshot.wind.phase === 'telegraph'
+          ? t('hud.windTelegraph', { dir })
+          : t('hud.windGust', { dir });
+      windActive = true;
+    }
+    if (windText !== lastWindText) {
+      lastWindText = windText;
+      windLabel.textContent = windText;
+      windLabel.classList.toggle('ch-hud-wind--active', windActive);
     }
 
     // Hunter HP seals + Last Breath pulse
@@ -229,7 +271,10 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
 
     if (snapshot.hunter.armorCharges > 0) {
       armorBadge.hidden = false;
-      armorBadge.textContent = `+${snapshot.hunter.armorCharges}`;
+      const armorText = `+${snapshot.hunter.armorCharges}`;
+      if (armorBadge.textContent !== armorText) {
+        armorBadge.textContent = armorText;
+      }
     } else {
       armorBadge.hidden = true;
     }
@@ -256,16 +301,24 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
                   Math.max(0.01, snapshot.quiver.twigCraftDurationSec),
             ),
           );
-      twigFill.style.width = `${Math.round(ratio * 100)}%`;
+      const twigPct = Math.round(ratio * 100);
+      if (twigPct !== lastTwigPct) {
+        lastTwigPct = twigPct;
+        twigFill.style.width = `${twigPct}%`;
+      }
     } else {
       twigTrack.hidden = true;
+      lastTwigPct = -1;
     }
 
     // Focus Lock bar
     const focusPct = Math.round(
       Math.max(0, Math.min(1, snapshot.focusAndParry.focusRatio)) * 100,
     );
-    focusFill.style.width = `${focusPct}%`;
+    if (focusPct !== lastFocusPct) {
+      lastFocusPct = focusPct;
+      focusFill.style.width = `${focusPct}%`;
+    }
     focusTrack.classList.toggle(
       'ch-focus-track--active',
       snapshot.focusAndParry.focusActive,
@@ -282,34 +335,42 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       }
     }
 
-    // Disruptor ring (conic progress fill)
+    // Disruptor ring (conic progress fill, dirty-checked)
     const ratio = snapshot.disruptor.unlocked
       ? Math.max(0, Math.min(1, snapshot.disruptor.readyRatio))
       : 0;
     const deg = Math.round(ratio * 360);
-    disruptorRing.style.background = `conic-gradient(var(--color-ice-cyan) ${deg}deg, rgba(107, 107, 112, 0.28) ${deg}deg)`;
+    if (deg !== lastDisruptorDeg) {
+      lastDisruptorDeg = deg;
+      disruptorRing.style.background = `conic-gradient(var(--color-ice-cyan) ${deg}deg, rgba(107, 107, 112, 0.28) ${deg}deg)`;
+    }
     disruptorRing.classList.toggle(
       'ch-disruptor-ring--ready',
       snapshot.disruptor.unlocked && snapshot.disruptor.ready,
     );
 
-    // Outcome overlay
-    if (snapshot.outcome === 'ongoing') {
-      outcomeOverlay.hidden = true;
-    } else if (snapshot.outcome === 'defeat') {
-      outcomeOverlay.hidden = false;
-      outcomeImage.hidden = false;
-      outcomeTitle.textContent = 'KÜLVADİ SENİ UNUTMADI';
-      outcomeTitle.className = 'ch-outcome-title ch-outcome-title--defeat';
-      nextNodeButton.hidden = true;
-    } else {
-      outcomeOverlay.hidden = false;
-      outcomeImage.hidden = true;
-      outcomeTitle.textContent = 'DÜĞÜM TEMİZLENDİ';
-      outcomeTitle.className = 'ch-outcome-title ch-outcome-title--victory';
-      nextNodeButton.hidden = false;
+    // Outcome overlay (dirty-checked)
+    if (snapshot.outcome !== lastOutcome) {
+      lastOutcome = snapshot.outcome;
+      if (snapshot.outcome === 'ongoing') {
+        outcomeOverlay.hidden = true;
+      } else if (snapshot.outcome === 'defeat') {
+        outcomeOverlay.hidden = false;
+        outcomeImage.hidden = false;
+        outcomeTitle.textContent = t('hud.defeatTitle');
+        outcomeTitle.className = 'ch-outcome-title ch-outcome-title--defeat';
+        nextNodeButton.hidden = true;
+      } else {
+        outcomeOverlay.hidden = false;
+        outcomeImage.hidden = true;
+        outcomeTitle.textContent = t('hud.victoryTitle');
+        outcomeTitle.className = 'ch-outcome-title ch-outcome-title--victory';
+        nextNodeButton.hidden = false;
+      }
     }
   };
+
+  const unsubscribeLocale = subscribeLocale(refreshLocaleLabels);
 
   const dispose = (): void => {
     if (disposed) return;

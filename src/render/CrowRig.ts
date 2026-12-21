@@ -56,6 +56,7 @@ export interface CrowRigOptions {
 export interface CrowRig {
   readonly root: THREE.Group;
   syncState(state: CrowVisualState, dt: number): void;
+  triggerHitFlash(colorHex?: number, durationSec?: number): void;
   dispose(): void;
 }
 
@@ -68,7 +69,10 @@ export async function createCrowRig(
   const wingSliceName = corrupted ? 'Crow002_1' : 'Crow Pieces_0';
   const bodySliceName = corrupted ? 'Crow002_2' : 'Crow Pieces_1';
 
-  const baseScale = CROW_ARCHETYPE_SCALES[archetypeId] * 0.42;
+  // Crow002_2 (corrupted Act III) is 486x415 vs Crow Pieces_1 465x233 (~1.78x taller);
+  // normalize corrupted scale by 0.72 so visual silhouette matches physics hitboxRadius.
+  const corruptedHeightNorm = corrupted ? 0.72 : 1.0;
+  const baseScale = CROW_ARCHETYPE_SCALES[archetypeId] * 0.42 * corruptedHeightNorm;
 
   const root = new THREE.Group();
   root.name = `CrowRig:${archetypeId}`;
@@ -77,10 +81,12 @@ export async function createCrowRig(
     atlas.createSpriteMesh(sheetName, wingSliceName, {
       scale: baseScale,
       zOffset: 0.02,
+      trackForDispose: false,
     }),
     atlas.createSpriteMesh(sheetName, bodySliceName, {
       scale: archetypeId === 'scout' ? baseScale * 0.94 : baseScale,
       zOffset: 0.0,
+      trackForDispose: false,
     }),
   ]);
 
@@ -161,7 +167,18 @@ export async function createCrowRig(
   }
 
   let flapPhase = 0;
+  let hitFlashRemainingSec = 0;
+  let hitFlashColorHex = PAPER_WHITE_HEX;
   let disposed = false;
+
+  const triggerHitFlash = (
+    colorHex: number = PAPER_WHITE_HEX,
+    durationSec: number = 0.085,
+  ): void => {
+    if (disposed) return;
+    hitFlashColorHex = colorHex;
+    hitFlashRemainingSec = Math.max(hitFlashRemainingSec, durationSec);
+  };
 
   const syncState = (state: CrowVisualState, dt: number): void => {
     if (disposed) return;
@@ -199,16 +216,28 @@ export async function createCrowRig(
       bodyMesh.rotation.z = 0;
     }
 
-    // State-driven tint feedback
-    if (state.aiState === 'telegraph') {
-      const pulse = 0.5 + 0.5 * Math.sin(flapPhase * 2.0);
-      bodyMesh.material.color.setHex(pulse > 0.5 ? BLOOD_RED_HEX : PAPER_WHITE_HEX);
-    } else if (state.aiState === 'stunned') {
-      bodyMesh.material.color.setHex(ICE_CYAN_HEX);
-    } else if (state.aiState === 'silenced') {
-      bodyMesh.material.color.setHex(BRUSH_DARK_HEX);
+    if (hitFlashRemainingSec > 0) {
+      hitFlashRemainingSec = Math.max(0, hitFlashRemainingSec - safeDt);
+    }
+
+    // State-driven tint feedback (hit flash takes brief priority for impact crunch)
+    if (hitFlashRemainingSec > 0) {
+      bodyMesh.material.color.setHex(hitFlashColorHex);
+      wingMesh.material.color.setHex(hitFlashColorHex);
     } else {
-      bodyMesh.material.color.setHex(0xffffff);
+      wingMesh.material.color.setHex(0xffffff);
+      if (state.aiState === 'telegraph') {
+        const pulse = 0.5 + 0.5 * Math.sin(flapPhase * 2.0);
+        bodyMesh.material.color.setHex(
+          pulse > 0.5 ? BLOOD_RED_HEX : PAPER_WHITE_HEX,
+        );
+      } else if (state.aiState === 'stunned') {
+        bodyMesh.material.color.setHex(ICE_CYAN_HEX);
+      } else if (state.aiState === 'silenced') {
+        bodyMesh.material.color.setHex(BRUSH_DARK_HEX);
+      } else {
+        bodyMesh.material.color.setHex(0xffffff);
+      }
     }
 
     // Diegetic archetype overlays
@@ -223,6 +252,8 @@ export async function createCrowRig(
     thiefGlintMesh.visible = state.archetypeId === 'thief';
 
     // Sync diegetic embedded arrows (zero HP bar!)
+    // Compensate root.scale.x=-1 when facingX===1 so world offsets and angles stay true.
+    const mirrorSign = state.facingX === 1 ? -1 : 1;
     const arrows = state.embeddedArrows;
     const count = Math.min(arrows.length, CROW_EMBEDDED_ARROW_SLOTS);
     for (let i = 0; i < CROW_EMBEDDED_ARROW_SLOTS; i++) {
@@ -230,8 +261,15 @@ export async function createCrowRig(
       if (i < count) {
         const entry = arrows[i]!;
         mesh.visible = true;
-        mesh.position.set(entry.localOffsetX, entry.localOffsetY, 0.04);
-        mesh.rotation.z = entry.visualAngleRad;
+        mesh.position.set(
+          entry.localOffsetX * mirrorSign,
+          entry.localOffsetY,
+          0.04,
+        );
+        mesh.rotation.z =
+          state.facingX === 1
+            ? Math.PI - entry.visualAngleRad
+            : entry.visualAngleRad;
         mesh.material.color.setHex(
           entry.material === 'twig' ? BRUSH_LIGHT_HEX : PAPER_WHITE_HEX,
         );
@@ -268,6 +306,7 @@ export async function createCrowRig(
   return {
     root,
     syncState,
+    triggerHitFlash,
     dispose,
   };
 }

@@ -1,10 +1,14 @@
+import * as THREE from 'three';
 import {
   type ArenaSimulation,
   type ArenaSnapshot,
   createArenaSimulation,
 } from '../core/ArenaSimulation';
+import type { EmbeddedArrowRecord } from '../core/combat/EmbeddedArrowSystem';
+import type { ArenaHazard } from '../core/combat/EnvironmentHazardSystem';
 import {
   type BowId,
+  type CrowId,
   parseBowsConfig,
   parseCrowsConfig,
   parseEncountersConfig,
@@ -35,10 +39,14 @@ import {
 } from './SpriteAtlasLoader';
 
 const BOW_ORDER: readonly BowId[] = ['hunter', 'willow', 'bone'];
+const PAPER_WHITE_HEX = 0xf2efe9;
+const BRUSH_DARK_HEX = 0x6b6b70;
 const BLOOD_RED_HEX = 0xb81d24;
 const ICE_CYAN_HEX = 0x29b6c9;
 const OLD_GOLD_HEX = 0xc9a45c;
 const INK_BLACK_HEX = 0x0e0e10;
+
+const EMPTY_EMBEDDED: readonly EmbeddedArrowRecord[] = Object.freeze([]);
 
 export interface ArenaControllerOptions {
   initialNodeId?: number;
@@ -55,9 +63,94 @@ export interface ArenaController {
   dispose(): void;
 }
 
+interface HazardVisualEntry {
+  readonly group: THREE.Group;
+  readonly geometries: THREE.BufferGeometry[];
+  readonly materials: THREE.Material[];
+}
+
 const bowsConfig = parseBowsConfig(bowsRaw);
 const crowsConfig = parseCrowsConfig(crowsRaw);
 const encountersConfig = parseEncountersConfig(encountersRaw);
+
+function buildHazardVisual(hazard: ArenaHazard): HazardVisualEntry {
+  const group = new THREE.Group();
+  group.name = `Hazard:${hazard.kind}:${hazard.id}`;
+  group.position.set(hazard.x, hazard.y, 0.03);
+
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+
+  if (hazard.kind === 'lantern') {
+    // Hanging chain from upper edge + warm Old Gold (#C9A45C) lantern core & halo
+    const chainGeo = new THREE.PlaneGeometry(0.05, 4.2);
+    const chainMat = new THREE.MeshBasicMaterial({
+      color: BRUSH_DARK_HEX,
+      depthWrite: false,
+    });
+    const chain = new THREE.Mesh(chainGeo, chainMat);
+    chain.position.set(0, 2.35, -0.01);
+
+    const frameGeo = new THREE.PlaneGeometry(0.46, 0.62);
+    const frameMat = new THREE.MeshBasicMaterial({
+      color: INK_BLACK_HEX,
+      depthWrite: false,
+    });
+    const frame = new THREE.Mesh(frameGeo, frameMat);
+
+    const flameGeo = new THREE.CircleGeometry(0.22, 12);
+    const flameMat = new THREE.MeshBasicMaterial({
+      color: OLD_GOLD_HEX,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+    });
+    const flame = new THREE.Mesh(flameGeo, flameMat);
+    flame.position.z = 0.01;
+
+    const haloGeo = new THREE.RingGeometry(0.32, 0.56, 20);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: OLD_GOLD_HEX,
+      transparent: true,
+      opacity: 0.36,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const halo = new THREE.Mesh(haloGeo, haloMat);
+    halo.position.z = 0.005;
+
+    group.add(chain, frame, flame, halo);
+    geometries.push(chainGeo, frameGeo, flameGeo, haloGeo);
+    materials.push(chainMat, frameMat, flameMat, haloMat);
+  } else {
+    // Cracked Rock silhouette (#6B6B70 boulder + #F2EFE9 fracture lines)
+    const rockGeo = new THREE.CircleGeometry(0.68, 7);
+    const rockMat = new THREE.MeshBasicMaterial({
+      color: BRUSH_DARK_HEX,
+      depthWrite: false,
+    });
+    const rock = new THREE.Mesh(rockGeo, rockMat);
+
+    const crackGeo = new THREE.PlaneGeometry(0.88, 0.07);
+    const crackMat = new THREE.MeshBasicMaterial({
+      color: PAPER_WHITE_HEX,
+      depthWrite: false,
+    });
+    const crackA = new THREE.Mesh(crackGeo, crackMat);
+    crackA.rotation.z = 0.45;
+    crackA.position.z = 0.01;
+
+    const crackB = new THREE.Mesh(crackGeo, crackMat);
+    crackB.rotation.z = -0.58;
+    crackB.position.set(0.12, -0.1, 0.01);
+
+    group.add(rock, crackA, crackB);
+    geometries.push(rockGeo, crackGeo);
+    materials.push(rockMat, crackMat);
+  }
+
+  return { group, geometries, materials };
+}
 
 export function createArenaController(
   diorama: DioramaScene,
@@ -82,6 +175,7 @@ export function createArenaController(
   let localAimAngleRad = 0.2;
   let elapsedSec = 0;
 
+  let simGeneration = 0;
   let flashFramesRemaining = 0;
   let corruptionSpike = 0;
   let baseCorruption = 0;
@@ -91,12 +185,19 @@ export function createArenaController(
   const crowRigs = new Map<number, CrowRig>();
   const pendingCrowRigs = new Set<number>();
   const lastCrowPositions = new Map<number, { x: number; y: number }>();
+  const hazardVisuals = new Map<number, HazardVisualEntry>();
   const firedArrowMeta = new Map<
     number,
     { material: 'steel' | 'twig'; isParryShot: boolean }
   >();
   const arrowRenderBuffer: PooledArrowRenderState[] = [];
   const simUnsubscribes: (() => void)[] = [];
+
+  // Reusable scratch allocations (zero per-frame heap churn)
+  const activeIdsSet = new Set<number>();
+  const liveArrowIdsSet = new Set<number>();
+  const tmpAimPivot = new THREE.Vector3();
+  const tmpMuzzle = new THREE.Vector3();
 
   const clearCrowRigs = (): void => {
     for (const rig of crowRigs.values()) {
@@ -106,6 +207,27 @@ export function createArenaController(
     crowRigs.clear();
     pendingCrowRigs.clear();
     lastCrowPositions.clear();
+  };
+
+  const clearHazardVisuals = (): void => {
+    for (const entry of hazardVisuals.values()) {
+      diorama.playLayer.remove(entry.group);
+      for (const geo of entry.geometries) geo.dispose();
+      for (const mat of entry.materials) mat.dispose();
+    }
+    hazardVisuals.clear();
+  };
+
+  const syncHazardVisuals = (hazards: readonly ArenaHazard[]): void => {
+    for (const hazard of hazards) {
+      let entry = hazardVisuals.get(hazard.id);
+      if (!entry) {
+        entry = buildHazardVisual(hazard);
+        diorama.playLayer.add(entry.group);
+        hazardVisuals.set(hazard.id, entry);
+      }
+      entry.group.visible = !hazard.triggered;
+    }
   };
 
   const clearSimulationSubscriptions = (): void => {
@@ -124,6 +246,12 @@ export function createArenaController(
     }
   };
 
+  const syncShotOriginFromMuzzle = (): void => {
+    if (!archerRig || !simulation) return;
+    archerRig.getMuzzleWorldPosition(tmpMuzzle);
+    simulation.setShotOrigin(tmpMuzzle.x, tmpMuzzle.y);
+  };
+
   const attachEventJuice = (sim: ArenaSimulation): void => {
     clearSimulationSubscriptions();
 
@@ -140,13 +268,23 @@ export function createArenaController(
       sim.events.on('arrow:hit', (e) => {
         const pos = lastCrowPositions.get(e.targetId) ?? { x: 0, y: 1.5 };
         const color =
-          e.zone === 'head'
+          e.zone === 'head' || e.isCrit
             ? BLOOD_RED_HEX
             : e.armorBroken
               ? OLD_GOLD_HEX
               : INK_BLACK_HEX;
-        vfxPool.spawnFeatherBurst(pos.x, pos.y, e.zone === 'head' ? 10 : 6, color);
-        if (e.armorBroken) {
+        const burstCount = e.zone === 'head' || e.isCrit ? 12 : 6;
+        vfxPool.spawnFeatherBurst(pos.x, pos.y, burstCount, color);
+
+        const flashHex =
+          e.zone === 'head' || e.isCrit
+            ? BLOOD_RED_HEX
+            : e.armorBroken
+              ? OLD_GOLD_HEX
+              : PAPER_WHITE_HEX;
+        crowRigs.get(e.targetId)?.triggerHitFlash(flashHex, 0.085);
+
+        if (e.armorBroken || e.isCrit) {
           shakeIntensity = Math.max(shakeIntensity, 0.14);
         }
       }),
@@ -155,6 +293,7 @@ export function createArenaController(
     simUnsubscribes.push(
       sim.events.on('disruptor:impact', (e) => {
         const pos = lastCrowPositions.get(e.primaryTargetId) ?? { x: 0, y: 1.5 };
+        crowRigs.get(e.primaryTargetId)?.triggerHitFlash(ICE_CYAN_HEX, 0.11);
         if (e.triggeredPinShatter) {
           vfxPool.spawnShockwave(pos.x, pos.y, 3.5, ICE_CYAN_HEX);
           flashFramesRemaining = Math.max(flashFramesRemaining, 2);
@@ -162,6 +301,20 @@ export function createArenaController(
         } else {
           vfxPool.spawnShockwave(pos.x, pos.y, 1.5, ICE_CYAN_HEX);
           shakeIntensity = Math.max(shakeIntensity, 0.1);
+        }
+      }),
+    );
+
+    simUnsubscribes.push(
+      sim.events.on('hazard:triggered', (e) => {
+        if (e.kind === 'lantern') {
+          vfxPool.spawnShockwave(e.x, e.y, 3.5, OLD_GOLD_HEX);
+          vfxPool.spawnFeatherBurst(e.x, e.y, 14, OLD_GOLD_HEX);
+          shakeIntensity = Math.max(shakeIntensity, 0.22);
+        } else {
+          vfxPool.spawnShockwave(e.x, e.y, 2.2, PAPER_WHITE_HEX);
+          vfxPool.spawnFeatherBurst(e.x, e.y, 16, BRUSH_DARK_HEX);
+          shakeIntensity = Math.max(shakeIntensity, 0.26);
         }
       }),
     );
@@ -194,6 +347,7 @@ export function createArenaController(
   };
 
   const buildSimulation = (nodeId: number): void => {
+    simGeneration += 1;
     const encounter =
       encountersConfig.encounters.find((e) => e.nodeId === nodeId) ??
       encountersConfig.encounters[0]!;
@@ -205,17 +359,33 @@ export function createArenaController(
       : DEFAULT_HUNTER_GROUND_X;
     hunterOriginX = archerGroundX + currentFacingX * 0.6;
     hunterOriginY = DEFAULT_PLATFORM_SURFACE_Y + 1.65;
+
+    // Cleanly reset aim angles for facing direction (fixes mirrored Node 3 backwards initial aim)
+    worldAimAngleRad = currentFacingX === 1 ? 0.2 : Math.PI - 0.2;
+    localAimAngleRad = 0.2;
+
     baseCorruption = 0;
     corruptionSpike = 0;
+    flashFramesRemaining = 0;
+    shakeIntensity = 0;
+    diorama.postProcess.setUniforms({ uCorruption: 0, uNegativeFlash: 0 });
     firedArrowMeta.clear();
 
     alignPlatformForFacing(encounter.mirrorHorizontal);
     if (archerRig) {
       archerRig.setPosition(archerGroundX, DEFAULT_PLATFORM_SURFACE_Y, 0);
       archerRig.setFacing(currentFacingX);
+      archerRig.setAimState({
+        aimAngleRad: localAimAngleRad,
+        drawRatio: 0,
+        drawFrameIndex: 0,
+        sweetSpotActive: false,
+        tremorAngleRad: 0,
+      });
     }
 
     clearCrowRigs();
+    clearHazardVisuals();
 
     const sim = createArenaSimulation({
       seed: 1000 + encounter.nodeId * 137,
@@ -232,31 +402,25 @@ export function createArenaController(
     simulation = sim;
     attachEventJuice(sim);
     sim.setAimAngle(worldAimAngleRad);
+    syncShotOriginFromMuzzle();
+    syncHazardVisuals(sim.getSnapshot().hazards);
   };
 
-  const ensureCrowRig = (crowId: number, archetypeId: BowId | string): void => {
+  const ensureCrowRig = (crowId: number, archetypeId: CrowId): void => {
     if (crowRigs.has(crowId) || pendingCrowRigs.has(crowId) || disposed) return;
     pendingCrowRigs.add(crowId);
-
-    const typedArchetype = archetypeId as
-      | 'carrion'
-      | 'scout'
-      | 'armored'
-      | 'shrieker'
-      | 'thief'
-      | 'carrier';
+    const generationAtRequest = simGeneration;
 
     void createCrowRig(atlasLoader, {
-      archetypeId: typedArchetype,
-      corrupted: currentNodeId === 4 && typedArchetype === 'armored',
+      archetypeId,
+      corrupted: currentNodeId === 4 && archetypeId === 'armored',
     })
       .then((rig) => {
         pendingCrowRigs.delete(crowId);
-        if (disposed || !simulation) {
+        if (disposed || !simulation || generationAtRequest !== simGeneration) {
           rig.dispose();
           return;
         }
-        // Only keep if crow is still alive
         const alive = simulation.getSnapshot().crows.some((c) => c.id === crowId);
         if (!alive) {
           rig.dispose();
@@ -285,10 +449,17 @@ export function createArenaController(
 
   const retry = (): void => {
     if (!simulation) return;
+    simGeneration += 1;
     clearCrowRigs();
+    firedArrowMeta.clear();
     simulation.resetForRetry();
     vfxPool.syncArrows([]);
     corruptionSpike = 0;
+    flashFramesRemaining = 0;
+    shakeIntensity = 0;
+    diorama.postProcess.setUniforms({ uCorruption: 0, uNegativeFlash: 0 });
+    syncShotOriginFromMuzzle();
+    syncHazardVisuals(simulation.getSnapshot().hazards);
   };
 
   const switchNode = (nodeId: number): void => {
@@ -315,13 +486,17 @@ export function createArenaController(
       diorama.camera,
       {
         onAimWorldPoint: (worldX, worldY) => {
-          worldAimAngleRad = Math.atan2(
-            worldY - hunterOriginY,
-            worldX - hunterOriginX,
-          );
+          let pivotX = hunterOriginX;
+          let pivotY = hunterOriginY;
+          if (archerRig) {
+            archerRig.getAimPivotWorldPosition(tmpAimPivot);
+            pivotX = tmpAimPivot.x;
+            pivotY = tmpAimPivot.y;
+          }
+          worldAimAngleRad = Math.atan2(worldY - pivotY, worldX - pivotX);
           localAimAngleRad = computeAimAngleFromPoints(
-            hunterOriginX,
-            hunterOriginY,
+            pivotX,
+            pivotY,
             worldX,
             worldY,
             currentFacingX,
@@ -332,12 +507,18 @@ export function createArenaController(
           diorama.setParallaxTarget(normX, normY);
         },
         onDrawStart: () => {
+          syncShotOriginFromMuzzle();
           simulation?.beginDraw();
         },
         onDrawRelease: () => {
+          syncShotOriginFromMuzzle();
           simulation?.releaseShot();
         },
+        onDrawCancel: () => {
+          simulation?.cancelDraw();
+        },
         onDisruptorFire: () => {
+          syncShotOriginFromMuzzle();
           simulation?.fireDisruptor(worldAimAngleRad);
         },
         onSelectBow: (bowId) => {
@@ -361,6 +542,7 @@ export function createArenaController(
     const safeDt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.1) : 0;
     elapsedSec += safeDt;
 
+    syncShotOriginFromMuzzle();
     simulation.advanceFrame(safeDt);
     const snapshot = simulation.getSnapshot();
 
@@ -376,10 +558,12 @@ export function createArenaController(
       archerRig.update(safeDt);
     }
 
-    // Sync active crows & remove dead ones
-    const activeIds = new Set<number>();
+    syncHazardVisuals(snapshot.hazards);
+
+    // Sync active crows & remove dead ones (reusable Set, zero per-frame allocations)
+    activeIdsSet.clear();
     for (const crow of snapshot.crows) {
-      activeIds.add(crow.id);
+      activeIdsSet.add(crow.id);
       lastCrowPositions.set(crow.id, { x: crow.x, y: crow.y });
 
       const rig = crowRigs.get(crow.id);
@@ -388,17 +572,7 @@ export function createArenaController(
         continue;
       }
 
-      const embeddedCount = Math.min(snapshot.embeddedCounts[crow.id] ?? 0, 6);
-      const visualEmbedded = [];
-      for (let i = 0; i < embeddedCount; i++) {
-        visualEmbedded.push({
-          arrowId: i + 1,
-          localOffsetX: (i % 3 - 1) * 0.16,
-          localOffsetY: (Math.floor(i / 3) - 0.5) * 0.14,
-          visualAngleRad: 0.25 + (i % 2) * 0.18,
-          material: 'steel' as const,
-        });
-      }
+      const realEmbedded = snapshot.embeddedArrowsByCrow[crow.id] ?? EMPTY_EMBEDDED;
 
       rig.syncState(
         {
@@ -408,14 +582,14 @@ export function createArenaController(
           facingX: crow.facingX,
           aiState: crow.aiState,
           frontArmorIntact: crow.frontArmorIntact,
-          embeddedArrows: visualEmbedded,
+          embeddedArrows: realEmbedded,
         },
         safeDt,
       );
     }
 
     for (const [crowId, rig] of crowRigs) {
-      if (!activeIds.has(crowId)) {
+      if (!activeIdsSet.has(crowId)) {
         diorama.playLayer.remove(rig.root);
         rig.dispose();
         crowRigs.delete(crowId);
@@ -424,9 +598,9 @@ export function createArenaController(
 
     // Sync pooled arrows (no heap churn)
     arrowRenderBuffer.length = 0;
-    const liveArrowIds = new Set<number>();
+    liveArrowIdsSet.clear();
     for (const arrow of snapshot.arrows) {
-      liveArrowIds.add(arrow.id);
+      liveArrowIdsSet.add(arrow.id);
       const meta = firedArrowMeta.get(arrow.id);
       arrowRenderBuffer.push({
         x: arrow.x,
@@ -438,7 +612,7 @@ export function createArenaController(
       });
     }
     for (const id of firedArrowMeta.keys()) {
-      if (!liveArrowIds.has(id)) firedArrowMeta.delete(id);
+      if (!liveArrowIdsSet.has(id)) firedArrowMeta.delete(id);
     }
     vfxPool.syncArrows(arrowRenderBuffer);
     vfxPool.update(safeDt);
@@ -475,9 +649,11 @@ export function createArenaController(
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    simGeneration += 1;
     clearSimulationSubscriptions();
     inputController?.dispose();
     clearCrowRigs();
+    clearHazardVisuals();
     if (archerRig) {
       diorama.playLayer.remove(archerRig.root);
       archerRig.dispose();

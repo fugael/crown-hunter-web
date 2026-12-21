@@ -179,6 +179,7 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
           c.timeToImpactSec <= 0.28,
       );
       if (diving) {
+        sim.setAimAngle(Math.atan2(diving.y - 1.5, diving.x - 0));
         expect(sim.releaseShot()).toBe(true);
         parried = true;
         break;
@@ -318,5 +319,211 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
     const distFromHunter = Math.hypot(crow.x - -6.4, crow.y - -0.55);
     expect(distFromHunter).toBeGreaterThan(4.0);
     expect(crow.y).toBeGreaterThan(1.5);
+  });
+
+  it('recovers cleanly from Parry hit-stop under advanceFrame() without deadlocking and stuns the threat', () => {
+    const singleCarrion: EncounterProfile = {
+      ...singleArmoredTestEncounter,
+      waves: [
+        {
+          delaySec: 0,
+          spawns: [{ crowId: 'carrion', count: 1, intervalSec: 0 }],
+        },
+      ],
+    };
+    const sim = createArenaSimulation({
+      seed: 31,
+      bowsConfig,
+      crowsConfig,
+      encounter: singleCarrion,
+      diveTelegraphSec: 0.05,
+      diveDurationSec: 0.5,
+    });
+
+    expect(sim.beginDraw()).toBe(true);
+    let parriedThreatId: number | null = null;
+    for (let i = 0; i < 60; i++) {
+      sim.advanceFrame(1 / 60);
+      const diving = sim
+        .getSnapshot()
+        .crows.find(
+          (c) =>
+            c.aiState === 'diving' &&
+            c.timeToImpactSec > 0 &&
+            c.timeToImpactSec <= 0.28,
+        );
+      if (diving) {
+        sim.setAimAngle(Math.atan2(diving.y - 1.5, diving.x - 0));
+        expect(sim.releaseShot()).toBe(true);
+        parriedThreatId = diving.id;
+        break;
+      }
+    }
+
+    expect(parriedThreatId).not.toBeNull();
+    // Immediately after Parry, hit-stop is active (recommendedTimeScale === 0)
+    expect(sim.getSnapshot().focusAndParry.recommendedTimeScale).toBe(0);
+    const tickAtParry = sim.getSnapshot().tick;
+
+    // Advance 10 frames via real-time advanceFrame(1/60) -> 0.167s > 0.055s hit-stop
+    for (let f = 0; f < 10; f++) {
+      sim.advanceFrame(1 / 60);
+    }
+
+    const afterSnap = sim.getSnapshot();
+    expect(afterSnap.focusAndParry.recommendedTimeScale).toBeGreaterThan(0);
+    expect(afterSnap.tick).toBeGreaterThan(tickAtParry);
+    // Threat crow was stunned by the Parry and could not damage the hunter
+    expect(afterSnap.hunter.hp).toBe(3);
+  });
+
+  it('does not trigger Parry when aiming away from the diving crow', () => {
+    const singleCarrion: EncounterProfile = {
+      ...singleArmoredTestEncounter,
+      waves: [
+        {
+          delaySec: 0,
+          spawns: [{ crowId: 'carrion', count: 1, intervalSec: 0 }],
+        },
+      ],
+    };
+    const sim = createArenaSimulation({
+      seed: 33,
+      bowsConfig,
+      crowsConfig,
+      encounter: singleCarrion,
+      diveTelegraphSec: 0.05,
+      diveDurationSec: 0.5,
+    });
+
+    const parryEvents: number[] = [];
+    sim.events.on('parry:triggered', (e) => parryEvents.push(e.threatId));
+
+    expect(sim.beginDraw()).toBe(true);
+    let fired = false;
+    for (let i = 0; i < 60; i++) {
+      sim.stepFixedTick();
+      const diving = sim
+        .getSnapshot()
+        .crows.find(
+          (c) =>
+            c.aiState === 'diving' &&
+            c.timeToImpactSec > 0 &&
+            c.timeToImpactSec <= 0.28,
+        );
+      if (diving) {
+        // Aim completely opposite (180 degrees away from crow)
+        const angleToCrow = Math.atan2(diving.y - 1.5, diving.x - 0);
+        sim.setAimAngle(angleToCrow + Math.PI);
+        expect(sim.releaseShot()).toBe(true);
+        fired = true;
+        break;
+      }
+    }
+
+    expect(fired).toBe(true);
+    expect(parryEvents).toEqual([]);
+  });
+
+  it('auto-spawns Node 2 lantern hazard, runs thief steal/recovery, and exposes real embeddedArrowsByCrow', () => {
+    // 1. Node 2 automatically spawns its interactive lantern hazard
+    const node2Sim = createArenaSimulation({
+      seed: 202,
+      bowsConfig,
+      crowsConfig,
+      encounter: encountersConfig.encounters[1]!,
+    });
+    expect(node2Sim.getSnapshot().hazards.some((h) => h.kind === 'lantern')).toBe(
+      true,
+    );
+
+    // 2. Thief dive steals 1 steel arrow and killing thief refunds it
+    const thiefEncounter: EncounterProfile = {
+      ...singleArmoredTestEncounter,
+      waves: [
+        {
+          delaySec: 0,
+          spawns: [{ crowId: 'thief', count: 1, intervalSec: 0 }],
+        },
+      ],
+    };
+    const thiefSim = createArenaSimulation({
+      seed: 404,
+      bowsConfig,
+      crowsConfig,
+      encounter: thiefEncounter,
+      initialUnlockedBows: ['hunter', 'bone'],
+      diveTelegraphSec: 0.02,
+      diveDurationSec: 0.2,
+    });
+    expect(thiefSim.getSnapshot().quiver.steelArrows).toBe(5);
+
+    // Let thief complete dive and steal 1 steel arrow (note: disable feint via retry loop if needed)
+    for (let t = 0; t < 240 && thiefSim.getSnapshot().quiver.steelArrows === 5; t++) {
+      thiefSim.stepFixedTick();
+    }
+    expect(thiefSim.getSnapshot().quiver.steelArrows).toBe(4);
+
+    // Pre-draw bone bow (48 dmg), then aim at thief's live position right before release
+    thiefSim.selectBow('bone');
+    thiefSim.beginDraw();
+    for (let t = 0; t < 80; t++) thiefSim.stepFixedTick();
+    const thiefCrow = thiefSim.getSnapshot().crows[0]!;
+    expect(thiefCrow).toBeDefined();
+    const dx = thiefCrow.x - 0;
+    const dy = thiefCrow.y - 1.5;
+    const flightSec = dx / 36;
+    thiefSim.setAimAngle(Math.atan2(dy + 0.5 * 18.5 * flightSec * flightSec, dx));
+    expect(thiefSim.releaseShot()).toBe(true);
+    for (let t = 0; t < 25; t++) thiefSim.stepFixedTick();
+
+    // Finish with zero-gravity Disruptor if thief survived at 2 HP
+    const survivor = thiefSim.getSnapshot().crows[0];
+    if (survivor) {
+      thiefSim.fireDisruptor(Math.atan2(survivor.y - 1.5, survivor.x - 0));
+      for (let t = 0; t < 35; t++) thiefSim.stepFixedTick();
+    }
+
+    expect(thiefSim.getSnapshot().crows.length).toBe(0);
+    // 5 initial - 1 stolen - 1 fired + 1 normalKill refund + 1 thief recovery = 5
+    expect(thiefSim.getSnapshot().quiver.steelArrows).toBe(5);
+
+    // 3. Real embeddedArrowsByCrow records exposed in snapshot
+    const carrierEncounter: EncounterProfile = {
+      ...singleArmoredTestEncounter,
+      waves: [
+        {
+          delaySec: 0,
+          spawns: [{ crowId: 'carrier', count: 1, intervalSec: 0 }],
+        },
+      ],
+    };
+    const embedSim = createArenaSimulation({
+      seed: 505,
+      bowsConfig,
+      crowsConfig,
+      encounter: carrierEncounter,
+      initialUnlockedBows: ['hunter', 'willow'],
+      diveTelegraphSec: 20,
+    });
+    embedSim.selectBow('willow');
+    embedSim.stepFixedTick();
+    const carrier = embedSim.getSnapshot().crows[0]!;
+    const cdx = carrier.x - 0;
+    const cdy = carrier.y - 1.5;
+    const cFlight = cdx / 22;
+    embedSim.setAimAngle(Math.atan2(cdy + 0.5 * 18.5 * cFlight * cFlight, cdx));
+    embedSim.beginDraw();
+    for (let t = 0; t < 40; t++) embedSim.stepFixedTick();
+    embedSim.releaseShot();
+    for (let t = 0; t < 45; t++) embedSim.stepFixedTick();
+
+    const embedSnap = embedSim.getSnapshot();
+    const embeddedList = embedSnap.embeddedArrowsByCrow[carrier.id] ?? [];
+    expect(embeddedList.length).toBe(1);
+    expect(Number.isFinite(embeddedList[0]!.localOffsetX)).toBe(true);
+    expect(Number.isFinite(embeddedList[0]!.localOffsetY)).toBe(true);
+    expect(Number.isFinite(embeddedList[0]!.visualAngleRad)).toBe(true);
+    expect(embeddedList[0]!.material).toBe('steel');
   });
 });

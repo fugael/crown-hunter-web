@@ -52,6 +52,7 @@ export interface ParryAndFocusSystem {
   endFocus(): void;
   evaluateParryShot(threats: readonly ParryThreat[]): ParryTriggerResult;
   step(rawDt: number): FocusAndParryState;
+  stepRealTime(rawDt: number): FocusAndParryState;
   reset(): void;
 }
 
@@ -236,6 +237,8 @@ export function createParryAndFocusSystem(
     negativeFlashFramesRemaining = 0;
   };
 
+  const stepRealTime = (rawDt: number): FocusAndParryState => step(rawDt);
+
   return {
     getState,
     setLastBreathBonus,
@@ -243,6 +246,7 @@ export function createParryAndFocusSystem(
     endFocus,
     evaluateParryShot,
     step,
+    stepRealTime,
     reset,
   };
 }

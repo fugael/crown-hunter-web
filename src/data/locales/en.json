@@ -19,5 +19,16 @@
   "settings.masterVolume": "Master Volume",
   "settings.sfxVolume": "Sound Effects",
   "settings.ambienceVolume": "Ambience",
-  "settings.voiceVolume": "Whispers & Voices"
+  "settings.voiceVolume": "Whispers & Voices",
+  "hud.waveLabel": "Wave {current}/{total} · Crows {crows}",
+  "hud.windCalm": "Calm",
+  "hud.windTelegraph": "Breeze {dir}",
+  "hud.windGust": "Gust {dir}",
+  "hud.nextNode": "Next Node",
+  "hud.defeatTitle": "ASHVALLEY REMEMBERS YOU",
+  "hud.victoryTitle": "NODE CLEARED",
+  "debug.panelToggle": "Tech / Shader",
+  "debug.shaderOn": "Shader: On",
+  "debug.shaderOff": "Shader: Off",
+  "debug.webglFallback": "WebGL unavailable — playable arena preview disabled."
 }

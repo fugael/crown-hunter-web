@@ -80,6 +80,20 @@ describe('i18n locale parity and behavior', () => {
     i18n.setLocale('tr');
     expect(i18n.getLocale()).toBe('tr');
     expect(seen).toEqual(['en']);
+
+    // Verify newly added HUD and debug keys switch cleanly between TR and EN
+    expect(i18n.t('hud.waveLabel', { current: 1, total: 2, crows: 3 })).toBe(
+      'Dalga 1/2 · Karga 3',
+    );
+    expect(i18n.t('hud.windCalm')).toBe('Sakin');
+    expect(i18n.t('debug.shaderOn')).toBe('Shader: Açık');
+
+    i18n.setLocale('en');
+    expect(i18n.t('hud.waveLabel', { current: 1, total: 2, crows: 3 })).toBe(
+      'Wave 1/2 · Crows 3',
+    );
+    expect(i18n.t('hud.windCalm')).toBe('Calm');
+    expect(i18n.t('debug.shaderOn')).toBe('Shader: On');
   });
 });
 

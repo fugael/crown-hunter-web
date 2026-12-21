@@ -19,5 +19,16 @@
   "settings.masterVolume": "Ana Ses",
   "settings.sfxVolume": "Efekt Sesleri",
   "settings.ambienceVolume": "Ambiyans",
-  "settings.voiceVolume": "Fısıltı ve Sesler"
+  "settings.voiceVolume": "Fısıltı ve Sesler",
+  "hud.waveLabel": "Dalga {current}/{total} · Karga {crows}",
+  "hud.windCalm": "Sakin",
+  "hud.windTelegraph": "Esinti {dir}",
+  "hud.windGust": "Rüzgâr {dir}",
+  "hud.nextNode": "Sonraki Düğüm",
+  "hud.defeatTitle": "KÜLVADİ SENİ UNUTMADI",
+  "hud.victoryTitle": "DÜĞÜM TEMİZLENDİ",
+  "debug.panelToggle": "Teknik / Shader",
+  "debug.shaderOn": "Shader: Açık",
+  "debug.shaderOff": "Shader: Kapalı",
+  "debug.webglFallback": "WebGL başlatılamadı — oynanabilir arena önizlemesi devre dışı."
 }

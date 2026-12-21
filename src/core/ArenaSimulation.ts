@@ -53,9 +53,13 @@ import {
   type DisruptorState,
   createDisruptorSystem,
 } from './combat/DisruptorSystem';
-import { createEmbeddedArrowSystem } from './combat/EmbeddedArrowSystem';
+import {
+  type EmbeddedArrowRecord,
+  createEmbeddedArrowSystem,
+} from './combat/EmbeddedArrowSystem';
 import {
   type ArenaHazard,
+  type ArenaHazardKind,
   type WindState,
   createEnvironmentHazardSystem,
 } from './combat/EnvironmentHazardSystem';
@@ -101,6 +105,7 @@ export type ArenaEventMap = {
     targetId: number;
     zone: HitZone;
     damage: number;
+    isCrit: boolean;
     died: boolean;
     armorBroken: boolean;
     embeddedCount: number;
@@ -110,6 +115,14 @@ export type ArenaEventMap = {
     triggeredPinShatter: boolean;
     primaryDamage: number;
     splashCount: number;
+  };
+  'hazard:triggered': {
+    hazardId: number;
+    kind: ArenaHazardKind;
+    x: number;
+    y: number;
+    affectedCount: number;
+    fogClearDurationSec: number;
   };
   'parry:triggered': {
     threatId: number;
@@ -154,6 +167,9 @@ export interface ArenaSnapshot {
   readonly arrows: readonly BallisticBodyState[];
   readonly crows: readonly CrowInstance[];
   readonly embeddedCounts: Readonly<Record<number, number>>;
+  readonly embeddedArrowsByCrow: Readonly<
+    Record<number, readonly EmbeddedArrowRecord[]>
+  >;
   readonly funerals: readonly FuneralSite[];
   readonly flockAdaptation: FlockAdaptationProfile;
   readonly wave: WaveManagerState;
@@ -176,7 +192,9 @@ export interface ArenaSimulation {
   readonly events: EventBus<ArenaEventMap>;
   getSnapshot(): ArenaSnapshot;
   setAimAngle(angleRad: number): void;
+  setShotOrigin(originX: number, originY: number): void;
   beginDraw(): boolean;
+  cancelDraw(): void;
   releaseShot(): boolean;
   fireDisruptor(angleRad?: number): boolean;
   selectBow(id: BowId): boolean;
@@ -192,6 +210,7 @@ interface ActiveArrow {
   bowId: BowId;
   material: ArrowMaterial;
   damage: number;
+  isCrit: boolean;
   headshotMultiplier: number;
   canPierceArmor: boolean;
   maxHits: number;
@@ -213,6 +232,38 @@ interface CrowOrbitState {
 const DEFAULT_HUNTER_ORIGIN: Vec2 = { x: 0, y: 1.5 };
 const DEFAULT_DIVE_TELEGRAPH_SEC = 0.65;
 const DEFAULT_DIVE_DURATION_SEC = 1.6;
+const PARRY_MAX_AIM_COS = Math.cos(Math.PI / 4); // <= 45 deg
+const CRIT_DAMAGE_MULTIPLIER = 1.5;
+
+function buildDefaultHazards(
+  encounter: Readonly<EncounterProfile>,
+): readonly Omit<ArenaHazard, 'triggered'>[] {
+  const mirrorSign = encounter.mirrorHorizontal ? -1 : 1;
+  const list: Omit<ArenaHazard, 'triggered'>[] = [];
+  let nextId = 1;
+
+  for (const kind of encounter.interactiveHazards) {
+    if (kind === 'lantern') {
+      list.push({
+        id: nextId++,
+        kind: 'lantern',
+        x: 2.6 * mirrorSign,
+        y: 3.4,
+        hitRadius: 0.72,
+      });
+    } else if (kind === 'cracked_rock') {
+      list.push({
+        id: nextId++,
+        kind: 'cracked_rock',
+        x: 4.2 * mirrorSign,
+        y: 5.4,
+        hitRadius: 0.85,
+      });
+    }
+  }
+
+  return list;
+}
 
 export function createArenaSimulation(
   options: ArenaSimulationOptions,
@@ -224,6 +275,7 @@ export function createArenaSimulation(
   const hunterOrigin: Vec2 = options.hunterOrigin
     ? { x: options.hunterOrigin.x, y: options.hunterOrigin.y }
     : { ...DEFAULT_HUNTER_ORIGIN };
+  const shotOrigin: Vec2 = { x: hunterOrigin.x, y: hunterOrigin.y };
   const diveTelegraphSec = options.diveTelegraphSec ?? DEFAULT_DIVE_TELEGRAPH_SEC;
   const diveDurationSec = options.diveDurationSec ?? DEFAULT_DIVE_DURATION_SEC;
 
@@ -241,10 +293,14 @@ export function createArenaSimulation(
   });
   const parryAndFocus = createParryAndFocusSystem();
   const hunterHealth = createHunterHealthSystem();
+  const resolvedHazards =
+    options.hazards !== undefined
+      ? options.hazards
+      : buildDefaultHazards(encounter);
   const hazardSystem = createEnvironmentHazardSystem({
     windEnabled: encounter.windEnabled,
     rng,
-    hazards: options.hazards,
+    hazards: resolvedHazards,
   });
   const tokenCoordinator = createAttackTokenCoordinator({
     maxActiveTokens: encounter.maxActiveTokens,
@@ -260,12 +316,14 @@ export function createArenaSimulation(
   let manualTickCount = 0;
   let nextArrowId = 1;
   let nextCrowId = 1;
+  let inAdvanceFrame = false;
 
   const activeArrows: ActiveArrow[] = [];
   const diveCurves = new Map<number, CubicBezierCurve>();
   const crowPositions = new Map<number, Vec2>();
   const crowOrbits = new Map<number, CrowOrbitState>();
   const retreatingCrowIds = new Set<number>();
+  const crowFeintFlags = new Map<number, boolean>();
 
   const setOutcome = (nextOutcome: 'victory' | 'defeat'): void => {
     if (outcome !== 'ongoing') return;
@@ -314,9 +372,15 @@ export function createArenaSimulation(
     diveCurves.delete(crowId);
     crowOrbits.delete(crowId);
     retreatingCrowIds.delete(crowId);
+    crowFeintFlags.delete(crowId);
     embeddedArrows.consumeAllArrows(crowId);
     specialBehaviors.unregisterShrieker(crowId);
-    specialBehaviors.onThiefKilled(crowId);
+
+    const recovered = specialBehaviors.onThiefKilled(crowId);
+    if (recovered && recovered.stolenType === 'steel_arrow') {
+      quiver.refundArrows(1);
+    }
+
     funeralSystem.disruptSiteByCrow(crowId);
 
     const activeAfter = crowSystem.getActiveCrows();
@@ -354,11 +418,25 @@ export function createArenaSimulation(
     aimAngleRad = angleRad;
   };
 
+  const setShotOrigin = (originX: number, originY: number): void => {
+    if (!Number.isFinite(originX) || !Number.isFinite(originY)) {
+      throw new Error(
+        `shotOrigin must be finite, got (${originX}, ${originY}).`,
+      );
+    }
+    shotOrigin.x = originX;
+    shotOrigin.y = originY;
+  };
+
   const beginDraw = (): boolean => {
     if (outcome !== 'ongoing' || hunterHealth.getState().isDead) return false;
     if (!quiver.canShootNow()) return false;
     bowCharge.beginDraw(bowInventory.getActiveBow().fullDrawTimeSec);
     return true;
+  };
+
+  const cancelDraw = (): void => {
+    bowCharge.cancelDraw();
   };
 
   const releaseShot = (): boolean => {
@@ -369,9 +447,20 @@ export function createArenaSimulation(
     const shotSpec = quiver.consumeArrowForShot();
     if (!shotSpec) return false;
 
+    const aimDirX = Math.cos(aimAngleRad);
+    const aimDirY = Math.sin(aimAngleRad);
     const activeCrowList = crowSystem.getActiveCrows();
     const parryThreats = activeCrowList
-      .filter((c) => c.aiState === 'diving')
+      .filter((c) => {
+        if (c.aiState !== 'diving') return false;
+        const pos = crowPositions.get(c.id) ?? { x: c.x, y: c.y };
+        const dx = pos.x - shotOrigin.x;
+        const dy = pos.y - shotOrigin.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= 1e-4) return true;
+        const dot = (dx / dist) * aimDirX + (dy / dist) * aimDirY;
+        return dot >= PARRY_MAX_AIM_COS;
+      })
       .map((c) => ({
         threatId: c.id,
         timeToImpactSec: c.timeToImpactSec,
@@ -380,7 +469,12 @@ export function createArenaSimulation(
 
     if (parryResult.triggered && parryResult.threatId !== null) {
       disruptor.reduceCooldown(parryResult.disruptorCooldownReductionSec);
-      quiver.refundArrows(parryResult.arrowRefundCount);
+      quiver.onParryHit();
+      tokenCoordinator.forceBreakToken(parryResult.threatId);
+      diveCurves.delete(parryResult.threatId);
+      crowFeintFlags.delete(parryResult.threatId);
+      retreatingCrowIds.add(parryResult.threatId);
+      crowSystem.applyStun(parryResult.threatId, 0.9);
       events.emit('parry:triggered', {
         threatId: parryResult.threatId,
         arrowRefundCount: parryResult.arrowRefundCount,
@@ -396,17 +490,23 @@ export function createArenaSimulation(
     const launchSpeed = bow.launchSpeed * releaseResult.speedMultiplier;
     const arrowId = nextArrowId++;
 
+    const critChance =
+      releaseResult.bonusCritChance + hunterHealth.getState().lastBreathCritBonus;
+    const isCrit = critChance > 0 && rng.chance(critChance);
+    const critMultiplier = isCrit ? CRIT_DAMAGE_MULTIPLIER : 1.0;
+
     const body = createBallisticBody({
       id: arrowId,
-      originX: hunterOrigin.x,
-      originY: hunterOrigin.y,
+      originX: shotOrigin.x,
+      originY: shotOrigin.y,
       angleRad: launchAngle,
       launchSpeed,
       windSensitivity: bow.windSensitivity * shotSpec.windSensitivityMultiplier,
     });
 
+    const sinA = Math.sin(launchAngle);
     const aimAltitudeBand: AimAltitudeBand =
-      launchAngle < 0.15 ? 'low' : launchAngle > 0.45 ? 'high' : 'mid';
+      sinA < 0.15 ? 'low' : sinA > 0.45 ? 'high' : 'mid';
 
     activeArrows.push({
       body,
@@ -417,7 +517,9 @@ export function createArenaSimulation(
         bow.baseDamage *
         releaseResult.damageMultiplier *
         shotSpec.damageMultiplier *
-        parryResult.damageMultiplier,
+        parryResult.damageMultiplier *
+        critMultiplier,
+      isCrit,
       headshotMultiplier: bow.headshotMultiplier,
       canPierceArmor: shotSpec.canPierceArmor || parryResult.isParryShot,
       maxHits: bow.pierceCount,
@@ -449,8 +551,8 @@ export function createArenaSimulation(
     const arrowId = nextArrowId++;
     const body = createBallisticBody({
       id: arrowId,
-      originX: hunterOrigin.x,
-      originY: hunterOrigin.y,
+      originX: shotOrigin.x,
+      originY: shotOrigin.y,
       angleRad: launchAngle,
       launchSpeed: DISRUPTOR_PROJECTILE_SPEED,
       windSensitivity: 0.2,
@@ -464,6 +566,7 @@ export function createArenaSimulation(
       bowId: bowInventory.getActiveBowId(),
       material: 'steel',
       damage: 0,
+      isCrit: false,
       headshotMultiplier: 1,
       canPierceArmor: true,
       maxHits: 1,
@@ -497,7 +600,9 @@ export function createArenaSimulation(
 
     hunterHealth.step(dt);
     parryAndFocus.setLastBreathBonus(hunterHealth.getState().isLastBreath);
-    parryAndFocus.step(dt);
+    if (!inAdvanceFrame) {
+      parryAndFocus.step(dt);
+    }
 
     if (outcome !== 'ongoing') {
       return;
@@ -531,18 +636,28 @@ export function createArenaSimulation(
     specialBehaviors.stepThiefEscapes(dt);
     const swarmSpeedMult = specialBehaviors.getSnapshot().swarmSpeedMultiplier;
     const adaptation = flockMemory.getAdaptationProfile();
+    const activeFuneralSites = funeralSystem.getActiveSites();
 
     // Update crows & tokens
     for (const crow of crowSystem.getActiveCrows()) {
       const weight = embeddedArrows.getWeightModifiers(crow.id);
       const isRetreating = retreatingCrowIds.has(crow.id);
+      const isAtFuneral = funeralSystem.isCrowAtFuneral(crow.id);
+
       if (
         crow.aiState === 'orbit' &&
         !isRetreating &&
+        !isAtFuneral &&
         tokenCoordinator.requestToken(crow.id)
       ) {
         const started = crowSystem.beginDive(crow.id, diveTelegraphSec);
         if (started) {
+          const profile = crowSystem.getProfile(crow.archetypeId);
+          const willFeint =
+            profile.canFeint &&
+            rng.chance(Math.min(0.65, 0.25 + adaptation.extraFeintChance));
+          crowFeintFlags.set(crow.id, willFeint);
+
           const startPos = crowPositions.get(crow.id) ?? { x: crow.x, y: crow.y };
           diveCurves.set(
             crow.id,
@@ -562,8 +677,16 @@ export function createArenaSimulation(
           swarmSpeedMult *
           adaptation.diveSpeedBonusMultiplier,
         diveDurationSec,
+        triggerFeint: crowFeintFlags.get(crow.id) === true,
       });
       if (!stepped) continue;
+
+      if (stepped.aiState === 'feint_retreat') {
+        tokenCoordinator.releaseToken(crow.id);
+        diveCurves.delete(crow.id);
+        crowFeintFlags.delete(crow.id);
+        retreatingCrowIds.add(crow.id);
+      }
 
       if (stepped.aiState === 'diving') {
         const curve = diveCurves.get(crow.id);
@@ -575,7 +698,16 @@ export function createArenaSimulation(
           const profile = crowSystem.getProfile(crow.archetypeId);
           tokenCoordinator.releaseToken(crow.id);
           diveCurves.delete(crow.id);
+          crowFeintFlags.delete(crow.id);
           retreatingCrowIds.add(crow.id);
+
+          if (crow.archetypeId === 'thief') {
+            const stolen = quiver.stealSteelArrow(1);
+            if (stolen > 0) {
+              specialBehaviors.triggerThiefSteal(crow.id, 'steel_arrow');
+            }
+          }
+
           if (profile.damageToHunter > 0) {
             const dmg = hunterHealth.takeDamage(profile.damageToHunter);
             if (dmg.applied) {
@@ -604,16 +736,36 @@ export function createArenaSimulation(
         if (orbit) {
           orbit.phaseRad +=
             dt * orbit.angularSpeed * weight.speedMultiplier * swarmSpeedMult;
-          const targetX =
-            orbit.centerX + Math.cos(orbit.phaseRad) * orbit.radiusX;
-          const targetY =
-            orbit.centerY + Math.sin(orbit.phaseRad * 1.35) * orbit.radiusY;
+
+          let targetX: number;
+          let targetY: number;
+
+          const funeralSite = isAtFuneral
+            ? activeFuneralSites.find((s) => s.gatheredCrowIds.includes(crow.id))
+            : undefined;
+
+          if (funeralSite && !retreatingCrowIds.has(crow.id)) {
+            targetX = funeralSite.x + Math.cos(orbit.phaseRad * 1.6) * 0.85;
+            targetY =
+              funeralSite.y + 0.6 + Math.sin(orbit.phaseRad * 1.6) * 0.45;
+          } else {
+            const adaptedCenterY = Math.max(
+              1.8,
+              Math.min(
+                6.4,
+                orbit.centerY + adaptation.preferredAltitudeShift * 0.8,
+              ),
+            );
+            targetX = orbit.centerX + Math.cos(orbit.phaseRad) * orbit.radiusX;
+            targetY =
+              adaptedCenterY + Math.sin(orbit.phaseRad * 1.35) * orbit.radiusY;
+          }
+
           const dx = targetX - cur.x;
           const dy = targetY - cur.y;
           const dist = Math.hypot(dx, dy);
 
           if (retreatingCrowIds.has(crow.id) || stepped.aiState === 'feint_retreat') {
-            // Fast swoop back up to sky patrol so crows never stick to the hunter
             const retreatStep = Math.min(dist, 12.0 * dt);
             if (dist > 1e-4) {
               crowPositions.set(crow.id, {
@@ -635,263 +787,304 @@ export function createArenaSimulation(
       }
     }
 
-    // Step arrows & resolve collisions
-    const env = { windForce: wind.currentForce };
-    for (let i = activeArrows.length - 1; i >= 0; i--) {
-      const arrow = activeArrows[i];
-      if (!arrow) continue;
+    // Step arrows & resolve collisions (hoist target arrays out of arrow loop)
+    if (activeArrows.length > 0) {
+      const env = { windForce: wind.currentForce };
+      const buildSnapshotTargets = (): {
+        hazardTargets: { id: number; active: boolean; x: number; y: number }[];
+        hitboxTargets: CrowHitboxTarget[];
+      } => {
+        const crows = crowSystem.getActiveCrows();
+        const hazardTargets = new Array<{
+          id: number;
+          active: boolean;
+          x: number;
+          y: number;
+        }>(crows.length);
+        const hitboxTargets = new Array<CrowHitboxTarget>(crows.length);
 
-      stepBallisticBodyInPlace(arrow.body, env, dt);
-      const start: Vec2 = { x: arrow.body.prevX, y: arrow.body.prevY };
-      const end: Vec2 = { x: arrow.body.x, y: arrow.body.y };
-
-      // Check interactive hazards
-      const hazardTargets = crowSystem.getActiveCrows().map((c) => {
-        const pos = crowPositions.get(c.id) ?? { x: c.x, y: c.y };
-        return { id: c.id, active: true, x: pos.x, y: pos.y };
-      });
-      const triggeredHazard = hazardSystem.tryTriggerHazardBySegment(
-        start,
-        end,
-        hazardTargets,
-      );
-      if (triggeredHazard) {
-        for (const affected of triggeredHazard.affectedTargets) {
-          const targetCrow = crowSystem.getCrow(affected.targetId);
-          if (!targetCrow) continue;
-          const pos = crowPositions.get(affected.targetId) ?? {
-            x: targetCrow.x,
-            y: targetCrow.y,
+        for (let idx = 0; idx < crows.length; idx++) {
+          const c = crows[idx]!;
+          const p = crowSystem.getProfile(c.archetypeId);
+          const pos = crowPositions.get(c.id) ?? { x: c.x, y: c.y };
+          hazardTargets[idx] = { id: c.id, active: true, x: pos.x, y: pos.y };
+          hitboxTargets[idx] = {
+            id: c.id,
+            active: true,
+            x: pos.x,
+            y: pos.y,
+            facingX: c.facingX,
+            bodyRadius: p.hitboxRadius,
+            headHitboxRatio: p.headHitboxRatio,
+            hasFrontArmor: c.frontArmorIntact,
           };
-          const out = crowSystem.applyDamage(affected.targetId, affected.damage, {
-            cause: 'hazard',
-            breaksFrontArmor: affected.breaksFrontArmor,
-          });
-          crowSystem.applyStun(affected.targetId, affected.stunSec);
-          if (out?.died) {
-            handleCrowDeath(
-              affected.targetId,
-              targetCrow.archetypeId,
-              pos.x,
-              pos.y,
-              'hazard',
-              out.spawnedMiniCount,
-            );
-          }
         }
-        arrow.body.active = false;
-      }
 
-      if (arrow.body.active) {
-        const hitboxTargets: CrowHitboxTarget[] = crowSystem
-          .getActiveCrows()
-          .map((c) => {
-            const p = crowSystem.getProfile(c.archetypeId);
-            const pos = crowPositions.get(c.id) ?? { x: c.x, y: c.y };
-            return {
-              id: c.id,
-              active: true,
-              x: pos.x,
-              y: pos.y,
-              facingX: c.facingX,
-              bodyRadius: p.hitboxRadius,
-              headHitboxRatio: p.headHitboxRatio,
-              hasFrontArmor: c.frontArmorIntact,
+        return { hazardTargets, hitboxTargets };
+      };
+
+      let { hazardTargets, hitboxTargets } = buildSnapshotTargets();
+      let targetsDirty = false;
+
+      for (let i = activeArrows.length - 1; i >= 0; i--) {
+        const arrow = activeArrows[i];
+        if (!arrow) continue;
+
+        if (targetsDirty) {
+          ({ hazardTargets, hitboxTargets } = buildSnapshotTargets());
+          targetsDirty = false;
+        }
+
+        stepBallisticBodyInPlace(arrow.body, env, dt);
+        const start: Vec2 = { x: arrow.body.prevX, y: arrow.body.prevY };
+        const end: Vec2 = { x: arrow.body.x, y: arrow.body.y };
+
+        // Check interactive hazards
+        const triggeredHazard = hazardSystem.tryTriggerHazardBySegment(
+          start,
+          end,
+          hazardTargets,
+        );
+        if (triggeredHazard) {
+          const hazardDef = hazardSystem
+            .getHazards()
+            .find((h) => h.id === triggeredHazard.hazardId);
+          for (const affected of triggeredHazard.affectedTargets) {
+            const targetCrow = crowSystem.getCrow(affected.targetId);
+            if (!targetCrow) continue;
+            const pos = crowPositions.get(affected.targetId) ?? {
+              x: targetCrow.x,
+              y: targetCrow.y,
             };
+            const out = crowSystem.applyDamage(affected.targetId, affected.damage, {
+              cause: 'hazard',
+              breaksFrontArmor: affected.breaksFrontArmor,
+            });
+            crowSystem.applyStun(affected.targetId, affected.stunSec);
+            if (out?.died) {
+              handleCrowDeath(
+                affected.targetId,
+                targetCrow.archetypeId,
+                pos.x,
+                pos.y,
+                'hazard',
+                out.spawnedMiniCount,
+              );
+              targetsDirty = true;
+            }
+          }
+          events.emit('hazard:triggered', {
+            hazardId: triggeredHazard.hazardId,
+            kind: triggeredHazard.kind,
+            x: hazardDef?.x ?? end.x,
+            y: hazardDef?.y ?? end.y,
+            affectedCount: triggeredHazard.affectedTargets.length,
+            fogClearDurationSec: triggeredHazard.fogClearDurationSec,
+          });
+          arrow.body.active = false;
+        }
+
+        if (arrow.body.active) {
+          const hits = findSweptArrowHits(start, end, hitboxTargets, {
+            alreadyHitIds: arrow.alreadyHitIds,
+            maxHits: arrow.maxHits - arrow.alreadyHitIds.size,
+            fallbackAngleRad: arrow.body.angleRad,
           });
 
-        const hits = findSweptArrowHits(start, end, hitboxTargets, {
-          alreadyHitIds: arrow.alreadyHitIds,
-          maxHits: arrow.maxHits - arrow.alreadyHitIds.size,
-          fallbackAngleRad: arrow.body.angleRad,
-        });
+          for (const hit of hits) {
+            arrow.alreadyHitIds.add(hit.targetId);
+            const targetCrow = crowSystem.getCrow(hit.targetId);
+            if (!targetCrow || targetCrow.aiState === 'dead') continue;
+            const pos = crowPositions.get(hit.targetId) ?? {
+              x: targetCrow.x,
+              y: targetCrow.y,
+            };
 
-        for (const hit of hits) {
-          arrow.alreadyHitIds.add(hit.targetId);
-          const targetCrow = crowSystem.getCrow(hit.targetId);
-          if (!targetCrow || targetCrow.aiState === 'dead') continue;
-          const pos = crowPositions.get(hit.targetId) ?? {
-            x: targetCrow.x,
-            y: targetCrow.y,
-          };
+            if (arrow.isDisruptor) {
+              const embeddedCount = embeddedArrows.getCount(hit.targetId);
+              const nearbyTargets = crowSystem.getActiveCrows().map((c) => {
+                const p = crowPositions.get(c.id) ?? { x: c.x, y: c.y };
+                return {
+                  id: c.id,
+                  active: true,
+                  x: p.x,
+                  y: p.y,
+                  isShrieker: c.archetypeId === 'shrieker',
+                };
+              });
+              const impact = disruptor.resolveImpact({
+                primaryTargetId: hit.targetId,
+                impactX: pos.x,
+                impactY: pos.y,
+                primaryHasFrontArmor: targetCrow.frontArmorIntact,
+                embeddedArrowCount: embeddedCount,
+                nearbyTargets,
+              });
 
-          if (arrow.isDisruptor) {
-            const embeddedCount = embeddedArrows.getCount(hit.targetId);
-            const nearbyTargets = crowSystem.getActiveCrows().map((c) => {
-              const p = crowPositions.get(c.id) ?? { x: c.x, y: c.y };
-              return {
-                id: c.id,
-                active: true,
-                x: p.x,
-                y: p.y,
-                isShrieker: c.archetypeId === 'shrieker',
-              };
-            });
-            const impact = disruptor.resolveImpact({
-              primaryTargetId: hit.targetId,
-              impactX: pos.x,
-              impactY: pos.y,
-              primaryHasFrontArmor: targetCrow.frontArmorIntact,
-              embeddedArrowCount: embeddedCount,
-              nearbyTargets,
-            });
+              tokenCoordinator.forceBreakToken(hit.targetId);
+              diveCurves.delete(hit.targetId);
+              crowFeintFlags.delete(hit.targetId);
+              funeralSystem.disruptSiteByCrow(hit.targetId);
+              crowSystem.applyStun(hit.targetId, impact.primaryStunSec);
 
-            tokenCoordinator.forceBreakToken(hit.targetId);
-            diveCurves.delete(hit.targetId);
-            funeralSystem.disruptSiteByCrow(hit.targetId);
-            crowSystem.applyStun(hit.targetId, impact.primaryStunSec);
+              if (impact.triggeredPinShatter) {
+                embeddedArrows.consumeAllArrows(hit.targetId);
+              }
 
-            if (impact.triggeredPinShatter) {
-              embeddedArrows.consumeAllArrows(hit.targetId);
+              const primaryOut = crowSystem.applyDamage(
+                hit.targetId,
+                impact.primaryDamage,
+                {
+                  cause: impact.triggeredPinShatter ? 'pin_shatter' : 'normal',
+                  breaksFrontArmor: impact.exposesArmoredBack,
+                },
+              );
+              if (primaryOut?.died) {
+                handleCrowDeath(
+                  hit.targetId,
+                  targetCrow.archetypeId,
+                  pos.x,
+                  pos.y,
+                  impact.triggeredPinShatter ? 'pin_shatter' : 'normal',
+                  primaryOut.spawnedMiniCount,
+                );
+                if (impact.triggeredPinShatter) {
+                  quiver.onPinShatterKill(impact.consumedEmbeddedArrows);
+                }
+                targetsDirty = true;
+              }
+
+              for (const splash of impact.splashHits) {
+                const splashCrow = crowSystem.getCrow(splash.targetId);
+                if (!splashCrow) continue;
+                const sPos = crowPositions.get(splash.targetId) ?? {
+                  x: splashCrow.x,
+                  y: splashCrow.y,
+                };
+                const sOut = crowSystem.applyDamage(
+                  splash.targetId,
+                  splash.damage,
+                  { cause: 'pin_shatter' },
+                );
+                crowSystem.applyStun(splash.targetId, splash.stunSec);
+                if (sOut?.died) {
+                  handleCrowDeath(
+                    splash.targetId,
+                    splashCrow.archetypeId,
+                    sPos.x,
+                    sPos.y,
+                    'pin_shatter',
+                    sOut.spawnedMiniCount,
+                  );
+                  targetsDirty = true;
+                }
+              }
+
+              for (const shriekerId of impact.silencedShriekerIds) {
+                crowSystem.applySilence(
+                  shriekerId,
+                  disruptor.getState().silenceShriekersSec,
+                );
+              }
+
+              events.emit('disruptor:impact', {
+                primaryTargetId: hit.targetId,
+                triggeredPinShatter: impact.triggeredPinShatter,
+                primaryDamage: impact.primaryDamage,
+                splashCount: impact.splashHits.length,
+              });
+              arrow.body.active = false;
+              break;
             }
 
-            const primaryOut = crowSystem.applyDamage(
-              hit.targetId,
-              impact.primaryDamage,
-              {
-                cause: impact.triggeredPinShatter ? 'pin_shatter' : 'normal',
-                breaksFrontArmor: impact.exposesArmoredBack,
-              },
+            const bow = bowInventory.getProfile(arrow.bowId);
+            const armorRes = resolveArmorInteraction(
+              bow,
+              hit.zone === 'front_armor',
+              arrow.canPierceArmor,
+              arrow.isParryShot,
             );
-            if (primaryOut?.died) {
+            const zoneMult = hit.zone === 'head' ? arrow.headshotMultiplier : 1;
+            const funeralMult = funeralSystem.getDamageMultiplierForCrow(
+              hit.targetId,
+            );
+            const finalDamage =
+              arrow.damage * armorRes.damageMultiplier * zoneMult * funeralMult;
+
+            funeralSystem.disruptSiteByCrow(hit.targetId);
+
+            const dmgOut = crowSystem.applyDamage(hit.targetId, finalDamage, {
+              cause: arrow.isParryShot ? 'parry' : 'normal',
+              breaksFrontArmor: armorRes.shattersArmor,
+            });
+
+            let embeddedCount = embeddedArrows.getCount(hit.targetId);
+            if (dmgOut && !dmgOut.died && !armorRes.ricocheted) {
+              embeddedArrows.embedArrow({
+                targetId: hit.targetId,
+                arrowId: arrow.body.id,
+                material: arrow.material,
+                localOffsetX: hit.point.x - pos.x,
+                localOffsetY: hit.point.y - pos.y,
+                impactAngleRad: hit.impactAngleRad,
+                embeddedAtSec: elapsedSec,
+              });
+              embeddedCount = embeddedArrows.getCount(hit.targetId);
+            }
+
+            events.emit('arrow:hit', {
+              arrowId: arrow.body.id,
+              targetId: hit.targetId,
+              zone: hit.zone,
+              damage: finalDamage,
+              isCrit: arrow.isCrit,
+              died: dmgOut?.died ?? false,
+              armorBroken: dmgOut?.armorBroken ?? false,
+              embeddedCount,
+            });
+
+            if (!arrow.recordedShotOutcome) {
+              arrow.recordedShotOutcome = true;
+              flockMemory.recordShot({
+                bowId: arrow.bowId,
+                hit: true,
+                wasHeadshot: hit.zone === 'head',
+                aimAltitudeBand: arrow.aimAltitudeBand,
+              });
+            }
+
+            if (dmgOut?.died) {
               handleCrowDeath(
                 hit.targetId,
                 targetCrow.archetypeId,
                 pos.x,
                 pos.y,
-                impact.triggeredPinShatter ? 'pin_shatter' : 'normal',
-                primaryOut.spawnedMiniCount,
+                arrow.isParryShot ? 'parry' : 'normal',
+                dmgOut.spawnedMiniCount,
               );
-              if (impact.triggeredPinShatter) {
-                quiver.onPinShatterKill(impact.consumedEmbeddedArrows);
-              }
+              quiver.onNormalKill();
+              targetsDirty = true;
             }
 
-            for (const splash of impact.splashHits) {
-              const splashCrow = crowSystem.getCrow(splash.targetId);
-              if (!splashCrow) continue;
-              const sPos = crowPositions.get(splash.targetId) ?? {
-                x: splashCrow.x,
-                y: splashCrow.y,
-              };
-              const sOut = crowSystem.applyDamage(
-                splash.targetId,
-                splash.damage,
-                { cause: 'pin_shatter' },
-              );
-              crowSystem.applyStun(splash.targetId, splash.stunSec);
-              if (sOut?.died) {
-                handleCrowDeath(
-                  splash.targetId,
-                  splashCrow.archetypeId,
-                  sPos.x,
-                  sPos.y,
-                  'pin_shatter',
-                  sOut.spawnedMiniCount,
-                );
-              }
+            if (armorRes.ricocheted || arrow.alreadyHitIds.size >= arrow.maxHits) {
+              arrow.body.active = false;
+              break;
             }
-
-            for (const shriekerId of impact.silencedShriekerIds) {
-              crowSystem.applySilence(
-                shriekerId,
-                disruptor.getState().silenceShriekersSec,
-              );
-            }
-
-            events.emit('disruptor:impact', {
-              primaryTargetId: hit.targetId,
-              triggeredPinShatter: impact.triggeredPinShatter,
-              primaryDamage: impact.primaryDamage,
-              splashCount: impact.splashHits.length,
-            });
-            arrow.body.active = false;
-            break;
           }
+        }
 
-          const bow = bowInventory.getProfile(arrow.bowId);
-          const armorRes = resolveArmorInteraction(
-            bow,
-            hit.zone === 'front_armor',
-            arrow.canPierceArmor,
-            arrow.isParryShot,
-          );
-          const zoneMult = hit.zone === 'head' ? arrow.headshotMultiplier : 1;
-          const funeralMult = funeralSystem.getDamageMultiplierForCrow(
-            hit.targetId,
-          );
-          const finalDamage =
-            arrow.damage * armorRes.damageMultiplier * zoneMult * funeralMult;
-
-          const dmgOut = crowSystem.applyDamage(hit.targetId, finalDamage, {
-            cause: arrow.isParryShot ? 'parry' : 'normal',
-            breaksFrontArmor: armorRes.shattersArmor,
-          });
-
-          let embeddedCount = embeddedArrows.getCount(hit.targetId);
-          if (dmgOut && !dmgOut.died && !armorRes.ricocheted) {
-            embeddedArrows.embedArrow({
-              targetId: hit.targetId,
-              arrowId: arrow.body.id,
-              material: arrow.material,
-              localOffsetX: hit.point.x - pos.x,
-              localOffsetY: hit.point.y - pos.y,
-              impactAngleRad: hit.impactAngleRad,
-              embeddedAtSec: elapsedSec,
-            });
-            embeddedCount = embeddedArrows.getCount(hit.targetId);
-          }
-
-          events.emit('arrow:hit', {
-            arrowId: arrow.body.id,
-            targetId: hit.targetId,
-            zone: hit.zone,
-            damage: finalDamage,
-            died: dmgOut?.died ?? false,
-            armorBroken: dmgOut?.armorBroken ?? false,
-            embeddedCount,
-          });
-
-          if (!arrow.recordedShotOutcome) {
+        if (!arrow.body.active) {
+          if (!arrow.isDisruptor && !arrow.recordedShotOutcome) {
             arrow.recordedShotOutcome = true;
             flockMemory.recordShot({
               bowId: arrow.bowId,
-              hit: true,
-              wasHeadshot: hit.zone === 'head',
+              hit: false,
+              wasHeadshot: false,
               aimAltitudeBand: arrow.aimAltitudeBand,
             });
           }
-
-          if (dmgOut?.died) {
-            handleCrowDeath(
-              hit.targetId,
-              targetCrow.archetypeId,
-              pos.x,
-              pos.y,
-              arrow.isParryShot ? 'parry' : 'normal',
-              dmgOut.spawnedMiniCount,
-            );
-            quiver.onNormalKill();
-          }
-
-          if (armorRes.ricocheted || arrow.alreadyHitIds.size >= arrow.maxHits) {
-            arrow.body.active = false;
-            break;
-          }
+          activeArrows.splice(i, 1);
         }
-      }
-
-      if (!arrow.body.active) {
-        if (!arrow.isDisruptor && !arrow.recordedShotOutcome) {
-          arrow.recordedShotOutcome = true;
-          flockMemory.recordShot({
-            bowId: arrow.bowId,
-            hit: false,
-            wasHeadshot: false,
-            aimAltitudeBand: arrow.aimAltitudeBand,
-          });
-        }
-        activeArrows.splice(i, 1);
       }
     }
 
@@ -905,10 +1098,19 @@ export function createArenaSimulation(
   };
 
   const advanceFrame = (rawDeltaSec: number): ClockAdvanceResult => {
+    parryAndFocus.setLastBreathBonus(hunterHealth.getState().isLastBreath);
+    if (Number.isFinite(rawDeltaSec) && rawDeltaSec > 0) {
+      parryAndFocus.stepRealTime(rawDeltaSec);
+    }
     clock.setTimeScale(parryAndFocus.getState().recommendedTimeScale);
-    return clock.advance(rawDeltaSec, (fixedDt) => {
-      stepFixedTick(fixedDt);
-    });
+    inAdvanceFrame = true;
+    try {
+      return clock.advance(rawDeltaSec, (fixedDt) => {
+        stepFixedTick(fixedDt);
+      });
+    } finally {
+      inAdvanceFrame = false;
+    }
   };
 
   const resetForRetry = (): void => {
@@ -932,6 +1134,7 @@ export function createArenaSimulation(
     crowPositions.clear();
     crowOrbits.clear();
     retreatingCrowIds.clear();
+    crowFeintFlags.clear();
   };
 
   const getSnapshot = (): ArenaSnapshot => {
@@ -941,8 +1144,11 @@ export function createArenaSimulation(
       return Object.freeze({ ...c, x: pos.x, y: pos.y });
     });
     const embeddedCounts: Record<number, number> = {};
+    const embeddedArrowsByCrow: Record<number, readonly EmbeddedArrowRecord[]> = {};
     for (const c of crows) {
-      embeddedCounts[c.id] = embeddedArrows.getCount(c.id);
+      const arrows = embeddedArrows.getArrows(c.id);
+      embeddedCounts[c.id] = arrows.length;
+      embeddedArrowsByCrow[c.id] = arrows;
     }
 
     return {
@@ -963,6 +1169,7 @@ export function createArenaSimulation(
       arrows: activeArrows.map((a) => Object.freeze({ ...a.body })),
       crows,
       embeddedCounts,
+      embeddedArrowsByCrow,
       funerals: funeralSystem.getActiveSites(),
       flockAdaptation: flockMemory.getAdaptationProfile(),
       wave: waveManager.getState(crows.length),
@@ -973,7 +1180,9 @@ export function createArenaSimulation(
     events,
     getSnapshot,
     setAimAngle,
+    setShotOrigin,
     beginDraw,
+    cancelDraw,
     releaseShot,
     fireDisruptor,
     selectBow,

@@ -42,6 +42,7 @@ export interface QuiverSystem {
   canShootNow(): boolean;
   step(dt: number): QuiverState;
   consumeArrowForShot(): ArrowShotSpec | null;
+  stealSteelArrow(count?: number): number;
   refundArrows(amount: number): number;
   onNormalKill(): number;
   onPinShatterKill(shatteredEmbeddedCount: number): number;
@@ -177,6 +178,18 @@ export function createQuiverSystem(options: QuiverOptions = {}): QuiverSystem {
     return null;
   };
 
+  const stealSteelArrow = (count: number = 1): number => {
+    const requested = assertNonNegativeInt(count, 'count');
+    if (requested === 0 || steelArrows === 0) return 0;
+
+    const stolen = Math.min(steelArrows, requested);
+    steelArrows -= stolen;
+    if (steelArrows === 0 && !twigReady && !isCraftingTwig) {
+      startTwigCrafting();
+    }
+    return stolen;
+  };
+
   const refundArrows = (amount: number): number => {
     const validAmount = assertNonNegativeInt(amount, 'amount');
     if (validAmount === 0) return 0;
@@ -237,6 +250,7 @@ export function createQuiverSystem(options: QuiverOptions = {}): QuiverSystem {
     canShootNow,
     step,
     consumeArrowForShot,
+    stealSteelArrow,
     refundArrows,
     onNormalKill,
     onPinShatterKill,

@@ -26,8 +26,7 @@ if (app) {
   } catch {
     const fallback = document.createElement('div');
     fallback.className = 'ch-webgl-fallback';
-    fallback.textContent =
-      'WebGL başlatılamadı — oynanabilir arena önizlemesi devre dışı.';
+    fallback.textContent = t('debug.webglFallback');
     stage.append(fallback);
   }
 
@@ -69,7 +68,6 @@ if (app) {
     const stripToggle = document.createElement('button');
     stripToggle.type = 'button';
     stripToggle.className = 'ch-debug-toggle';
-    stripToggle.textContent = 'Teknik / Shader';
 
     const panel = document.createElement('div');
     panel.className = 'ch-debug-panel';
@@ -107,25 +105,33 @@ if (app) {
     const shaderBtn = document.createElement('button');
     shaderBtn.type = 'button';
     shaderBtn.className = 'ch-debug-btn';
-    shaderBtn.textContent = 'Shader: Açık';
+
+    const updateShaderLabel = (): void => {
+      shaderBtn.textContent = activeDiorama.postProcess.isEnabled()
+        ? t('debug.shaderOn')
+        : t('debug.shaderOff');
+    };
+
     shaderBtn.addEventListener('click', () => {
       const next = !activeDiorama.postProcess.isEnabled();
       activeDiorama.postProcess.setEnabled(next);
-      shaderBtn.textContent = next ? 'Shader: Açık' : 'Shader: Kapalı';
+      updateShaderLabel();
     });
 
     const localeBtn = document.createElement('button');
     localeBtn.type = 'button';
     localeBtn.className = 'ch-debug-btn';
-    const updateLocaleBtn = (): void => {
+    const updateLocalizedDebugLabels = (): void => {
       document.documentElement.lang = getLocale();
+      stripToggle.textContent = t('debug.panelToggle');
       localeBtn.textContent = `${t('menu.language')}: ${getLocale().toUpperCase()}`;
+      updateShaderLabel();
     };
     localeBtn.addEventListener('click', () => {
       setLocale(getLocale() === 'tr' ? 'en' : 'tr');
     });
-    const unsubLocale = subscribeLocale(updateLocaleBtn);
-    updateLocaleBtn();
+    const unsubLocale = subscribeLocale(updateLocalizedDebugLabels);
+    updateLocalizedDebugLabels();
 
     stripToggle.addEventListener('click', () => {
       panel.hidden = !panel.hidden;

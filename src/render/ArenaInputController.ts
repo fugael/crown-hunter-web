@@ -6,6 +6,7 @@ export interface ArenaInputCallbacks {
   onParallax(normX: number, normY: number): void;
   onDrawStart(): void;
   onDrawRelease(): void;
+  onDrawCancel(): void;
   onDisruptorFire(): void;
   onSelectBow(bowId: BowId): void;
   onCycleBow(direction: 1 | -1): void;
@@ -141,13 +142,26 @@ export function createArenaInputController(
     }
   };
 
+  const onWindowBlur = (): void => {
+    if (disposed) return;
+    if (isDrawing) {
+      isDrawing = false;
+      callbacks.onDrawCancel();
+    }
+    if (focusHeld) {
+      focusHeld = false;
+      callbacks.onFocusChange(false);
+    }
+  };
+
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   window.addEventListener('mousedown', onMouseDown);
   window.addEventListener('mouseup', onMouseUp);
-  domElement.addEventListener('contextmenu', onContextMenu);
+  window.addEventListener('contextmenu', onContextMenu);
   window.addEventListener('wheel', onWheel, { passive: true });
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onWindowBlur);
 
   const dispose = (): void => {
     if (disposed) return;
@@ -155,10 +169,11 @@ export function createArenaInputController(
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('mousedown', onMouseDown);
     window.removeEventListener('mouseup', onMouseUp);
-    domElement.removeEventListener('contextmenu', onContextMenu);
+    window.removeEventListener('contextmenu', onContextMenu);
     window.removeEventListener('wheel', onWheel);
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('blur', onWindowBlur);
   };
 
   return { dispose };
