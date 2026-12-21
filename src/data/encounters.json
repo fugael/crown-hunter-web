@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "encounters": [
+    {
+      "nodeId": 1,
+      "act": 1,
+      "localeKey": "node.1",
+      "mirrorHorizontal": false,
+      "maxActiveTokens": 2,
+      "windEnabled": false,
+      "fogVisibility": 1.0,
+      "interactiveHazards": [],
+      "waves": [
+        {
+          "delaySec": 0.0,
+          "spawns": [
+            { "crowId": "carrion", "count": 3, "intervalSec": 0.9 }
+          ]
+        },
+        {
+          "delaySec": 1.5,
+          "spawns": [
+            { "crowId": "carrion", "count": 2, "intervalSec": 0.8 },
+            { "crowId": "scout", "count": 2, "intervalSec": 0.7 }
+          ]
+        }
+      ],
+      "unlockBowId": "hunter",
+      "unlockDisruptor": false
+    },
+    {
+      "nodeId": 2,
+      "act": 1,
+      "localeKey": "node.2",
+      "mirrorHorizontal": false,
+      "maxActiveTokens": 2,
+      "windEnabled": true,
+      "fogVisibility": 0.9,
+      "interactiveHazards": ["lantern"],
+      "waves": [
+        {
+          "delaySec": 0.0,
+          "spawns": [
+            { "crowId": "carrion", "count": 3, "intervalSec": 0.8 },
+            { "crowId": "shrieker", "count": 1, "intervalSec": 0.0 }
+          ]
+        },
+        {
+          "delaySec": 1.5,
+          "spawns": [
+            { "crowId": "scout", "count": 3, "intervalSec": 0.65 },
+            { "crowId": "carrion", "count": 2, "intervalSec": 0.8 }
+          ]
+        }
+      ],
+      "unlockDisruptor": true
+    },
+    {
+      "nodeId": 3,
+      "act": 1,
+      "localeKey": "node.3",
+      "mirrorHorizontal": true,
+      "maxActiveTokens": 2,
+      "windEnabled": true,
+      "fogVisibility": 0.85,
+      "interactiveHazards": ["cracked_rock"],
+      "waves": [
+        {
+          "delaySec": 0.0,
+          "spawns": [
+            { "crowId": "carrion", "count": 2, "intervalSec": 0.8 },
+            { "crowId": "armored", "count": 1, "intervalSec": 0.0 }
+          ]
+        },
+        {
+          "delaySec": 1.5,
+          "spawns": [
+            { "crowId": "thief", "count": 2, "intervalSec": 0.9 },
+            { "crowId": "carrion", "count": 2, "intervalSec": 0.7 }
+          ]
+        },
+        {
+          "delaySec": 2.0,
+          "spawns": [
+            { "crowId": "armored", "count": 1, "intervalSec": 0.0 },
+            { "crowId": "carrier", "count": 1, "intervalSec": 0.0 }
+          ]
+        }
+      ],
+      "unlockBowId": "bone",
+      "unlockDisruptor": false
+    },
+    {
+      "nodeId": 4,
+      "act": 1,
+      "localeKey": "node.4",
+      "mirrorHorizontal": false,
+      "maxActiveTokens": 2,
+      "windEnabled": true,
+      "fogVisibility": 0.8,
+      "interactiveHazards": ["lantern", "cracked_rock"],
+      "waves": [
+        {
+          "delaySec": 0.0,
+          "spawns": [
+            { "crowId": "carrion", "count": 3, "intervalSec": 0.75 },
+            { "crowId": "shrieker", "count": 1, "intervalSec": 0.0 }
+          ]
+        },
+        {
+          "delaySec": 2.0,
+          "spawns": [
+            { "crowId": "armored", "count": 2, "intervalSec": 1.1 },
+            { "crowId": "carrion", "count": 2, "intervalSec": 0.7 }
+          ]
+        }
+      ],
+      "bossId": "blind_bell",
+      "unlockDisruptor": false,
+      "rewardRelicId": "cracked-bell-shard"
+    }
+  ]
+}
