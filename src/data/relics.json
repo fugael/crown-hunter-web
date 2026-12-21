@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "relics": [
+    {
+      "id": "tarred_arrowhead",
+      "localeKey": "relic.tarred_arrowhead",
+      "unlockSource": "node_2",
+      "effectKey": "embedded_slow_per_arrow",
+      "effectValue": 0.16,
+      "drawbackKey": "arrow_speed_penalty",
+      "drawbackValue": -0.1,
+      "upgradedEffectValue": 0.2,
+      "upgradedDrawbackValue": -0.05,
+      "upgradeCostBlackFeathers": 1
+    },
+    {
+      "id": "blind_aim_charm",
+      "localeKey": "relic.blind_aim_charm",
+      "unlockSource": "node_3",
+      "effectKey": "parry_damage_multiplier",
+      "effectValue": 2.8,
+      "drawbackKey": "close_miss_cracks_armor",
+      "drawbackValue": 1,
+      "upgradedEffectValue": 3.3,
+      "upgradedDrawbackValue": 1,
+      "upgradeCostBlackFeathers": 1
+    },
+    {
+      "id": "cracked_bell_shard",
+      "localeKey": "relic.cracked_bell_shard",
+      "unlockSource": "boss_1_blind_bell",
+      "effectKey": "disruptor_silence_shriekers_sec",
+      "effectValue": 5.0,
+      "drawbackKey": "disruptor_cooldown_bonus_sec",
+      "drawbackValue": 1.0,
+      "upgradedEffectValue": 6.5,
+      "upgradedDrawbackValue": 0.5,
+      "upgradeCostBlackFeathers": 1
+    },
+    {
+      "id": "feather_cushion",
+      "localeKey": "relic.feather_cushion",
+      "unlockSource": "node_5",
+      "effectKey": "wind_sensitivity_reduction",
+      "effectValue": 0.5,
+      "drawbackKey": "disable_bone_pierce",
+      "drawbackValue": 1,
+      "upgradedEffectValue": 0.7,
+      "upgradedDrawbackValue": 1,
+      "upgradeCostBlackFeathers": 1
+    },
+    {
+      "id": "three_notched_quiver",
+      "localeKey": "relic.three_notched_quiver",
+      "unlockSource": "node_6",
+      "effectKey": "max_steel_arrows",
+      "effectValue": 7,
+      "drawbackKey": "twig_craft_bonus_sec",
+      "drawbackValue": 0.25,
+      "upgradedEffectValue": 8,
+      "upgradedDrawbackValue": 0.1,
+      "upgradeCostBlackFeathers": 1
+    },
+    {
+      "id": "scorched_cloak_cord",
+      "localeKey": "relic.scorched_cloak_cord",
+      "unlockSource": "node_7",
+      "effectKey": "lantern_smoke_duration_sec",
+      "effectValue": 7.0,
+      "drawbackKey": "none",
+      "drawbackValue": 0,
+      "upgradedEffectValue": 9.0,
+      "upgradedDrawbackValue": 0,
+      "upgradeCostBlackFeathers": 1
+    },
+    {
+      "id": "silver_seal_ring",
+      "localeKey": "relic.silver_seal_ring",
+      "unlockSource": "boss_2_silver_beak",
+      "effectKey": "pin_shatter_radius_bonus",
+      "effectValue": 0.4,
+      "drawbackKey": "pin_shatter_min_arrows",
+      "drawbackValue": 3,
+      "upgradedEffectValue": 0.6,
+      "upgradedDrawbackValue": 3,
+      "upgradeCostBlackFeathers": 1
+    },
+    {
+      "id": "yarim_ses_feather",
+      "localeKey": "relic.yarim_ses_feather",
+      "unlockSource": "camp_2_peace",
+      "effectKey": "funeral_duration_bonus_sec",
+      "effectValue": 1.0,
+      "drawbackKey": "swarm_speed_bonus",
+      "drawbackValue": 0.08,
+      "upgradedEffectValue": 1.8,
+      "upgradedDrawbackValue": 0.04,
+      "upgradeCostBlackFeathers": 1
+    }
+  ]
+}

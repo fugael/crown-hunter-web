@@ -31,6 +31,7 @@ export interface CrowFuneralSystem {
   isCrowAtFuneral(crowId: number): boolean;
   getDamageMultiplierForCrow(crowId: number): number;
   disruptSiteByCrow(crowId: number): boolean;
+  setDurationSec(durationSec: number): void;
   step(dt: number): readonly FuneralSite[];
   reset(): void;
 }
@@ -67,9 +68,15 @@ function freezeSite(site: MutableFuneralSite): FuneralSite {
   });
 }
 
-export function createCrowFuneralSystem(): CrowFuneralSystem {
+export function createCrowFuneralSystem(options?: {
+  durationSec?: number;
+}): CrowFuneralSystem {
   const sites = new Map<number, MutableFuneralSite>();
   let nextSiteId = 1;
+  let funeralDurationSec = assertPositiveFinite(
+    options?.durationSec ?? FUNERAL_DURATION_SEC,
+    'durationSec',
+  );
 
   const isCrowAtFuneral = (crowId: number): boolean => {
     for (const site of sites.values()) {
@@ -114,7 +121,7 @@ export function createCrowFuneralSystem(): CrowFuneralSystem {
       siteId: nextSiteId++,
       x: deathX,
       y: deathY,
-      remainingSec: FUNERAL_DURATION_SEC,
+      remainingSec: funeralDurationSec,
       gatheredCrowIds,
     };
 
@@ -167,6 +174,9 @@ export function createCrowFuneralSystem(): CrowFuneralSystem {
     isCrowAtFuneral,
     getDamageMultiplierForCrow,
     disruptSiteByCrow,
+    setDurationSec: (durationSec: number) => {
+      funeralDurationSec = assertPositiveFinite(durationSec, 'durationSec');
+    },
     step,
     reset,
   };

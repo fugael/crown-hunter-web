@@ -66,12 +66,14 @@ export interface EnvironmentHazardOptions {
   rng: SeededRng;
   hazards?: readonly Omit<ArenaHazard, 'triggered'>[];
   gustForce?: number;
+  lanternFogClearSec?: number;
 }
 
 export interface EnvironmentHazardSystem {
   getWindState(): WindState;
   getHazards(): readonly ArenaHazard[];
   getFogClearRemainingSec(): number;
+  setLanternFogClearSec(durationSec: number): void;
   step(dt: number): WindState;
   tryTriggerHazardBySegment(
     start: Readonly<Vec2>,
@@ -105,6 +107,10 @@ export function createEnvironmentHazardSystem(
   const gustForce = assertPositiveFinite(
     options.gustForce ?? DEFAULT_WIND_GUST_FORCE,
     'gustForce',
+  );
+  let lanternFogClearSec = assertPositiveFinite(
+    options.lanternFogClearSec ?? LANTERN_FOG_CLEAR_SEC,
+    'lanternFogClearSec',
   );
 
   const initialHazards = options.hazards ?? [];
@@ -232,10 +238,10 @@ export function createEnvironmentHazardSystem(
           });
         }
       }
-      fogClearDurationSec = LANTERN_FOG_CLEAR_SEC;
+      fogClearDurationSec = lanternFogClearSec;
       fogClearRemainingSec = Math.max(
         fogClearRemainingSec,
-        LANTERN_FOG_CLEAR_SEC,
+        lanternFogClearSec,
       );
     } else {
       for (const target of targets) {
@@ -280,6 +286,9 @@ export function createEnvironmentHazardSystem(
     getWindState,
     getHazards,
     getFogClearRemainingSec,
+    setLanternFogClearSec: (durationSec: number) => {
+      lanternFogClearSec = assertPositiveFinite(durationSec, 'lanternFogClearSec');
+    },
     step,
     tryTriggerHazardBySegment,
     reset,

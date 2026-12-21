@@ -45,6 +45,7 @@ export interface HunterHealthSystem {
   takeDamage(amount: number): HunterDamageResult;
   heal(amount: number): number;
   addArmorCharges(count: number): number;
+  crackArmor(count?: number): boolean;
   onNodeVictory(): void;
   step(dt: number): HunterHealthState;
   resetForRetry(options?: { armorCharges?: number }): void;
@@ -203,6 +204,13 @@ export function createHunterHealthSystem(
     return armorCharges;
   };
 
+  const crackArmor = (count = 1): boolean => {
+    const amount = assertPositiveInt(count, 'count');
+    if (armorCharges <= 0) return false;
+    armorCharges = Math.max(0, armorCharges - amount);
+    return true;
+  };
+
   const onNodeVictory = (): void => {
     consecutiveDefeats = 0;
   };
@@ -245,6 +253,7 @@ export function createHunterHealthSystem(
     takeDamage,
     heal,
     addArmorCharges,
+    crackArmor,
     onNodeVictory,
     step,
     resetForRetry,

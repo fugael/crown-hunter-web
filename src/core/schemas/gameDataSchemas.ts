@@ -1,10 +1,6 @@
 import { z } from 'zod';
 
 const NonEmptyStringSchema = z.string().min(1);
-const KebabCaseIdSchema = z
-  .string()
-  .min(1)
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Expected kebab-case identifier.');
 
 function assertUnique<T>(
   items: readonly T[],
@@ -108,14 +104,22 @@ export type CrowsConfig = z.infer<typeof CrowsConfigSchema>;
 // ---------------------------------------------------------------------------
 // c) Relic Schemas
 // ---------------------------------------------------------------------------
+const RelicIdPatternSchema = z
+  .string()
+  .min(1)
+  .regex(/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/, 'Expected snake_case or kebab-case identifier.');
+
 export const RelicProfileSchema = z.object({
-  id: KebabCaseIdSchema,
+  id: RelicIdPatternSchema,
   localeKey: NonEmptyStringSchema,
   unlockSource: NonEmptyStringSchema,
   effectKey: NonEmptyStringSchema,
   effectValue: z.number(),
   drawbackKey: NonEmptyStringSchema,
   drawbackValue: z.number(),
+  upgradedEffectValue: z.number().optional(),
+  upgradedDrawbackValue: z.number().optional(),
+  upgradeCostBlackFeathers: z.number().int().min(1).optional(),
 });
 
 export const RelicsConfigSchema = z

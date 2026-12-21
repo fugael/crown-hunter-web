@@ -19,6 +19,7 @@ import {
   createCrowArchetypeSystem,
 } from './ai/CrowArchetypeSystem';
 import {
+  FUNERAL_DURATION_SEC,
   type FuneralSite,
   createCrowFuneralSystem,
 } from './ai/CrowFuneralSystem';
@@ -49,7 +50,9 @@ import {
   resolveArmorInteraction,
 } from './combat/BowInventory';
 import {
+  DEFAULT_DISRUPTOR_COOLDOWN_SEC,
   DISRUPTOR_PROJECTILE_SPEED,
+  PIN_SHATTER_BASE_RADIUS_M,
   type DisruptorState,
   createDisruptorSystem,
 } from './combat/DisruptorSystem';
@@ -73,10 +76,16 @@ import {
 } from './combat/ParryAndFocusSystem';
 import {
   type ArrowMaterial,
+  DEFAULT_TWIG_CRAFT_DURATION_SEC,
   type QuiverState,
   createQuiverSystem,
   sampleTwigWobbleRad,
 } from './combat/QuiverSystem';
+import {
+  DEFAULT_RELIC_MODIFIERS,
+  type RelicModifiers,
+  computeRelicModifiers,
+} from './campaign/RelicSystem';
 import {
   type WaveManagerState,
   createWaveEncounterManager,
@@ -88,6 +97,7 @@ import type {
   CrowId,
   CrowsConfig,
   EncounterProfile,
+  RelicsConfig,
 } from './schemas/gameDataSchemas';
 
 export type ArenaOutcome = 'ongoing' | 'victory' | 'defeat';
@@ -152,6 +162,10 @@ export type ArenaEventMap = {
     outcome: 'victory' | 'defeat';
     tick: number;
   };
+  'relic:recovered': {
+    relicId: string;
+    crowId: number;
+  };
 };
 
 export interface ArenaSnapshot {
@@ -175,6 +189,9 @@ export interface ArenaSnapshot {
   readonly funerals: readonly FuneralSite[];
   readonly flockAdaptation: FlockAdaptationProfile;
   readonly wave: WaveManagerState;
+  readonly activeRelicModifiers: RelicModifiers;
+  readonly stolenRelicId: string | null;
+  readonly relicCarrierCrowId: number | null;
 }
 
 export interface ArenaSimulationOptions {
@@ -189,6 +206,12 @@ export interface ArenaSimulationOptions {
   diveTelegraphSec?: number;
   diveDurationSec?: number;
   initialOrbitGraceSec?: number;
+  relicModifiers?: RelicModifiers;
+  equippedRelicIds?: readonly string[];
+  upgradedRelicIds?: readonly string[];
+  relicsConfig?: RelicsConfig;
+  stolenRelicId?: string | null;
+  initialArmorCharges?: number;
 }
 
 export interface ArenaSimulation {
@@ -218,6 +241,7 @@ interface ActiveArrow {
   canPierceArmor: boolean;
   maxHits: number;
   isParryShot: boolean;
+  firedWithCloseThreat: boolean;
   aimAltitudeBand: AimAltitudeBand;
   recordedShotOutcome: boolean;
   alreadyHitIds: Set<number>;
@@ -290,20 +314,57 @@ export function createArenaSimulation(
       ? 0
       : DEFAULT_INITIAL_ORBIT_GRACE_SEC);
 
+  const baseEquippedIds = options.equippedRelicIds
+    ? [...options.equippedRelicIds]
+    : options.relicModifiers
+      ? [...options.relicModifiers.equippedRelicIds]
+      : [];
+  const baseUpgradedIds = options.upgradedRelicIds
+    ? [...options.upgradedRelicIds]
+    : options.relicModifiers
+      ? [...options.relicModifiers.upgradedRelicIds]
+      : [];
+
+  let activeRelicModifiers: RelicModifiers =
+    options.relicModifiers ??
+    (baseEquippedIds.length > 0
+      ? computeRelicModifiers(baseEquippedIds, baseUpgradedIds, options.relicsConfig)
+      : DEFAULT_RELIC_MODIFIERS);
+
+  let pendingStolenRelicId: string | null = options.stolenRelicId ?? null;
+  let relicCarrierCrowId: number | null = null;
+  let spawnedDedicatedRelicCarrier = false;
+
   const bowInventory = createBowInventory(
     options.bowsConfig,
     options.initialUnlockedBows ??
       (encounter.unlockBowId ? ['hunter', encounter.unlockBowId] : ['hunter']),
   );
   const bowCharge = createBowChargeSystem();
-  const quiver = createQuiverSystem();
-  const embeddedArrows = createEmbeddedArrowSystem();
+  const quiver = createQuiverSystem({
+    maxSteelArrows: activeRelicModifiers.maxSteelArrows,
+    initialSteelArrows: activeRelicModifiers.maxSteelArrows,
+    twigCraftDurationSec:
+      DEFAULT_TWIG_CRAFT_DURATION_SEC + activeRelicModifiers.twigCraftBonusSec,
+  });
+  const embeddedArrows = createEmbeddedArrowSystem({
+    slowPerArrow: activeRelicModifiers.embeddedSlowPerArrow,
+  });
   const disruptor = createDisruptorSystem({
     initiallyUnlocked:
       options.initiallyUnlockDisruptor ?? encounter.unlockDisruptor,
+    cooldownSec:
+      DEFAULT_DISRUPTOR_COOLDOWN_SEC +
+      activeRelicModifiers.disruptorCooldownBonusSec,
+    minArrowsForShatter: activeRelicModifiers.pinShatterMinArrows,
+    shatterRadiusM:
+      PIN_SHATTER_BASE_RADIUS_M * activeRelicModifiers.pinShatterRadiusMultiplier,
+    silenceShriekersSec: activeRelicModifiers.disruptorSilenceShriekersSec,
   });
   const parryAndFocus = createParryAndFocusSystem();
-  const hunterHealth = createHunterHealthSystem();
+  const hunterHealth = createHunterHealthSystem({
+    initialArmorCharges: options.initialArmorCharges ?? 0,
+  });
   const resolvedHazards =
     options.hazards !== undefined
       ? options.hazards
@@ -312,15 +373,53 @@ export function createArenaSimulation(
     windEnabled: encounter.windEnabled,
     rng,
     hazards: resolvedHazards,
+    lanternFogClearSec: activeRelicModifiers.lanternFogClearSec,
   });
   const tokenCoordinator = createAttackTokenCoordinator({
     maxActiveTokens: encounter.maxActiveTokens,
   });
   const crowSystem = createCrowArchetypeSystem(options.crowsConfig);
   const specialBehaviors = createSpecialCrowBehaviors();
-  const funeralSystem = createCrowFuneralSystem();
+  const funeralSystem = createCrowFuneralSystem({
+    durationSec:
+      FUNERAL_DURATION_SEC + activeRelicModifiers.funeralDurationBonusSec,
+  });
   const flockMemory = createFlockMemorySystem();
   const waveManager = createWaveEncounterManager(encounter);
+
+  const applyRelicModifiersLive = (mods: RelicModifiers): void => {
+    activeRelicModifiers = mods;
+    quiver.setCapacity(
+      mods.maxSteelArrows,
+      DEFAULT_TWIG_CRAFT_DURATION_SEC + mods.twigCraftBonusSec,
+    );
+    embeddedArrows.setSlowPerArrow(mods.embeddedSlowPerArrow);
+    disruptor.configureModifiers({
+      cooldownSec:
+        DEFAULT_DISRUPTOR_COOLDOWN_SEC + mods.disruptorCooldownBonusSec,
+      minArrowsForShatter: mods.pinShatterMinArrows,
+      shatterRadiusM: PIN_SHATTER_BASE_RADIUS_M * mods.pinShatterRadiusMultiplier,
+      silenceShriekersSec: mods.disruptorSilenceShriekersSec,
+    });
+    hazardSystem.setLanternFogClearSec(mods.lanternFogClearSec);
+    funeralSystem.setDurationSec(
+      FUNERAL_DURATION_SEC + mods.funeralDurationBonusSec,
+    );
+  };
+
+  const recoverStolenRelicFromCrow = (crowId: number): void => {
+    if (pendingStolenRelicId === null || relicCarrierCrowId !== crowId) return;
+    const recoveredId = pendingStolenRelicId;
+    pendingStolenRelicId = null;
+    relicCarrierCrowId = null;
+    const mergedIds = activeRelicModifiers.equippedRelicIds.includes(recoveredId)
+      ? [...activeRelicModifiers.equippedRelicIds]
+      : [...activeRelicModifiers.equippedRelicIds, recoveredId];
+    applyRelicModifiersLive(
+      computeRelicModifiers(mergedIds, baseUpgradedIds, options.relicsConfig),
+    );
+    events.emit('relic:recovered', { relicId: recoveredId, crowId });
+  };
 
   let aimAngleRad = 0;
   let outcome: ArenaOutcome = 'ongoing';
@@ -371,6 +470,13 @@ export function createArenaSimulation(
     if (archetypeId === 'shrieker') {
       specialBehaviors.registerShrieker(crowId);
     }
+    if (
+      archetypeId === 'thief' &&
+      pendingStolenRelicId !== null &&
+      relicCarrierCrowId === null
+    ) {
+      relicCarrierCrowId = crowId;
+    }
     events.emit('crow:spawned', { crowId, archetypeId, x, y });
     return spawned;
   };
@@ -396,6 +502,7 @@ export function createArenaSimulation(
     if (recovered && recovered.stolenType === 'steel_arrow') {
       quiver.refundArrows(1);
     }
+    recoverStolenRelicFromCrow(crowId);
 
     funeralSystem.disruptSiteByCrow(crowId);
 
@@ -503,7 +610,10 @@ export function createArenaSimulation(
         ? sampleTwigWobbleRad(rng, shotSpec.wobbleMaxDeg)
         : 0;
     const launchAngle = aimAngleRad + releaseResult.aimDeviationRad + wobble;
-    const launchSpeed = bow.launchSpeed * releaseResult.speedMultiplier;
+    const launchSpeed =
+      bow.launchSpeed *
+      releaseResult.speedMultiplier *
+      activeRelicModifiers.arrowSpeedMultiplier;
     const arrowId = nextArrowId++;
 
     const critChance =
@@ -511,18 +621,35 @@ export function createArenaSimulation(
     const isCrit = critChance > 0 && rng.chance(critChance);
     const critMultiplier = isCrit ? CRIT_DAMAGE_MULTIPLIER : 1.0;
 
+    const effectiveParryDamageMult = parryResult.triggered
+      ? activeRelicModifiers.parryDamageMultiplier
+      : 1.0;
+    const firedWithCloseThreat = activeCrowList.some(
+      (c) =>
+        c.aiState === 'diving' &&
+        c.timeToImpactSec > 0 &&
+        c.timeToImpactSec <= 0.65,
+    );
+
     const body = createBallisticBody({
       id: arrowId,
       originX: shotOrigin.x,
       originY: shotOrigin.y,
       angleRad: launchAngle,
       launchSpeed,
-      windSensitivity: bow.windSensitivity * shotSpec.windSensitivityMultiplier,
+      windSensitivity:
+        bow.windSensitivity *
+        shotSpec.windSensitivityMultiplier *
+        activeRelicModifiers.windSensitivityMultiplier,
     });
 
     const sinA = Math.sin(launchAngle);
     const aimAltitudeBand: AimAltitudeBand =
       sinA < 0.15 ? 'low' : sinA > 0.45 ? 'high' : 'mid';
+    const effectiveMaxHits =
+      bow.id === 'bone' && activeRelicModifiers.disableBonePierce
+        ? 1
+        : bow.pierceCount;
 
     activeArrows.push({
       body,
@@ -533,13 +660,14 @@ export function createArenaSimulation(
         bow.baseDamage *
         releaseResult.damageMultiplier *
         shotSpec.damageMultiplier *
-        parryResult.damageMultiplier *
+        effectiveParryDamageMult *
         critMultiplier,
       isCrit,
       headshotMultiplier: bow.headshotMultiplier,
       canPierceArmor: shotSpec.canPierceArmor || parryResult.isParryShot,
-      maxHits: bow.pierceCount,
+      maxHits: effectiveMaxHits,
       isParryShot: parryResult.isParryShot,
+      firedWithCloseThreat,
       aimAltitudeBand,
       recordedShotOutcome: false,
       alreadyHitIds: new Set(),
@@ -587,6 +715,7 @@ export function createArenaSimulation(
       canPierceArmor: true,
       maxHits: 1,
       isParryShot: false,
+      firedWithCloseThreat: false,
       aimAltitudeBand: 'mid',
       recordedShotOutcome: true,
       alreadyHitIds: new Set(),
@@ -640,6 +769,17 @@ export function createArenaSimulation(
       spawnCrowAt(cmd.crowId, x, y);
     }
 
+    // If a relic was stolen on this node, ensure a Thief crow is carrying it in-arena
+    if (
+      pendingStolenRelicId !== null &&
+      relicCarrierCrowId === null &&
+      !spawnedDedicatedRelicCarrier
+    ) {
+      spawnedDedicatedRelicCarrier = true;
+      const carrierX = encounter.mirrorHorizontal ? -6.5 : 6.5;
+      spawnCrowAt('thief', carrierX, 4.0);
+    }
+
     // Update shriekers & thieves
     const currentActive = crowSystem.getActiveCrows();
     const unsilencedShriekers = new Set<number>();
@@ -650,7 +790,9 @@ export function createArenaSimulation(
     }
     specialBehaviors.stepShriekers(dt, unsilencedShriekers);
     specialBehaviors.stepThiefEscapes(dt);
-    const swarmSpeedMult = specialBehaviors.getSnapshot().swarmSpeedMultiplier;
+    const swarmSpeedMult =
+      specialBehaviors.getSnapshot().swarmSpeedMultiplier *
+      activeRelicModifiers.swarmSpeedMultiplier;
     const adaptation = flockMemory.getAdaptationProfile();
     const activeFuneralSites = funeralSystem.getActiveSites();
 
@@ -1051,6 +1193,7 @@ export function createArenaSimulation(
             let knockbackApplied = 0;
 
             if (dmgOut && !dmgOut.died && !armorRes.ricocheted) {
+              recoverStolenRelicFromCrow(hit.targetId);
               embeddedArrows.embedArrow({
                 targetId: hit.targetId,
                 arrowId: arrow.body.id,
@@ -1142,6 +1285,12 @@ export function createArenaSimulation(
               wasHeadshot: false,
               aimAltitudeBand: arrow.aimAltitudeBand,
             });
+            if (
+              activeRelicModifiers.crackArmorOnCloseMiss &&
+              arrow.firedWithCloseThreat
+            ) {
+              hunterHealth.crackArmor(1);
+            }
           }
           activeArrows.splice(i, 1);
         }
@@ -1196,6 +1345,8 @@ export function createArenaSimulation(
     crowOrbitGraceRemaining.clear();
     retreatingCrowIds.clear();
     crowFeintFlags.clear();
+    relicCarrierCrowId = null;
+    spawnedDedicatedRelicCarrier = false;
   };
 
   const getSnapshot = (): ArenaSnapshot => {
@@ -1234,6 +1385,9 @@ export function createArenaSimulation(
       funerals: funeralSystem.getActiveSites(),
       flockAdaptation: flockMemory.getAdaptationProfile(),
       wave: waveManager.getState(crows.length),
+      activeRelicModifiers,
+      stolenRelicId: pendingStolenRelicId,
+      relicCarrierCrowId,
     };
   };
 
