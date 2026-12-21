@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "coordinateConvention": {
+    "unityRectOrigin": "bottom-left",
+    "topLeftRectOrigin": "top-left",
+    "uvOrigin": "bottom-left (Three.js DataTexture/Texture standard)"
+  },
+  "sheets": {
+    "archer": {
+      "assetId": "archer",
+      "sheetWidth": 512,
+      "sheetHeight": 512,
+      "spriteMode": "multiple",
+      "pixelsPerUnit": 100,
+      "source": "unity_meta",
+      "slices": [
+        {
+          "name": "Archer_0",
+          "unityRect": { "x": 1, "y": 369, "width": 167, "height": 138 },
+          "topLeftRect": { "x": 1, "y": 5, "width": 167, "height": 138 },
+          "pivot": { "x": 0.5346275, "y": 0.26533598 },
+          "uv": { "u": 0.001953, "v": 0.720703, "uWidth": 0.326172, "vHeight": 0.269531 }
+        },
+        {
+          "name": "Archer_1",
+          "unityRect": { "x": 169, "y": 395, "width": 112, "height": 117 },
+          "topLeftRect": { "x": 169, "y": 0, "width": 112, "height": 117 },
+          "pivot": { "x": 0.39673588, "y": 0.2627574 },
+          "uv": { "u": 0.330078, "v": 0.771484, "uWidth": 0.21875, "vHeight": 0.228516 }
+        },
+        {
+          "name": "Archer_2",
+          "unityRect": { "x": 281, "y": 306, "width": 125, "height": 206 },
+          "topLeftRect": { "x": 281, "y": 0, "width": 125, "height": 206 },
+          "pivot": { "x": 0.4121018, "y": 0.036815014 },
+          "uv": { "u": 0.548828, "v": 0.597656, "uWidth": 0.244141, "vHeight": 0.402344 }
+        },
+        {
+          "name": "Archer_3",
+          "unityRect": { "x": 406, "y": 405, "width": 87, "height": 107 },
+          "topLeftRect": { "x": 406, "y": 0, "width": 87, "height": 107 },
+          "pivot": { "x": 0.4601188, "y": 0.22977597 },
+          "uv": { "u": 0.792969, "v": 0.791016, "uWidth": 0.169922, "vHeight": 0.208984 }
+        },
+        {
+          "name": "Archer_4",
+          "unityRect": { "x": 1, "y": 263, "width": 89, "height": 85 },
+          "topLeftRect": { "x": 1, "y": 164, "width": 89, "height": 85 },
+          "pivot": { "x": 0.9223391, "y": 0.9422141 },
+          "uv": { "u": 0.001953, "v": 0.513672, "uWidth": 0.173828, "vHeight": 0.166016 }
+        }
+      ]
+    },
+    "bow-frames": {
+      "assetId": "bow-frames",
+      "sheetWidth": 512,
+      "sheetHeight": 512,
+      "spriteMode": "multiple",
+      "pixelsPerUnit": 100,
+      "source": "unity_meta",
+      "slices": [
+        {
+          "name": "Bow frames_0",
+          "unityRect": { "x": 0, "y": 256, "width": 256, "height": 256 },
+          "topLeftRect": { "x": 0, "y": 0, "width": 256, "height": 256 },
+          "pivot": { "x": 0, "y": 0 },
+          "uv": { "u": 0, "v": 0.5, "uWidth": 0.5, "vHeight": 0.5 }
+        },
+        {
+          "name": "Bow frames_1",
+          "unityRect": { "x": 256, "y": 256, "width": 256, "height": 256 },
+          "topLeftRect": { "x": 256, "y": 0, "width": 256, "height": 256 },
+          "pivot": { "x": 0, "y": 0 },
+          "uv": { "u": 0.5, "v": 0.5, "uWidth": 0.5, "vHeight": 0.5 }
+        },
+        {
+          "name": "Bow frames_2",
+          "unityRect": { "x": 0, "y": 0, "width": 256, "height": 256 },
+          "topLeftRect": { "x": 0, "y": 256, "width": 256, "height": 256 },
+          "pivot": { "x": 0, "y": 0 },
+          "uv": { "u": 0, "v": 0, "uWidth": 0.5, "vHeight": 0.5 }
+        },
+        {
+          "name": "Bow frames_3",
+          "unityRect": { "x": 256, "y": 0, "width": 256, "height": 256 },
+          "topLeftRect": { "x": 256, "y": 256, "width": 256, "height": 256 },
+          "pivot": { "x": 0, "y": 0 },
+          "uv": { "u": 0.5, "v": 0, "uWidth": 0.5, "vHeight": 0.5 }
+        }
+      ]
+    },
+    "crow-pieces": {
+      "assetId": "crow-pieces",
+      "sheetWidth": 512,
+      "sheetHeight": 512,
+      "spriteMode": "multiple",
+      "pixelsPerUnit": 100,
+      "source": "unity_meta",
+      "slices": [
+        {
+          "name": "Crow Pieces_0",
+          "unityRect": { "x": 75, "y": 295, "width": 375, "height": 101 },
+          "topLeftRect": { "x": 75, "y": 116, "width": 375, "height": 101 },
+          "pivot": { "x": 0.054610554, "y": 0.8861365 },
+          "uv": { "u": 0.146484, "v": 0.576172, "uWidth": 0.732422, "vHeight": 0.197266 }
+        },
+        {
+          "name": "Crow Pieces_1",
+          "unityRect": { "x": 24, "y": 23, "width": 465, "height": 233 },
+          "topLeftRect": { "x": 24, "y": 256, "width": 465, "height": 233 },
+          "pivot": { "x": 0.5, "y": 0.5 },
+          "uv": { "u": 0.046875, "v": 0.044922, "uWidth": 0.908203, "vHeight": 0.455078 }
+        }
+      ]
+    },
+    "crow-002": {
+      "assetId": "crow-002",
+      "sheetWidth": 512,
+      "sheetHeight": 512,
+      "spriteMode": "multiple",
+      "pixelsPerUnit": 100,
+      "source": "unity_meta",
+      "slices": [
+        {
+          "name": "Crow002_1",
+          "unityRect": { "x": 98, "y": 424, "width": 331, "height": 88 },
+          "topLeftRect": { "x": 98, "y": 0, "width": 331, "height": 88 },
+          "pivot": { "x": 0.09513961, "y": 0.7456173 },
+          "uv": { "u": 0.191406, "v": 0.828125, "uWidth": 0.646484, "vHeight": 0.171875 }
+        },
+        {
+          "name": "Crow002_2",
+          "unityRect": { "x": 0, "y": 0, "width": 486, "height": 415 },
+          "topLeftRect": { "x": 0, "y": 97, "width": 486, "height": 415 },
+          "pivot": { "x": 0.5, "y": 0.5 },
+          "uv": { "u": 0, "v": 0, "uWidth": 0.949219, "vHeight": 0.810547 }
+        }
+      ]
+    }
+  }
+}
