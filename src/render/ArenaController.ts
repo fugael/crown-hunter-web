@@ -57,6 +57,15 @@ const INK_BLACK_HEX = 0x0e0e10;
 
 const EMPTY_EMBEDDED: readonly EmbeddedArrowRecord[] = Object.freeze([]);
 
+export interface ArenaHudMeta {
+  readonly unlockedBowIds: readonly BowId[];
+  readonly disruptorUnlocked: boolean;
+  readonly equippedRelicIds: readonly string[];
+  readonly ironSealCount: number;
+  readonly maxIronSeals: number;
+  readonly recoveryLockRatio: number;
+}
+
 export interface ArenaLaunchContext {
   readonly unlockedBows?: readonly BowId[];
   readonly disruptorUnlocked?: boolean;
@@ -64,12 +73,13 @@ export interface ArenaLaunchContext {
   readonly upgradedRelicIds?: readonly string[];
   readonly stolenRelicId?: string | null;
   readonly corruptionLevel?: number;
+  readonly ironSealCount?: number;
 }
 
 export interface ArenaControllerOptions {
   initialNodeId?: number;
   unlockAllForPlaytest?: boolean;
-  onSnapshot?: (snapshot: ArenaSnapshot) => void;
+  onSnapshot?: (snapshot: ArenaSnapshot, hudMeta?: ArenaHudMeta) => void;
   audio?: ArenaAudioBridge;
   onWhisper?: WhisperCallback;
   onOutcome?: (event: { nodeId: number; outcome: 'victory' | 'defeat' }) => void;
@@ -237,6 +247,8 @@ export function createArenaController(
   let paused = false;
   let screenShakeIntensity = 1.0;
   let currentLaunchContext: ArenaLaunchContext = {};
+  let currentUnlockedBowIds: readonly BowId[] = ['hunter'];
+  let currentIronSealCount = 0;
   const atlasLoader: SpriteAtlasLoader = createSpriteAtlasLoader(
     diorama.loadTexture4K,
   );
@@ -617,15 +629,26 @@ export function createArenaController(
       blindBellRig.root.visible = false;
     }
 
+    const resolvedUnlockedBows: readonly BowId[] = unlockAllForPlaytest
+      ? ['hunter', 'willow', 'bone']
+      : context.unlockedBows
+        ? [...context.unlockedBows]
+        : encounter.unlockBowId
+          ? ['hunter', encounter.unlockBowId]
+          : ['hunter'];
+    currentUnlockedBowIds = resolvedUnlockedBows;
+    currentIronSealCount = Math.max(
+      0,
+      Math.min(3, Math.floor(context.ironSealCount ?? 0)),
+    );
+
     const sim = createArenaSimulation({
       seed: 1000 + encounter.nodeId * 137,
       bowsConfig,
       crowsConfig,
       encounter,
       hunterOrigin: { x: hunterOriginX, y: hunterOriginY },
-      initialUnlockedBows: unlockAllForPlaytest
-        ? ['hunter', 'willow', 'bone']
-        : context.unlockedBows,
+      initialUnlockedBows: resolvedUnlockedBows,
       initiallyUnlockDisruptor: unlockAllForPlaytest
         ? true
         : context.disruptorUnlocked,
@@ -982,7 +1005,14 @@ export function createArenaController(
 
     diorama.renderFrame(elapsedSec);
     options.audio?.syncFrame(snapshot, safeDt);
-    options.onSnapshot?.(snapshot);
+    options.onSnapshot?.(snapshot, {
+      unlockedBowIds: currentUnlockedBowIds,
+      disruptorUnlocked: snapshot.disruptor.unlocked,
+      equippedRelicIds: currentLaunchContext.equippedRelicIds ?? [],
+      ironSealCount: currentIronSealCount,
+      maxIronSeals: 3,
+      recoveryLockRatio: snapshot.recoveryLockRatio,
+    });
   };
 
   const dispose = (): void => {

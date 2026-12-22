@@ -424,6 +424,25 @@ body {
   filter: drop-shadow(0 0 4px rgba(242, 239, 233, 0.35));
 }
 
+.ch-arrow-slot--filled.ch-quiver-arrow--cost-preview {
+  background: var(--color-old-gold);
+  box-shadow: 0 0 7px rgba(201, 164, 92, 0.65);
+  filter: drop-shadow(0 0 5px rgba(201, 164, 92, 0.55));
+  transform: translateY(-2px);
+}
+
+.ch-bone-single-warn {
+  font-family: var(--font-ui);
+  font-size: 0.76rem;
+  letter-spacing: 0.04em;
+  color: var(--color-old-gold);
+  white-space: nowrap;
+}
+
+.ch-bone-single-warn[hidden] {
+  display: none;
+}
+
 .ch-twig-track,
 .ch-focus-track {
   width: 148px;
@@ -463,6 +482,8 @@ body {
 }
 
 .ch-bow-slot {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -480,8 +501,27 @@ body {
   transition: color 140ms ease, border-color 140ms ease, transform 120ms ease;
 }
 
-.ch-bow-slot:hover,
-.ch-bow-slot:focus-visible {
+.ch-bow-slot::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--color-old-gold), var(--color-brush-light));
+  transform-origin: left center;
+  transform: scaleX(var(--ch-recovery-ratio, 0));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 90ms ease;
+}
+
+.ch-bow-slot--recovering::after {
+  opacity: 0.95;
+}
+
+.ch-bow-slot:hover:not(:disabled),
+.ch-bow-slot:focus-visible:not(:disabled) {
   color: var(--color-paper-white);
   outline: none;
 }
@@ -491,6 +531,45 @@ body {
   border-bottom: 2px solid var(--color-old-gold);
   transform: translateY(-2px);
   text-shadow: 0 0 8px rgba(201, 164, 92, 0.35);
+}
+
+.ch-bow-slot--locked {
+  opacity: 0.36;
+  color: var(--color-brush-dark);
+  border-bottom-color: rgba(107, 107, 112, 0.22);
+  cursor: not-allowed;
+  filter: saturate(0.2);
+}
+
+.ch-bow-slot--locked .ch-bow-key {
+  color: var(--color-brush-dark);
+}
+
+.ch-bow-ammo-badge {
+  padding: 0.05rem 0.32rem;
+  font-family: var(--font-display);
+  font-size: 0.6rem;
+  letter-spacing: 0.04em;
+  color: var(--color-old-gold);
+  border: 1px solid rgba(201, 164, 92, 0.55);
+  background: rgba(14, 14, 16, 0.85);
+}
+
+.ch-bow-ammo-badge[hidden] {
+  display: none;
+}
+
+.ch-lock-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  color: var(--color-brush-dark);
+}
+
+.ch-disruptor-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.16rem;
 }
 
 .ch-bow-key {
@@ -541,6 +620,29 @@ body {
 
 .ch-disruptor-ring--ready .ch-disruptor-text {
   color: var(--color-ice-cyan);
+}
+
+.ch-disruptor--locked {
+  opacity: 0.42;
+  background: conic-gradient(rgba(107, 107, 112, 0.28) 360deg, rgba(107, 107, 112, 0.28) 360deg) !important;
+  box-shadow: none;
+  filter: grayscale(1);
+}
+
+.ch-disruptor-text[hidden] {
+  display: none;
+}
+
+.ch-disruptor-lock-label {
+  font-family: var(--font-display);
+  font-size: 0.56rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-brush-dark);
+}
+
+.ch-disruptor-lock-label[hidden] {
+  display: none;
 }
 
 .ch-outcome-overlay {
@@ -631,11 +733,19 @@ body {
    EPOCH 4 — Minimal Mute Toggle, Diegetic Crow Whisper Subtitle & F3 Audio
    ========================================================================== */
 
-.ch-hud-mute-btn {
+.ch-hud-top-right {
   position: fixed;
   top: 1.1rem;
   right: 1.25rem;
   z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+  pointer-events: none;
+}
+
+.ch-hud-mute-btn {
   pointer-events: auto;
   padding: 0.34rem 0.78rem;
   font-family: var(--font-display);
@@ -646,6 +756,60 @@ body {
   border: 1px solid rgba(180, 176, 168, 0.24);
   cursor: pointer;
   transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+.ch-hud-seals-badge {
+  padding: 0.18rem 0.56rem;
+  font-family: var(--font-display);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  color: var(--color-old-gold);
+  background: rgba(14, 14, 16, 0.74);
+  border: 1px solid rgba(201, 164, 92, 0.48);
+}
+
+.ch-hud-relics {
+  display: flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.ch-hud-relics[hidden] {
+  display: none;
+}
+
+.ch-hud-relic-seal {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-family: var(--font-display);
+  font-size: 0.6rem;
+  letter-spacing: 0.04em;
+  color: var(--color-old-gold);
+  background: rgba(14, 14, 16, 0.86);
+  border: 1px solid rgba(201, 164, 92, 0.72);
+  box-shadow: 0 0 8px rgba(201, 164, 92, 0.2);
+}
+
+.ch-hud-controls-hint {
+  position: fixed;
+  right: 1.35rem;
+  bottom: 1.35rem;
+  pointer-events: none;
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  color: var(--color-brush-light);
+  opacity: 0.52;
+  white-space: nowrap;
+}
+
+.ch-reticle--recovering .ch-reticle-recovery-arc {
+  filter: drop-shadow(0 0 3px rgba(201, 164, 92, 0.45));
 }
 
 .ch-hud-mute-btn:hover,

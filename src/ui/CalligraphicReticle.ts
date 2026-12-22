@@ -1,9 +1,38 @@
 import type { ArenaSnapshot } from '../core/ArenaSimulation';
 
 export interface CalligraphicReticle {
-  update(snapshot: ArenaSnapshot): void;
+  update(snapshot: ArenaSnapshot, recoveryLockRatio?: number): void;
   setEnabled(enabled: boolean): void;
   dispose(): void;
+}
+
+export const RETICLE_RECOVERY_RADIUS = 22.5;
+export const RETICLE_RECOVERY_CIRCUMFERENCE =
+  2 * Math.PI * RETICLE_RECOVERY_RADIUS;
+
+export interface ReticleRecoveryVisual {
+  readonly active: boolean;
+  readonly ratio: number;
+  readonly dashOffset: number;
+  readonly armsOpacity: number;
+}
+
+export function computeReticleRecoveryVisual(
+  recoveryLockRatio: number,
+  isWeakDraw: boolean,
+): ReticleRecoveryVisual {
+  const ratio = Number.isFinite(recoveryLockRatio)
+    ? Math.max(0, Math.min(1, recoveryLockRatio))
+    : 0;
+  const active = ratio > 0.01;
+  return {
+    active,
+    ratio,
+    dashOffset: active
+      ? RETICLE_RECOVERY_CIRCUMFERENCE * (1 - ratio)
+      : RETICLE_RECOVERY_CIRCUMFERENCE,
+    armsOpacity: active ? (isWeakDraw ? 0.35 : 0.5) : isWeakDraw ? 0.45 : 1,
+  };
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -99,7 +128,37 @@ export function createCalligraphicReticle(
     'stroke-width': '1.4',
   });
 
-  svg.append(disruptorGroup, armsGroup, centerDiamond);
+  // Bone Bow recovery lock closing arc (#C9A45C over subtle #6B6B70 track)
+  const recoveryGroup = createSvgEl('g', {
+    class: 'ch-reticle-recovery',
+    opacity: '0',
+    'data-active': 'false',
+  });
+  const recoveryTrack = createSvgEl('circle', {
+    cx: '0',
+    cy: '0',
+    r: String(RETICLE_RECOVERY_RADIUS),
+    fill: 'none',
+    stroke: '#6B6B70',
+    'stroke-width': '1',
+    opacity: '0.45',
+  });
+  const recoveryArc = createSvgEl('circle', {
+    class: 'ch-reticle-recovery-arc',
+    cx: '0',
+    cy: '0',
+    r: String(RETICLE_RECOVERY_RADIUS),
+    fill: 'none',
+    stroke: '#C9A45C',
+    'stroke-width': '1.6',
+    'stroke-linecap': 'round',
+    transform: 'rotate(-90)',
+    'stroke-dasharray': RETICLE_RECOVERY_CIRCUMFERENCE.toFixed(2),
+    'stroke-dashoffset': RETICLE_RECOVERY_CIRCUMFERENCE.toFixed(2),
+  });
+  recoveryGroup.append(recoveryTrack, recoveryArc);
+
+  svg.append(recoveryGroup, disruptorGroup, armsGroup, centerDiamond);
   wrap.append(svg);
   container.appendChild(wrap);
 
@@ -109,6 +168,9 @@ export function createCalligraphicReticle(
   let lastDisruptorVisible = false;
   let lastStrokeColor = '#F2EFE9';
   let lastWeak = false;
+  let lastArmsOpacity = '';
+  let lastRecoveryActive = false;
+  let lastRecoveryOffset = '';
   let disposed = false;
   let enabled = false;
 
@@ -162,7 +224,10 @@ export function createCalligraphicReticle(
     pair.inner.setAttribute('y2', y2);
   };
 
-  const update = (snapshot: ArenaSnapshot): void => {
+  const update = (
+    snapshot: ArenaSnapshot,
+    recoveryLockRatio?: number,
+  ): void => {
     if (disposed || !enabled || !pointerInsideCanvas) return;
 
     const { drawRatio, sweetSpotActive, phase, tremorAngleRad, overdrawSpreadDeg } =
@@ -170,6 +235,10 @@ export function createCalligraphicReticle(
     const isDrawing = drawRatio > 0;
     const isWeak = isDrawing && drawRatio < 0.25;
     const isOverdraw = phase === 'overdraw';
+    const recovery = computeReticleRecoveryVisual(
+      recoveryLockRatio ?? snapshot.recoveryLockRatio ?? 0,
+      isWeak,
+    );
 
     // Contract ticks smoothly as bow draws (16px -> 6.5px)
     const innerR = 10 - drawRatio * 4.5;
@@ -194,7 +263,26 @@ export function createCalligraphicReticle(
         p.inner.setAttribute('stroke-width', innerWidth);
       }
       centerDiamond.setAttribute('fill', strokeColor);
-      armsGroup.setAttribute('opacity', isWeak ? '0.45' : '1');
+    }
+
+    const armsOpacityStr = String(recovery.armsOpacity);
+    if (armsOpacityStr !== lastArmsOpacity) {
+      lastArmsOpacity = armsOpacityStr;
+      armsGroup.setAttribute('opacity', armsOpacityStr);
+    }
+
+    // Recovery closing ring (stroke-dashoffset shrinks 0 -> circumference as ratio drops 1 -> 0)
+    const nextOffset = recovery.dashOffset.toFixed(2);
+    if (
+      recovery.active !== lastRecoveryActive ||
+      nextOffset !== lastRecoveryOffset
+    ) {
+      lastRecoveryActive = recovery.active;
+      lastRecoveryOffset = nextOffset;
+      recoveryGroup.setAttribute('opacity', recovery.active ? '0.92' : '0');
+      recoveryGroup.setAttribute('data-active', recovery.active ? 'true' : 'false');
+      recoveryArc.setAttribute('stroke-dashoffset', nextOffset);
+      wrap.classList.toggle('ch-reticle--recovering', recovery.active);
     }
 
     // Overdraw physical tremor jitter + Sweet Spot pop

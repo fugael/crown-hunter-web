@@ -124,6 +124,7 @@ if (app) {
         upgradedRelicIds: snap.upgradedRelicIds,
         stolenRelicId: stolenHere,
         corruptionLevel: snap.corruptionLevel,
+        ironSealCount: snap.ironSealCount,
       };
     };
 
@@ -315,9 +316,12 @@ if (app) {
       onRetryRequested: (nodeId) => {
         retryActiveArena(nodeId);
       },
-      onSnapshot: (snapshot) => {
-        hud?.update(snapshot);
-        reticle?.update(snapshot);
+      onSnapshot: (snapshot, meta) => {
+        hud?.update(snapshot, meta);
+        reticle?.update(
+          snapshot,
+          meta?.recoveryLockRatio ?? snapshot.recoveryLockRatio,
+        );
       },
       onOutcome: ({ nodeId, outcome }) => {
         if (shell.getScreen() !== 'arena') return;

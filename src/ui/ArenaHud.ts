@@ -1,9 +1,37 @@
 import type { ArenaSnapshot } from '../core/ArenaSimulation';
 import type { BowId } from '../core/schemas/gameDataSchemas';
-import { subscribeLocale, t } from './i18n';
+import { getLocale, subscribeLocale, t, type TranslationKey } from './i18n';
+
+export interface ArenaHudContextMeta {
+  readonly unlockedBowIds?: readonly BowId[];
+  readonly disruptorUnlocked?: boolean;
+  readonly equippedRelicIds?: readonly string[];
+  readonly ironSealCount?: number;
+  readonly maxIronSeals?: number;
+  readonly recoveryLockRatio?: number;
+}
+
+export interface HudBowSlotState {
+  readonly id: BowId;
+  readonly unlocked: boolean;
+  readonly active: boolean;
+  readonly showAmmoCostTwo: boolean;
+  readonly recoveryRatio: number;
+}
+
+export interface HudCombatReadoutState {
+  readonly bows: readonly HudBowSlotState[];
+  readonly disruptorUnlocked: boolean;
+  readonly disruptorReady: boolean;
+  readonly previewArrowIndices: readonly number[];
+  readonly showBoneSingleArrowWarn: boolean;
+  readonly equippedRelicIds: readonly string[];
+  readonly ironSealCount: number;
+  readonly maxIronSeals: number;
+}
 
 export interface ArenaHud {
-  update(snapshot: ArenaSnapshot): void;
+  update(snapshot: ArenaSnapshot, meta?: ArenaHudContextMeta): void;
   setVisible(visible: boolean): void;
   setNodeSelectorVisible(visible: boolean): void;
   setUnlockedNodeIds(nodeIds: readonly number[] | null): void;
@@ -37,6 +65,110 @@ const BOW_SLOTS: readonly {
   { id: 'willow', keyLabel: '2', localeKey: 'bow.willow' },
   { id: 'bone', keyLabel: '3', localeKey: 'bow.bone' },
 ];
+
+const QUIVER_SLOT_COUNT = 5;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function createLockSvg(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('width', '10');
+  svg.setAttribute('height', '10');
+  svg.setAttribute('viewBox', '0 0 12 12');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'ch-lock-icon');
+
+  const shackle = document.createElementNS(SVG_NS, 'path');
+  shackle.setAttribute('d', 'M 3.5 5.5 V 4 A 2.5 2.5 0 0 1 8.5 4 V 5.5');
+  shackle.setAttribute('fill', 'none');
+  shackle.setAttribute('stroke', 'currentColor');
+  shackle.setAttribute('stroke-width', '1.3');
+
+  const body = document.createElementNS(SVG_NS, 'rect');
+  body.setAttribute('x', '2.5');
+  body.setAttribute('y', '5.5');
+  body.setAttribute('width', '7');
+  body.setAttribute('height', '5');
+  body.setAttribute('rx', '1');
+  body.setAttribute('fill', 'currentColor');
+
+  svg.append(shackle, body);
+  return svg;
+}
+
+function buildRelicMonogram(relicName: string): string {
+  const words = relicName
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-zA-ZçğıöşüÇĞİÖŞÜ]/g, ''))
+    .filter((w) => w.length > 0);
+  const intlLocale = getLocale() === 'tr' ? 'tr-TR' : 'en-US';
+  if (words.length >= 2) {
+    return `${words[0]![0]!}${words[1]![0]!}`.toLocaleUpperCase(intlLocale);
+  }
+  if (words.length === 1) {
+    return words[0]!.slice(0, 2).toLocaleUpperCase(intlLocale);
+  }
+  return '◆';
+}
+
+export function computeHudCombatReadoutState(
+  snapshot: ArenaSnapshot,
+  meta?: ArenaHudContextMeta,
+  quiverSlotCount = QUIVER_SLOT_COUNT,
+): HudCombatReadoutState {
+  const unlockedBows = meta?.unlockedBowIds ?? ['hunter', 'willow', 'bone'];
+  const rawRecovery = meta?.recoveryLockRatio ?? snapshot.recoveryLockRatio ?? 0;
+  const clampedRecovery = Number.isFinite(rawRecovery)
+    ? Math.max(0, Math.min(1, rawRecovery))
+    : 0;
+
+  const bows: HudBowSlotState[] = BOW_SLOTS.map((slot) => {
+    const unlocked = unlockedBows.includes(slot.id);
+    const active = snapshot.activeBowId === slot.id;
+    return {
+      id: slot.id,
+      unlocked,
+      active,
+      showAmmoCostTwo: slot.id === 'bone' && unlocked,
+      recoveryRatio: active && clampedRecovery > 0.005 ? clampedRecovery : 0,
+    };
+  });
+
+  const disruptorUnlocked = meta?.disruptorUnlocked ?? snapshot.disruptor.unlocked;
+  const disruptorReady = disruptorUnlocked && snapshot.disruptor.ready;
+
+  const ammoCost = Math.max(1, Math.floor(snapshot.activeBowAmmoCost ?? 1));
+  const steelArrows = Math.max(0, Math.floor(snapshot.quiver.steelArrows));
+  const hasFullAmmo = snapshot.hasFullAmmoForActiveBow ?? steelArrows >= ammoCost;
+  const visibleFilled = Math.min(quiverSlotCount, steelArrows);
+  const previewArrowIndices: number[] = [];
+  if (ammoCost >= 2 && hasFullAmmo && visibleFilled > 0) {
+    const count = Math.min(ammoCost, visibleFilled);
+    for (let i = visibleFilled - count; i < visibleFilled; i++) {
+      previewArrowIndices.push(i);
+    }
+  }
+  const showBoneSingleArrowWarn =
+    ammoCost >= 2 && steelArrows === 1 && !hasFullAmmo;
+
+  const equippedRelicIds =
+    meta?.equippedRelicIds ?? snapshot.activeRelicModifiers.equippedRelicIds;
+  const maxIronSeals = Math.max(1, Math.floor(meta?.maxIronSeals ?? 3));
+  const ironSealCount = Math.max(
+    0,
+    Math.min(maxIronSeals, Math.floor(meta?.ironSealCount ?? 0)),
+  );
+
+  return {
+    bows,
+    disruptorUnlocked,
+    disruptorReady,
+    previewArrowIndices,
+    showBoneSingleArrowWarn,
+    equippedRelicIds: [...equippedRelicIds],
+    ironSealCount,
+    maxIronSeals,
+  };
+}
 
 export function createArenaHud(container: HTMLElement): ArenaHud {
   const root = document.createElement('div');
@@ -105,12 +237,17 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   const quiverRow = document.createElement('div');
   quiverRow.className = 'ch-hud-quiver-row';
   const arrowSlots: HTMLSpanElement[] = [];
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < QUIVER_SLOT_COUNT; i++) {
     const slot = document.createElement('span');
     slot.className = 'ch-arrow-slot';
     quiverRow.append(slot);
     arrowSlots.push(slot);
   }
+
+  const boneSingleArrowWarn = document.createElement('span');
+  boneSingleArrowWarn.className = 'ch-bone-single-warn';
+  boneSingleArrowWarn.textContent = t('hud.boneSingleArrowWarn');
+  boneSingleArrowWarn.hidden = true;
 
   const twigTrack = document.createElement('div');
   twigTrack.className = 'ch-twig-track';
@@ -125,7 +262,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   focusFill.className = 'ch-focus-fill';
   focusTrack.append(focusFill);
 
-  bottomLeft.append(hpRow, quiverRow, twigTrack, focusTrack);
+  bottomLeft.append(hpRow, quiverRow, boneSingleArrowWarn, twigTrack, focusTrack);
 
   // Bottom-center: 3 Bow slots + Right-click Disruptor ring
   const bottomCenter = document.createElement('section');
@@ -133,7 +270,12 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
 
   const bowButtons = new Map<
     BowId,
-    { btn: HTMLButtonElement; label: HTMLSpanElement }
+    {
+      btn: HTMLButtonElement;
+      label: HTMLSpanElement;
+      ammoBadge: HTMLSpanElement | null;
+      lockIcon: SVGSVGElement;
+    }
   >();
   for (const slot of BOW_SLOTS) {
     const btn = document.createElement('button');
@@ -148,21 +290,48 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     label.className = 'ch-bow-name';
     label.textContent = t(slot.localeKey);
 
-    btn.append(key, label);
+    let ammoBadge: HTMLSpanElement | null = null;
+    if (slot.id === 'bone') {
+      ammoBadge = document.createElement('span');
+      ammoBadge.className = 'ch-bow-ammo-badge';
+      ammoBadge.textContent = t('hud.ammoCostTwo');
+    }
+
+    const lockIcon = createLockSvg();
+    lockIcon.style.display = 'none';
+
+    if (ammoBadge) {
+      btn.append(key, label, ammoBadge, lockIcon);
+    } else {
+      btn.append(key, label, lockIcon);
+    }
     btn.addEventListener('click', () => {
+      if (btn.disabled) return;
       selectBowCb?.(slot.id);
     });
     bottomCenter.append(btn);
-    bowButtons.set(slot.id, { btn, label });
+    bowButtons.set(slot.id, { btn, label, ammoBadge, lockIcon });
   }
+
+  const disruptorWrap = document.createElement('div');
+  disruptorWrap.className = 'ch-disruptor-wrap';
 
   const disruptorRing = document.createElement('div');
   disruptorRing.className = 'ch-disruptor-ring';
   const disruptorText = document.createElement('span');
   disruptorText.className = 'ch-disruptor-text';
   disruptorText.textContent = 'RMB';
-  disruptorRing.append(disruptorText);
-  bottomCenter.append(disruptorRing);
+  const disruptorLockIcon = createLockSvg();
+  disruptorLockIcon.style.display = 'none';
+  disruptorRing.append(disruptorText, disruptorLockIcon);
+
+  const disruptorLockLabel = document.createElement('span');
+  disruptorLockLabel.className = 'ch-disruptor-lock-label';
+  disruptorLockLabel.textContent = t('hud.lockedShort');
+  disruptorLockLabel.hidden = true;
+
+  disruptorWrap.append(disruptorRing, disruptorLockLabel);
+  bottomCenter.append(disruptorWrap);
 
   // Outcome overlay (Defeat with lore-000.png / Victory banner)
   const outcomeOverlay = document.createElement('div');
@@ -217,7 +386,10 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   outcomeCard.append(outcomeImage, outcomeTitle, outcomeDetail, outcomeActions);
   outcomeOverlay.append(outcomeCard);
 
-  // Top-right minimal Mute button [M]
+  // Top-right minimal Mute button [M], Iron Seals badge & Equipped Relic seals
+  const topRight = document.createElement('section');
+  topRight.className = 'ch-hud-top-right';
+
   const muteButton = document.createElement('button');
   muteButton.type = 'button';
   muteButton.className = 'ch-hud-mute-btn';
@@ -225,6 +397,21 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   muteButton.addEventListener('click', () => {
     toggleMuteCb?.();
   });
+
+  const ironSealsBadge = document.createElement('span');
+  ironSealsBadge.className = 'ch-hud-seals-badge';
+  ironSealsBadge.textContent = t('map.ironSeals', { count: 0, max: 3 });
+
+  const relicStrip = document.createElement('div');
+  relicStrip.className = 'ch-hud-relics';
+  relicStrip.hidden = true;
+
+  topRight.append(muteButton, ironSealsBadge, relicStrip);
+
+  // Bottom-right unobtrusive controls hint
+  const controlsHint = document.createElement('div');
+  controlsHint.className = 'ch-hud-controls-hint';
+  controlsHint.textContent = t('hud.controlsHint');
 
   // Diegetic Crow Whisper subtitle (Cormorant Garamond italic, ink-fade)
   const whisperEl = document.createElement('div');
@@ -257,10 +444,11 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   root.append(
     topLeft,
     bossBar,
-    muteButton,
+    topRight,
     whisperEl,
     bottomLeft,
     bottomCenter,
+    controlsHint,
     outcomeOverlay,
   );
   container.appendChild(root);
@@ -273,16 +461,25 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   let lastDisruptorDeg = -1;
   let lastBossPct = -1;
   let lastBossStatusText = '';
+  let lastSealsText = '';
+  let lastRelicsKey = '';
   let lastOutcome: ArenaSnapshot['outcome'] | null = null;
   let lastSnapshot: ArenaSnapshot | null = null;
+  let lastMeta: ArenaHudContextMeta | undefined;
 
   const refreshLocaleLabels = (): void => {
     for (const slot of BOW_SLOTS) {
       const entry = bowButtons.get(slot.id);
       if (entry) {
         entry.label.textContent = t(slot.localeKey);
+        if (entry.ammoBadge) {
+          entry.ammoBadge.textContent = t('hud.ammoCostTwo');
+        }
       }
     }
+    boneSingleArrowWarn.textContent = t('hud.boneSingleArrowWarn');
+    disruptorLockLabel.textContent = t('hud.lockedShort');
+    controlsHint.textContent = t('hud.controlsHint');
     retryButton.textContent = t('combat.retryPrompt');
     returnMapButton.textContent = t('pause.returnMap');
     nextNodeButton.textContent = t('hud.nextNode');
@@ -291,17 +488,31 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     lastWaveText = '';
     lastWindText = '';
     lastBossStatusText = '';
+    lastSealsText = '';
+    lastRelicsKey = '';
     lastOutcome = null;
     if (lastSnapshot) {
-      update(lastSnapshot);
+      update(lastSnapshot, lastMeta);
     }
   };
 
   let disposed = false;
 
-  const update = (snapshot: ArenaSnapshot): void => {
+  const update = (
+    snapshot: ArenaSnapshot,
+    meta?: ArenaHudContextMeta,
+  ): void => {
     if (disposed) return;
     lastSnapshot = snapshot;
+    if (meta !== undefined) {
+      lastMeta = meta;
+    }
+    const effectiveMeta = meta ?? lastMeta;
+    const readout = computeHudCombatReadoutState(
+      snapshot,
+      effectiveMeta,
+      arrowSlots.length,
+    );
 
     currentNodeId = snapshot.wave.nodeId;
     for (const [nodeId, btn] of nodeButtons) {
@@ -366,14 +577,19 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       armorBadge.hidden = true;
     }
 
-    // Quiver slots (5 steel arrows / twig craft progress bar)
+    // Quiver slots (5 steel arrows / 2-arrow cost preview / single-arrow warning / twig bar)
     for (let i = 0; i < arrowSlots.length; i++) {
       const slot = arrowSlots[i]!;
       slot.classList.toggle(
         'ch-arrow-slot--filled',
         i < snapshot.quiver.steelArrows,
       );
+      slot.classList.toggle(
+        'ch-quiver-arrow--cost-preview',
+        readout.previewArrowIndices.includes(i),
+      );
     }
+    boneSingleArrowWarn.hidden = !readout.showBoneSingleArrowWarn;
 
     if (snapshot.quiver.steelArrows === 0) {
       twigTrack.hidden = false;
@@ -411,19 +627,33 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       snapshot.focusAndParry.focusActive,
     );
 
-    // Bow slots
-    for (const slot of BOW_SLOTS) {
-      const entry = bowButtons.get(slot.id);
-      if (entry) {
-        entry.btn.classList.toggle(
-          'ch-bow-slot--active',
-          snapshot.activeBowId === slot.id,
-        );
+    // Bow slots (truthful locks, Bone 2-arrow badge, recovery lock bar)
+    for (const bowState of readout.bows) {
+      const entry = bowButtons.get(bowState.id);
+      if (!entry) continue;
+      entry.btn.classList.toggle('ch-bow-slot--active', bowState.active);
+      entry.btn.classList.toggle('ch-bow-slot--locked', !bowState.unlocked);
+      entry.btn.classList.toggle(
+        'ch-bow-slot--recovering',
+        bowState.recoveryRatio > 0,
+      );
+      entry.btn.disabled = !bowState.unlocked;
+      entry.btn.setAttribute(
+        'aria-disabled',
+        bowState.unlocked ? 'false' : 'true',
+      );
+      entry.btn.style.setProperty(
+        '--ch-recovery-ratio',
+        bowState.recoveryRatio.toFixed(3),
+      );
+      entry.lockIcon.style.display = bowState.unlocked ? 'none' : '';
+      if (entry.ammoBadge) {
+        entry.ammoBadge.hidden = !bowState.showAmmoCostTwo;
       }
     }
 
-    // Disruptor ring (conic progress fill, dirty-checked)
-    const ratio = snapshot.disruptor.unlocked
+    // Disruptor ring (conic progress fill + truthful locked state, dirty-checked)
+    const ratio = readout.disruptorUnlocked
       ? Math.max(0, Math.min(1, snapshot.disruptor.readyRatio))
       : 0;
     const deg = Math.round(ratio * 360);
@@ -433,8 +663,53 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     }
     disruptorRing.classList.toggle(
       'ch-disruptor-ring--ready',
-      snapshot.disruptor.unlocked && snapshot.disruptor.ready,
+      readout.disruptorReady,
     );
+    disruptorRing.classList.toggle(
+      'ch-disruptor--locked',
+      !readout.disruptorUnlocked,
+    );
+    disruptorRing.setAttribute(
+      'aria-disabled',
+      readout.disruptorUnlocked ? 'false' : 'true',
+    );
+    disruptorRing.title = readout.disruptorUnlocked
+      ? 'RMB'
+      : t('hud.disruptorLocked');
+    disruptorText.hidden = !readout.disruptorUnlocked;
+    disruptorLockIcon.style.display = readout.disruptorUnlocked ? 'none' : '';
+    disruptorLockLabel.hidden = readout.disruptorUnlocked;
+
+    // Iron Seals badge & Equipped Relic seals (dirty-checked)
+    const sealsText = t('map.ironSeals', {
+      count: readout.ironSealCount,
+      max: readout.maxIronSeals,
+    });
+    if (sealsText !== lastSealsText) {
+      lastSealsText = sealsText;
+      ironSealsBadge.textContent = sealsText;
+    }
+
+    const relicsKey = readout.equippedRelicIds.join('|');
+    if (relicsKey !== lastRelicsKey) {
+      lastRelicsKey = relicsKey;
+      relicStrip.innerHTML = '';
+      if (readout.equippedRelicIds.length === 0) {
+        relicStrip.hidden = true;
+      } else {
+        relicStrip.hidden = false;
+        for (const relicId of readout.equippedRelicIds) {
+          const fullName = t(`relic.${relicId}.name` as TranslationKey);
+          const seal = document.createElement('span');
+          seal.className = 'ch-hud-relic-seal';
+          seal.dataset.relicId = relicId;
+          seal.title = fullName;
+          seal.setAttribute('aria-label', fullName);
+          seal.textContent = buildRelicMonogram(fullName);
+          relicStrip.append(seal);
+        }
+      }
+    }
 
     // Boss-only bar (strictly visible only when a Boss is active)
     if (snapshot.boss && snapshot.boss.active) {
