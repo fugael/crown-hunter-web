@@ -1,4 +1,5 @@
 import {
+  type BossEventMap,
   type EventBus,
   createEventBus,
 } from './EventBus';
@@ -30,8 +31,10 @@ import {
 } from './ai/FlockMemorySystem';
 import { createSpecialCrowBehaviors } from './ai/SpecialCrowBehaviors';
 import {
+  BLIND_BELL_DOUBLE_DIVE_GAP_SEC,
+  BLIND_BELL_PHASE1_DRAW_ALERT_RATIO,
+  BLIND_BELL_PHASE2_DRAW_ALERT_RATIO,
   BLIND_BELL_PHASE2_MAX_MINIONS,
-  BLIND_BELL_SOUND_DRAW_THRESHOLD,
   type BlindBellBoss,
   type BlindBellSnapshot,
   type BlindBellSoundSource,
@@ -115,7 +118,7 @@ export const TWIG_MAX_DRAW_TIME_SEC = 0.5;
 
 export type ArenaOutcome = 'ongoing' | 'victory' | 'defeat';
 
-export type ArenaEventMap = {
+export type ArenaEventMap = BossEventMap & {
   'arrow:fired': {
     arrowId: number;
     bowId: BowId;
@@ -205,11 +208,6 @@ export type ArenaEventMap = {
   'boss:phase_changed': {
     bossId: 'blind_bell';
     phase: 2;
-  };
-  'boss:stun_break': {
-    bossId: 'blind_bell';
-    x: number;
-    y: number;
   };
   'boss:died': {
     bossId: 'blind_bell';
@@ -730,7 +728,18 @@ export function createArenaSimulation(
       disruptor.reduceCooldown(parryResult.disruptorCooldownReductionSec);
       quiver.onParryHit();
       if (parryResult.threatId === BOSS_PARRY_THREAT_ID) {
-        blindBellBoss?.onParried();
+        if (blindBellBoss?.onParried(hunterOrigin)) {
+          const afterParry = blindBellBoss.getSnapshot();
+          if (afterParry.isDoubleDiveChain && afterParry.diveStep === 2) {
+            events.emit('boss:double_dive_chain', {
+              bossId: 'blind_bell',
+              diveStep: 2,
+              gapSec: BLIND_BELL_DOUBLE_DIVE_GAP_SEC,
+              x: afterParry.x,
+              y: afterParry.y,
+            });
+          }
+        }
       } else {
         tokenCoordinator.forceBreakToken(parryResult.threatId);
         diveCurves.delete(parryResult.threatId);
@@ -931,9 +940,13 @@ export function createArenaSimulation(
       }
     }
     const chargeState = bowCharge.step(dt);
+    const drawAlertThreshold =
+      blindBellBoss && bossHasSpawned && blindBellBoss.getSnapshot().phase === 2
+        ? BLIND_BELL_PHASE2_DRAW_ALERT_RATIO
+        : BLIND_BELL_PHASE1_DRAW_ALERT_RATIO;
     if (
       chargeState.isDrawing &&
-      chargeState.drawRatio >= BLIND_BELL_SOUND_DRAW_THRESHOLD &&
+      chargeState.drawRatio >= drawAlertThreshold &&
       !notifiedDrawSoundThisDraw
     ) {
       notifiedDrawSoundThisDraw = true;
@@ -1020,11 +1033,19 @@ export function createArenaSimulation(
           }
         }
         if (bossEvents.triggeredChainLock) {
+          const chainSnap = blindBellBoss.getSnapshot();
           events.emit('boss:sound_lock', {
             bossId: 'blind_bell',
             source: 'chain_dive',
             targetX: hunterOrigin.x,
             targetY: hunterOrigin.y,
+          });
+          events.emit('boss:double_dive_chain', {
+            bossId: 'blind_bell',
+            diveStep: 2,
+            gapSec: BLIND_BELL_DOUBLE_DIVE_GAP_SEC,
+            x: chainSnap.x,
+            y: chainSnap.y,
           });
         }
         if (bossEvents.struckHunter && bossEvents.damageToHunter > 0) {

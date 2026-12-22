@@ -8,12 +8,17 @@ import {
 export const BLIND_BELL_MAX_HP = 420;
 export const BLIND_BELL_PHASE2_HP_RATIO = 0.5;
 export const BLIND_BELL_UNDEAFENED_DAMAGE_MULT = 0.35;
-export const BLIND_BELL_SOUND_DRAW_THRESHOLD = 0.7;
+export const BLIND_BELL_PHASE1_DRAW_ALERT_RATIO = 0.7;
+export const BLIND_BELL_PHASE2_DRAW_ALERT_RATIO = 0.6;
+export const BLIND_BELL_SOUND_DRAW_THRESHOLD = BLIND_BELL_PHASE1_DRAW_ALERT_RATIO;
 export const BLIND_BELL_DEAFENED_DURATION_SEC = 3.2;
 export const BLIND_BELL_DEAFENED_DAMAGE_MULT = 2.0;
 export const BLIND_BELL_DEAFENED_BURST_CAP = 120;
 export const BLIND_BELL_PHASE_TRANSITION_SEC = 1.8;
 export const BLIND_BELL_STUN_BREAK_RECOVER_SEC = 0.85;
+export const BLIND_BELL_DOUBLE_DIVE_GAP_SEC = 0.72;
+export const BLIND_BELL_DOUBLE_DIVE_PARRY_STAGGER_SEC = 1.6;
+export const BLIND_BELL_PHASE2_SUMMON_COOLDOWN_SEC = 14.0;
 export const BLIND_BELL_BODY_RADIUS = 1.45;
 export const BLIND_BELL_BELL_RADIUS = 0.78;
 export const BLIND_BELL_PIVOT_OFFSET_Y = -0.58;
@@ -39,6 +44,7 @@ export type BlindBellAiState =
   | 'lightning_dive'
   | 'recovering'
   | 'deafened'
+  | 'parry_staggered'
   | 'phase_transition'
   | 'dead';
 
@@ -64,6 +70,9 @@ export interface BlindBellSnapshot {
   readonly deafenedRemainingSec: number;
   readonly deafenedDamageCapRatio: number;
   readonly isPhaseTransition: boolean;
+  readonly isParryStaggered: boolean;
+  readonly diveStep: 0 | 1 | 2;
+  readonly isDoubleDiveChain: boolean;
   readonly damageMultiplier: number;
   readonly soundLockTarget: Readonly<Vec2> | null;
   readonly soundLockRemainingSec: number;
@@ -110,7 +119,7 @@ export interface BlindBellBoss {
     source: BlindBellSoundSource,
   ): boolean;
   triggerBellDeafen(): boolean;
-  onParried(): boolean;
+  onParried(hunterOrigin?: Readonly<Vec2>): boolean;
   applyDamage(
     rawDamage: number,
     options?: BlindBellDamageOptions,
@@ -142,9 +151,15 @@ export function createBlindBellBoss(
   let stateTimerSec = 0;
   let deafenedRemainingSec = 0;
   let damageTakenThisDeafen = 0;
+  let parryStaggerRemainingSec = 0;
+  let phase2SummonCooldownSec = BLIND_BELL_PHASE2_SUMMON_COOLDOWN_SEC;
   let soundLockTarget: Vec2 | null = null;
+  let reboundTarget: Vec2 | null = null;
   let diveCurve: CubicBezierCurve | null = null;
   let diveProgress = 0;
+  let diveStep: 0 | 1 | 2 = 0;
+  let maxDiveSteps: 1 | 2 = 1;
+  let isDoubleDiveChain = false;
   let remainingDivesInChain = 0;
 
   const computeBellPosition = (): Vec2 => ({
@@ -159,6 +174,11 @@ export function createBlindBellBoss(
     const bell = computeBellPosition();
     const isDeafened = state === 'deafened';
     const isPhaseTransition = state === 'phase_transition';
+    const isParryStaggered = state === 'parry_staggered';
+    const exposedDiveStep: 0 | 1 | 2 =
+      state === 'lightning_dive' || (state === 'sound_lock' && isDoubleDiveChain)
+        ? diveStep
+        : 0;
     const diveSpeed = phase === 2 ? BLIND_BELL_PHASE2_DIVE_SPEED : 1.0;
     const timeToImpactSec =
       state === 'lightning_dive'
@@ -193,11 +213,17 @@ export function createBlindBellBoss(
           )
         : 0,
       isPhaseTransition,
+      isParryStaggered,
+      diveStep: exposedDiveStep,
+      isDoubleDiveChain:
+        (state === 'sound_lock' || state === 'lightning_dive') && isDoubleDiveChain,
       damageMultiplier: isDeafened
         ? BLIND_BELL_DEAFENED_DAMAGE_MULT
         : isPhaseTransition
           ? 0
-          : BLIND_BELL_UNDEAFENED_DAMAGE_MULT,
+          : isParryStaggered
+            ? 1.0
+            : BLIND_BELL_UNDEAFENED_DAMAGE_MULT,
       soundLockTarget: soundLockTarget
         ? Object.freeze({ x: soundLockTarget.x, y: soundLockTarget.y })
         : null,
@@ -221,9 +247,15 @@ export function createBlindBellBoss(
     stateTimerSec = 0;
     deafenedRemainingSec = 0;
     damageTakenThisDeafen = 0;
+    parryStaggerRemainingSec = 0;
+    phase2SummonCooldownSec = BLIND_BELL_PHASE2_SUMMON_COOLDOWN_SEC;
     soundLockTarget = null;
+    reboundTarget = null;
     diveCurve = null;
     diveProgress = 0;
+    diveStep = 0;
+    maxDiveSteps = 1;
+    isDoubleDiveChain = false;
     remainingDivesInChain = 0;
     return getSnapshot();
   };
@@ -232,11 +264,19 @@ export function createBlindBellBoss(
     targetX: number,
     targetY: number,
     chainCount: number,
+    nextDiveStep: 1 | 2 = 1,
+    gapSec?: number,
   ): void => {
     state = 'sound_lock';
     soundLockTarget = { x: targetX, y: targetY };
+    diveStep = nextDiveStep;
+    isDoubleDiveChain = nextDiveStep === 2;
     stateTimerSec =
-      phase === 2 ? BLIND_BELL_SOUND_LOCK_SEC * 0.82 : BLIND_BELL_SOUND_LOCK_SEC;
+      gapSec !== undefined
+        ? gapSec
+        : phase === 2
+          ? BLIND_BELL_SOUND_LOCK_SEC * 0.82
+          : BLIND_BELL_SOUND_LOCK_SEC;
     remainingDivesInChain = chainCount;
     diveCurve = null;
     diveProgress = 0;
@@ -249,12 +289,13 @@ export function createBlindBellBoss(
     source: BlindBellSoundSource,
   ): boolean => {
     if (!Number.isFinite(targetX) || !Number.isFinite(targetY)) return false;
-    // Blind Bell only reacts to sound while actively scanning/searching (never while deafened/diving/dead)
+    // Blind Bell only reacts to sound while actively scanning/searching (never while deafened/diving/staggered/dead)
     if (state !== 'searching' && state !== 'bell_tolling') {
       return false;
     }
-    const chain = phase === 2 ? 2 : 1;
-    lockOntoSound(targetX, targetY, chain);
+    maxDiveSteps = phase === 2 ? 2 : 1;
+    reboundTarget = null;
+    lockOntoSound(targetX, targetY, maxDiveSteps, 1);
     if (source === 'shot') {
       // Loud bow release locks slightly faster than quiet bowstring creak
       stateTimerSec *= 0.88;
@@ -273,22 +314,62 @@ export function createBlindBellBoss(
     state = 'deafened';
     deafenedRemainingSec = BLIND_BELL_DEAFENED_DURATION_SEC;
     damageTakenThisDeafen = 0;
+    parryStaggerRemainingSec = 0;
     stateTimerSec = BLIND_BELL_DEAFENED_DURATION_SEC;
     soundLockTarget = null;
+    reboundTarget = null;
     diveCurve = null;
     diveProgress = 0;
+    diveStep = 0;
+    maxDiveSteps = 1;
+    isDoubleDiveChain = false;
     remainingDivesInChain = 0;
     return true;
   };
 
-  const onParried = (): boolean => {
+  const onParried = (hunterOrigin?: Readonly<Vec2>): boolean => {
     if (state !== 'lightning_dive') return false;
+    const targetX = hunterOrigin?.x ?? soundLockTarget?.x ?? 0;
+    const targetY = hunterOrigin?.y ?? soundLockTarget?.y ?? 2.5;
+
+    if (phase === 2 && maxDiveSteps === 2 && diveStep === 1) {
+      // Phase 2 Double-Dive chain: glide cleanly to opposite side during 0.72s telegraph (no instant teleport!)
+      const reboundSide: 1 | -1 = x >= targetX ? -1 : 1;
+      const clampedReboundX = Math.max(
+        -8.2,
+        Math.min(8.2, targetX + reboundSide * 5.2),
+      );
+      reboundTarget = { x: clampedReboundX, y: anchorY };
+      lockOntoSound(targetX, targetY, 1, 2, BLIND_BELL_DOUBLE_DIVE_GAP_SEC);
+      return true;
+    }
+
+    if (phase === 2 && diveStep === 2) {
+      // Both dives parried -> open parry_staggered punish window (1.0x damage without resetting deafen cap)
+      state = 'parry_staggered';
+      parryStaggerRemainingSec = BLIND_BELL_DOUBLE_DIVE_PARRY_STAGGER_SEC;
+      stateTimerSec = BLIND_BELL_DOUBLE_DIVE_PARRY_STAGGER_SEC;
+      diveCurve = null;
+      diveProgress = 0;
+      diveStep = 0;
+      maxDiveSteps = 1;
+      isDoubleDiveChain = false;
+      remainingDivesInChain = 0;
+      soundLockTarget = null;
+      reboundTarget = null;
+      return true;
+    }
+
     state = 'recovering';
     stateTimerSec = 1.05;
     diveCurve = null;
     diveProgress = 0;
+    diveStep = 0;
+    maxDiveSteps = 1;
+    isDoubleDiveChain = false;
     remainingDivesInChain = 0;
     soundLockTarget = null;
+    reboundTarget = null;
     return true;
   };
 
@@ -315,10 +396,11 @@ export function createBlindBellBoss(
     }
 
     const wasDeafened = state === 'deafened';
+    const isParryStaggered = state === 'parry_staggered';
     const isParry = Boolean(damageOptions?.isParry);
     const mult = wasDeafened
       ? BLIND_BELL_DEAFENED_DAMAGE_MULT
-      : isParry
+      : isParry || isParryStaggered
         ? 1.0
         : BLIND_BELL_UNDEAFENED_DAMAGE_MULT;
     let candidateDamage = rawDamage * mult;
@@ -345,9 +427,15 @@ export function createBlindBellBoss(
       stateTimerSec = BLIND_BELL_PHASE_TRANSITION_SEC;
       deafenedRemainingSec = 0;
       damageTakenThisDeafen = 0;
+      parryStaggerRemainingSec = 0;
+      phase2SummonCooldownSec = 0.45;
       soundLockTarget = null;
+      reboundTarget = null;
       diveCurve = null;
       diveProgress = 0;
+      diveStep = 0;
+      maxDiveSteps = 1;
+      isDoubleDiveChain = false;
       remainingDivesInChain = 0;
       tollCooldownSec = Math.min(tollCooldownSec, 0.45);
     } else {
@@ -360,9 +448,14 @@ export function createBlindBellBoss(
       state = 'dead';
       diveCurve = null;
       soundLockTarget = null;
+      reboundTarget = null;
+      diveStep = 0;
+      maxDiveSteps = 1;
+      isDoubleDiveChain = false;
       remainingDivesInChain = 0;
       deafenedRemainingSec = 0;
       damageTakenThisDeafen = 0;
+      parryStaggerRemainingSec = 0;
     } else if (wasDeafened && !enteredPhase2) {
       damageTakenThisDeafen += effectiveDamage;
       if (damageTakenThisDeafen >= BLIND_BELL_DEAFENED_BURST_CAP - BOUNDARY_EPSILON) {
@@ -403,13 +496,19 @@ export function createBlindBellBoss(
       };
     }
 
+    if (phase === 2 && state !== 'phase_transition') {
+      phase2SummonCooldownSec = Math.max(0, phase2SummonCooldownSec - safeDt);
+    }
+
     searchPhaseRad += safeDt * (phase === 2 ? 1.15 : 0.85);
     bellSwayRad =
       state === 'deafened'
         ? Math.sin(searchPhaseRad * 18) * 0.48
-        : state === 'bell_tolling'
-          ? Math.sin(searchPhaseRad * 10) * 0.36
-          : Math.sin(searchPhaseRad * 2.2) * 0.14;
+        : state === 'parry_staggered'
+          ? Math.sin(searchPhaseRad * 12) * 0.32
+          : state === 'bell_tolling'
+            ? Math.sin(searchPhaseRad * 10) * 0.36
+            : Math.sin(searchPhaseRad * 2.2) * 0.14;
 
     switch (state) {
       case 'searching': {
@@ -421,11 +520,18 @@ export function createBlindBellBoss(
         facingX = hunterOrigin.x >= x ? 1 : -1;
 
         tollCooldownSec -= safeDt;
-        if (tollCooldownSec <= BOUNDARY_EPSILON) {
+        const summonReady =
+          phase === 2 && phase2SummonCooldownSec <= BOUNDARY_EPSILON;
+        if (tollCooldownSec <= BOUNDARY_EPSILON || summonReady) {
           state = 'bell_tolling';
           stateTimerSec = 0.85;
           tolledBell = true;
-          summonMinionCount = phase === 2 ? BLIND_BELL_PHASE2_MINION_COUNT : 0;
+          if (summonReady) {
+            summonMinionCount = BLIND_BELL_PHASE2_MINION_COUNT;
+            phase2SummonCooldownSec = BLIND_BELL_PHASE2_SUMMON_COOLDOWN_SEC;
+          } else {
+            summonMinionCount = 0;
+          }
           tollCooldownSec =
             phase === 2
               ? BLIND_BELL_PHASE2_TOLL_INTERVAL_SEC
@@ -443,8 +549,17 @@ export function createBlindBellBoss(
       }
 
       case 'sound_lock': {
+        if (reboundTarget) {
+          const blend = 1 - Math.exp(-5.0 * safeDt);
+          x += (reboundTarget.x - x) * blend;
+          y += (reboundTarget.y - y) * blend;
+          if (soundLockTarget) {
+            facingX = soundLockTarget.x >= x ? 1 : -1;
+          }
+        }
         stateTimerSec = Math.max(0, stateTimerSec - safeDt);
         if (stateTimerSec <= BOUNDARY_EPSILON) {
+          reboundTarget = null;
           const target = soundLockTarget ?? hunterOrigin;
           diveCurve = createDiveCurve({
             start: { x, y },
@@ -472,15 +587,30 @@ export function createBlindBellBoss(
         if (diveProgress >= 1 - BOUNDARY_EPSILON) {
           // Check proximity to hunter at dive impact point
           const dist = Math.hypot(x - hunterOrigin.x, y - hunterOrigin.y);
+          diveCurve = null;
+          diveProgress = 0;
           if (dist <= 2.4) {
             struckHunter = true;
             damageToHunter = BLIND_BELL_DAMAGE_TO_HUNTER;
+            // Anti-stunlock: hitting the hunter immediately cancels Dive 2!
+            remainingDivesInChain = 0;
+            diveStep = 0;
+            maxDiveSteps = 1;
+            isDoubleDiveChain = false;
+            reboundTarget = null;
+            soundLockTarget = null;
+            state = 'recovering';
+            stateTimerSec = 0.95;
+          } else {
+            remainingDivesInChain = Math.max(0, remainingDivesInChain - 1);
+            if (remainingDivesInChain === 0) {
+              diveStep = 0;
+              maxDiveSteps = 1;
+              isDoubleDiveChain = false;
+            }
+            state = 'recovering';
+            stateTimerSec = remainingDivesInChain > 0 ? 0.58 : 0.95;
           }
-          diveCurve = null;
-          diveProgress = 0;
-          remainingDivesInChain = Math.max(0, remainingDivesInChain - 1);
-          state = 'recovering';
-          stateTimerSec = remainingDivesInChain > 0 ? 0.58 : 0.95;
         }
         break;
       }
@@ -495,13 +625,37 @@ export function createBlindBellBoss(
         stateTimerSec = Math.max(0, stateTimerSec - safeDt);
         if (stateTimerSec <= BOUNDARY_EPSILON) {
           if (remainingDivesInChain > 0) {
-            // Phase 2 aggressive double-dive follow-up!
-            lockOntoSound(hunterOrigin.x, hunterOrigin.y, remainingDivesInChain);
+            // Phase 2 aggressive double-dive follow-up after missed Dive 1
+            lockOntoSound(
+              hunterOrigin.x,
+              hunterOrigin.y,
+              remainingDivesInChain,
+              2,
+              BLIND_BELL_DOUBLE_DIVE_GAP_SEC,
+            );
             triggeredChainLock = true;
           } else {
+            diveStep = 0;
+            maxDiveSteps = 1;
+            isDoubleDiveChain = false;
             soundLockTarget = null;
             state = 'searching';
           }
+        }
+        break;
+      }
+
+      case 'parry_staggered': {
+        const hoverX = anchorX * 0.65;
+        const hoverY = 2.6;
+        const blend = 1 - Math.exp(-4.0 * safeDt);
+        x += (hoverX - x) * blend;
+        y += (hoverY - y) * blend;
+        parryStaggerRemainingSec = Math.max(0, parryStaggerRemainingSec - safeDt);
+        stateTimerSec = parryStaggerRemainingSec;
+        if (parryStaggerRemainingSec <= BOUNDARY_EPSILON) {
+          parryStaggerRemainingSec = 0;
+          state = 'searching';
         }
         break;
       }
@@ -561,9 +715,15 @@ export function createBlindBellBoss(
     stateTimerSec = 0;
     deafenedRemainingSec = 0;
     damageTakenThisDeafen = 0;
+    parryStaggerRemainingSec = 0;
+    phase2SummonCooldownSec = BLIND_BELL_PHASE2_SUMMON_COOLDOWN_SEC;
     soundLockTarget = null;
+    reboundTarget = null;
     diveCurve = null;
     diveProgress = 0;
+    diveStep = 0;
+    maxDiveSteps = 1;
+    isDoubleDiveChain = false;
     remainingDivesInChain = 0;
   };
 

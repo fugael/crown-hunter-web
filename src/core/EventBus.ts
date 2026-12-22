@@ -31,6 +31,21 @@ export type CoreEventMap = {
   };
 };
 
+export type BossEventMap = {
+  'boss:stun_break': {
+    bossId: 'blind_bell';
+    x: number;
+    y: number;
+  };
+  'boss:double_dive_chain': {
+    bossId: 'blind_bell';
+    diveStep: 2;
+    gapSec: number;
+    x: number;
+    y: number;
+  };
+};
+
 interface ListenerEntry<T> {
   handler: (payload: T) => void;
   once: boolean;
