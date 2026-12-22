@@ -152,7 +152,7 @@ describe('Boss I — Blind Bell (Kör Çan) Core AI & Arena Integration (F55)', 
     sim.selectBow('bone');
     const hpBeforeShot = sim.getSnapshot().boss!.hp;
     sim.beginDraw();
-    for (let i = 0; i < 65; i++) sim.stepFixedTick();
+    for (let i = 0; i < 85; i++) sim.stepFixedTick();
     const bDeaf = sim.getSnapshot().boss!;
     sim.setAimAngle(Math.atan2(bDeaf.y - 3.15, bDeaf.x - 0) + 0.04);
     sim.releaseShot();
@@ -161,13 +161,13 @@ describe('Boss I — Blind Bell (Kör Çan) Core AI & Arena Integration (F55)', 
       if ((sim.getSnapshot().boss?.hp ?? 0) < hpBeforeShot) break;
     }
     const dealt = hpBeforeShot - (sim.getSnapshot().boss?.hp ?? 0);
-    expect(dealt).toBeGreaterThanOrEqual(90); // Bone 48 * 2x deafened >= 96!
+    expect(dealt).toBeGreaterThanOrEqual(90); // Bone 46 * 2x deafened >= 92!
 
     // Finish off Blind Bell -> Phase 2 triggers along the way, then boss:died fires
     for (let shot = 0; shot < 10 && !bossDied; shot++) {
       if (!sim.getSnapshot().boss?.active) break;
       sim.beginDraw();
-      for (let i = 0; i < 65; i++) sim.stepFixedTick();
+      for (let i = 0; i < 85; i++) sim.stepFixedTick();
       const bNow = sim.getSnapshot().boss;
       if (!bNow || !bNow.active) break;
       sim.setAimAngle(Math.atan2(bNow.y - 3.15, bNow.x - 0) + 0.04);

@@ -46,6 +46,8 @@ export const BowProfileSchema = z.object({
   pierceCount: z.number().int().min(1),
   windSensitivity: z.number().min(0),
   knockback: z.number().min(0),
+  steelAmmoCost: z.number().int().min(1).max(3).default(1),
+  recoveryLockSec: z.number().min(0).max(2).default(0),
 });
 
 export const BowsConfigSchema = z

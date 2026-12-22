@@ -5,40 +5,46 @@
       "id": "hunter",
       "localeKey": "bow.hunter",
       "unlockNodeId": 1,
-      "fullDrawTimeSec": 0.55,
+      "fullDrawTimeSec": 0.5,
       "launchSpeed": 28,
-      "baseDamage": 25,
-      "headshotMultiplier": 2.0,
+      "baseDamage": 22,
+      "headshotMultiplier": 2.2,
       "armorBehavior": "ricochet_20",
       "pierceCount": 1,
       "windSensitivity": 1.0,
-      "knockback": 1.5
+      "knockback": 1.5,
+      "steelAmmoCost": 1,
+      "recoveryLockSec": 0
     },
     {
       "id": "willow",
       "localeKey": "bow.willow",
       "unlockNodeId": 5,
-      "fullDrawTimeSec": 0.24,
+      "fullDrawTimeSec": 0.22,
       "launchSpeed": 22,
-      "baseDamage": 12,
+      "baseDamage": 11,
       "headshotMultiplier": 1.25,
       "armorBehavior": "ricochet_0",
       "pierceCount": 1,
       "windSensitivity": 1.6,
-      "knockback": 0.5
+      "knockback": 0.5,
+      "steelAmmoCost": 1,
+      "recoveryLockSec": 0
     },
     {
       "id": "bone",
       "localeKey": "bow.bone",
       "unlockNodeId": 3,
-      "fullDrawTimeSec": 1.05,
+      "fullDrawTimeSec": 1.38,
       "launchSpeed": 36,
-      "baseDamage": 48,
+      "baseDamage": 46,
       "headshotMultiplier": 1.5,
       "armorBehavior": "shatter_and_pierce",
       "pierceCount": 2,
       "windSensitivity": 0.35,
-      "knockback": 4.5
+      "knockback": 4.5,
+      "steelAmmoCost": 2,
+      "recoveryLockSec": 0.5
     }
   ]
 }

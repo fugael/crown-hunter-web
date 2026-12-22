@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import bowsRaw from '../../src/data/bows.json';
+import crowsRaw from '../../src/data/crows.json';
 import {
   parseBowsConfig,
   parseCrowsConfig,
@@ -306,6 +308,44 @@ describe('gameDataSchemas', () => {
             options: [{ id: 'a', i18nKey: 'menu.continue' }],
           },
         ],
+      }),
+    ).toThrow();
+  });
+
+  it('validates Paket A-1 bow/crow balance values and rejects invalid steelAmmoCost', () => {
+    const bows = parseBowsConfig(bowsRaw);
+    const crows = parseCrowsConfig(crowsRaw);
+
+    const hunter = bows.bows.find((b) => b.id === 'hunter');
+    const willow = bows.bows.find((b) => b.id === 'willow');
+    const bone = bows.bows.find((b) => b.id === 'bone');
+    const carrion = crows.crows.find((c) => c.id === 'carrion');
+    const armored = crows.crows.find((c) => c.id === 'armored');
+
+    expect(hunter?.baseDamage).toBe(22);
+    expect(hunter?.fullDrawTimeSec).toBe(0.5);
+    expect(hunter?.headshotMultiplier).toBe(2.2);
+    expect(hunter?.steelAmmoCost).toBe(1);
+    expect(hunter?.recoveryLockSec).toBe(0);
+
+    expect(willow?.fullDrawTimeSec).toBe(0.22);
+    expect(willow?.baseDamage).toBe(11);
+    expect(willow?.steelAmmoCost).toBe(1);
+    expect(willow?.recoveryLockSec).toBe(0);
+
+    expect(bone?.fullDrawTimeSec).toBe(1.38);
+    expect(bone?.baseDamage).toBe(46);
+    expect(bone?.pierceCount).toBe(2);
+    expect(bone?.steelAmmoCost).toBe(2);
+    expect(bone?.recoveryLockSec).toBe(0.5);
+
+    expect(carrion?.maxHp).toBe(40);
+    expect(armored?.maxHp).toBe(80);
+
+    expect(() =>
+      parseBowsConfig({
+        ...validBows,
+        bows: [{ ...validBows.bows[0], steelAmmoCost: 0 }],
       }),
     ).toThrow();
   });

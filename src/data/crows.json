@@ -4,7 +4,7 @@
     {
       "id": "carrion",
       "localeKey": "crow.carrion",
-      "maxHp": 45,
+      "maxHp": 40,
       "damageToHunter": 1,
       "hasFrontArmor": false,
       "canFeint": false,
@@ -30,7 +30,7 @@
     {
       "id": "armored",
       "localeKey": "crow.armored",
-      "maxHp": 90,
+      "maxHp": 80,
       "damageToHunter": 1,
       "hasFrontArmor": true,
       "canFeint": false,

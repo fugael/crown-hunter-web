@@ -22,35 +22,41 @@ describe('BowInventory & bows.json', () => {
 
     const hunter = inv.getProfile('hunter');
     expect(hunter.unlockNodeId).toBe(1);
-    expect(hunter.fullDrawTimeSec).toBe(0.55);
+    expect(hunter.fullDrawTimeSec).toBe(0.5);
     expect(hunter.launchSpeed).toBe(28);
-    expect(hunter.baseDamage).toBe(25);
-    expect(hunter.headshotMultiplier).toBe(2.0);
+    expect(hunter.baseDamage).toBe(22);
+    expect(hunter.headshotMultiplier).toBe(2.2);
     expect(hunter.armorBehavior).toBe('ricochet_20');
     expect(hunter.pierceCount).toBe(1);
     expect(hunter.windSensitivity).toBe(1.0);
     expect(hunter.knockback).toBe(1.5);
+    expect(hunter.steelAmmoCost).toBe(1);
+    expect(hunter.recoveryLockSec).toBe(0);
 
     const willow = inv.getProfile('willow');
     expect(willow.unlockNodeId).toBe(5);
-    expect(willow.fullDrawTimeSec).toBe(0.24);
+    expect(willow.fullDrawTimeSec).toBe(0.22);
     expect(willow.launchSpeed).toBe(22);
-    expect(willow.baseDamage).toBe(12);
+    expect(willow.baseDamage).toBe(11);
     expect(willow.headshotMultiplier).toBe(1.25);
     expect(willow.armorBehavior).toBe('ricochet_0');
     expect(willow.windSensitivity).toBe(1.6);
     expect(willow.knockback).toBe(0.5);
+    expect(willow.steelAmmoCost).toBe(1);
+    expect(willow.recoveryLockSec).toBe(0);
 
     const bone = inv.getProfile('bone');
     expect(bone.unlockNodeId).toBe(3);
-    expect(bone.fullDrawTimeSec).toBe(1.05);
+    expect(bone.fullDrawTimeSec).toBe(1.38);
     expect(bone.launchSpeed).toBe(36);
-    expect(bone.baseDamage).toBe(48);
+    expect(bone.baseDamage).toBe(46);
     expect(bone.headshotMultiplier).toBe(1.5);
     expect(bone.armorBehavior).toBe('shatter_and_pierce');
     expect(bone.pierceCount).toBe(2);
     expect(bone.windSensitivity).toBe(0.35);
     expect(bone.knockback).toBe(4.5);
+    expect(bone.steelAmmoCost).toBe(2);
+    expect(bone.recoveryLockSec).toBe(0.5);
   });
 
   it('rejects locked bow selection, unlocks by node, selects by slot, and cycles unlocked bows', () => {
