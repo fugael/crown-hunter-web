@@ -2,10 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   BOW_DRAW_DUCK_GAIN,
   LAST_BREATH_AMBIENCE_LP_HZ,
+  MAP_LOWPASS_HZ,
   NORMAL_LOWPASS_HZ,
+  OVERLAY_DUCK_GAIN,
+  PAUSE_LOWPASS_HZ,
   createAmbienceController,
 } from '../../src/audio/AmbienceController';
-import { createArenaAudioBridge } from '../../src/audio/ArenaAudioBridge';
+import {
+  createArenaAudioBridge,
+  worldXToStereoPan,
+} from '../../src/audio/ArenaAudioBridge';
 import { createAudioEngine } from '../../src/audio/AudioEngine';
 import {
   CROW_DSP_BANDPASS_HZ,
@@ -181,5 +187,41 @@ describe('EPOCH 4 Audio Architecture (F36-F41)', () => {
     expect(bridge.crowVoice.getLastMix()?.dryWet).toBe(0.0);
 
     bridge.dispose();
+  });
+
+  it('crossfades smoothly across 5 scenes, applies -4 dB overlay ducking, pause muffling, and worldX stereo panning', () => {
+    expect(worldXToStereoPan(-9.5)).toBeCloseTo(-0.85, 4);
+    expect(worldXToStereoPan(0)).toBe(0);
+    expect(worldXToStereoPan(9.5)).toBeCloseTo(0.85, 4);
+
+    const engine = createAudioEngine();
+    const ambience = createAmbienceController(engine);
+    ambience.start();
+
+    // Camp scene -> campfire rises cleanly while wind recedes
+    ambience.setScene('camp');
+    for (let i = 0; i < 40; i++) ambience.stepAmbient(0.05);
+    expect(ambience.getState().campfireLayerGain).toBeGreaterThan(0.6);
+    expect(ambience.getState().windLayerGain).toBeLessThan(0.2);
+
+    // Campaign Map -> wind lowpass warms to MAP_LOWPASS_HZ, campfire fades out
+    ambience.setScene('campaign_map');
+    for (let i = 0; i < 40; i++) ambience.stepAmbient(0.05);
+    expect(ambience.getState().campfireLayerGain).toBeLessThan(0.05);
+    expect(ambience.getState().ambienceLowpassHz).toBeLessThan(MAP_LOWPASS_HZ + 400);
+
+    // Notebook / Lore overlay -> -4 dB ducking
+    ambience.setOverlayDucking(true);
+    for (let i = 0; i < 30; i++) ambience.stepAmbient(0.05);
+    expect(ambience.getState().overlayDuckGain).toBeCloseTo(OVERLAY_DUCK_GAIN, 2);
+    ambience.setOverlayDucking(false);
+
+    // Pause muffling -> lowpass drops smoothly to PAUSE_LOWPASS_HZ
+    ambience.setPaused(true);
+    for (let i = 0; i < 30; i++) ambience.stepAmbient(0.05);
+    expect(ambience.getState().ambienceLowpassHz).toBeLessThan(PAUSE_LOWPASS_HZ + 200);
+
+    ambience.dispose();
+    engine.dispose();
   });
 });

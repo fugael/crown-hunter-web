@@ -16,6 +16,8 @@ export interface AudioEngineState {
   readonly volumes: Readonly<AudioChannelVolumes>;
   readonly activeVoiceCount: number;
   readonly hasWebAudio: boolean;
+  readonly hasValleyReverb: boolean;
+  readonly cachedBufferCount: number;
 }
 
 export interface PolyphonyOptions {
@@ -27,12 +29,29 @@ export interface PolyphonyOptions {
   autoReleaseMs?: number;
 }
 
+export interface PlayBufferOptions {
+  bus?: 'sfx' | 'ambience' | 'voice';
+  volume?: number;
+  playbackRate?: number;
+  /** Stereo pan: -1 (far left) .. 0 (center) .. +1 (far right). */
+  pan?: number;
+  /** Shared valley reverb send ratio (0..1; arena SFX defaults to 0.18). */
+  reverbSend?: number;
+  loop?: boolean;
+}
+
+export interface PlayingBufferHandle {
+  readonly source: AudioBufferSourceNode;
+  readonly gain: GainNode;
+  readonly panner: StereoPannerNode | null;
+  stop(fadeOutSec?: number): void;
+}
+
 export interface AudioEngineOptions {
   initialVolumes?: Partial<AudioChannelVolumes>;
   initialMuted?: boolean;
   maxGlobalVoices?: number;
   seed?: number;
-  /** Optional injection for deterministic tests. */
   nowMs?: () => number;
 }
 
@@ -41,12 +60,22 @@ export interface AudioEngine {
   readonly sfxBus: GainNode | null;
   readonly ambienceBus: GainNode | null;
   readonly ambienceDuckGain: GainNode | null;
+  readonly ambienceOverlayDuckGain: GainNode | null;
   readonly ambienceFilter: BiquadFilterNode | null;
   readonly sfxFilter: BiquadFilterNode | null;
   readonly voiceBus: GainNode | null;
+  readonly reverbSendBus: GainNode | null;
   readonly masterBus: GainNode | null;
   readonly masterLimiter: DynamicsCompressorNode | null;
   unlock(): boolean;
+  resolveAudioUrl(relativePath: string): string;
+  loadBuffer(relativePath: string): Promise<AudioBuffer | null>;
+  getCachedBuffer(relativePath: string): AudioBuffer | null;
+  preloadBuffers(relativePaths: readonly string[]): Promise<void>;
+  playBuffer(
+    buffer: AudioBuffer,
+    options?: PlayBufferOptions,
+  ): PlayingBufferHandle | null;
   getState(): AudioEngineState;
   getChannelVolume(channel: AudioChannel): number;
   setChannelVolume(channel: AudioChannel, value: number): void;
@@ -63,19 +92,21 @@ export interface AudioEngine {
   dispose(): void;
 }
 
-export const DEFAULT_CHANNEL_VOLUMES: Readonly<AudioChannelVolumes> = Object.freeze({
-  master: 0.85,
-  sfx: 0.9,
-  ambience: 0.72,
-  voice: 0.92,
-});
+export const DEFAULT_CHANNEL_VOLUMES: Readonly<AudioChannelVolumes> =
+  Object.freeze({
+    master: 0.85,
+    sfx: 0.9,
+    ambience: 0.72,
+    voice: 0.92,
+  });
 
 export const DEFAULT_MAX_GLOBAL_VOICES = 24;
 export const DEFAULT_PITCH_JITTER = 0.08;
+export const DEFAULT_VALLEY_REVERB_SEND = 0.18;
 
-function clamp01(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(1, value));
+function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
 }
 
 function getAudioContextCtor(): (new () => AudioContext) | null {
@@ -87,6 +118,45 @@ function getAudioContextCtor(): (new () => AudioContext) | null {
   return win.AudioContext ?? win.webkitAudioContext ?? null;
 }
 
+/**
+ * Generates a natural cold stone-valley acoustic impulse response (1.65s stereo)
+ * for the shared ConvolverNode reverb bus. (Not a sound effect; pure room acoustics.)
+ */
+function createValleyImpulseResponse(
+  ctx: AudioContext,
+  durationSec = 1.65,
+): AudioBuffer {
+  const sampleRate = ctx.sampleRate;
+  const length = Math.max(1, Math.floor(sampleRate * durationSec));
+  const impulse = ctx.createBuffer(2, length, sampleRate);
+
+  let seed = 0x51a7f329;
+  const nextRand = (): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed / 0xffffffff) * 2 - 1;
+  };
+
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch);
+    let lpState = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / length;
+      // Early pre-delay (18ms) then smooth cold canyon decay with progressive HF absorption
+      if (i < sampleRate * 0.018) {
+        data[i] = 0;
+        continue;
+      }
+      const decay = Math.pow(1 - t, 2.75);
+      const raw = nextRand() * decay;
+      // Low-pass air absorption so valley tail feels cavernous and cold, never metallic
+      const alpha = 0.18 + 0.12 * (1 - t);
+      lpState += (raw - lpState) * alpha;
+      data[i] = lpState * 0.62;
+    }
+  }
+  return impulse;
+}
+
 export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine {
   const maxGlobalVoices = Math.max(
     1,
@@ -95,12 +165,14 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
   const nowMs = options.nowMs ?? (() => Date.now());
 
   const volumes: AudioChannelVolumes = {
-    master: clamp01(options.initialVolumes?.master ?? DEFAULT_CHANNEL_VOLUMES.master),
-    sfx: clamp01(options.initialVolumes?.sfx ?? DEFAULT_CHANNEL_VOLUMES.sfx),
-    ambience: clamp01(
+    master: clamp(options.initialVolumes?.master ?? DEFAULT_CHANNEL_VOLUMES.master, 0, 1),
+    sfx: clamp(options.initialVolumes?.sfx ?? DEFAULT_CHANNEL_VOLUMES.sfx, 0, 1),
+    ambience: clamp(
       options.initialVolumes?.ambience ?? DEFAULT_CHANNEL_VOLUMES.ambience,
+      0,
+      1,
     ),
-    voice: clamp01(options.initialVolumes?.voice ?? DEFAULT_CHANNEL_VOLUMES.voice),
+    voice: clamp(options.initialVolumes?.voice ?? DEFAULT_CHANNEL_VOLUMES.voice, 0, 1),
   };
 
   let muted = options.initialMuted ?? false;
@@ -108,14 +180,14 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
   let suspendedByVisibility = false;
   let disposed = false;
 
-  // Deterministic LCG for +/-8% pitch variation (no Math.random dependency needed)
+  // Deterministic LCG for +/-8% pitch variation
   let rngState = ((options.seed ?? 0x4c524e48) >>> 0) || 1;
   const nextUnitRandom = (): number => {
     rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
     return rngState / 0x100000000;
   };
 
-  // Web Audio graph nodes (lazily created on first unlock in browser; null in headless)
+  // Web Audio bus graph
   let ctx: AudioContext | null = null;
   let masterBus: GainNode | null = null;
   let masterLimiter: DynamicsCompressorNode | null = null;
@@ -123,8 +195,17 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
   let sfxFilter: BiquadFilterNode | null = null;
   let ambienceBus: GainNode | null = null;
   let ambienceDuckGain: GainNode | null = null;
+  let ambienceOverlayDuckGain: GainNode | null = null;
   let ambienceFilter: BiquadFilterNode | null = null;
   let voiceBus: GainNode | null = null;
+  let reverbSendBus: GainNode | null = null;
+  let valleyConvolver: ConvolverNode | null = null;
+  let reverbLowpass: BiquadFilterNode | null = null;
+  let reverbReturnGain: GainNode | null = null;
+
+  // Decoded AudioBuffer cache + deduplicated fetch map
+  const bufferCache = new Map<string, AudioBuffer>();
+  const inflightLoads = new Map<string, Promise<AudioBuffer | null>>();
 
   // Polyphony & cooldown tracking
   const activeBySound = new Map<string, number>();
@@ -134,6 +215,15 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
 
   const listeners = new Set<(state: AudioEngineState) => void>();
 
+  const resolveAudioUrl = (relativePath: string): string => {
+    const base =
+      (typeof import.meta !== 'undefined' &&
+        (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL) ||
+      '/';
+    const clean = relativePath.startsWith('/') ? relativePath.slice(1) : relativePath;
+    return `${base}assets/audio/${clean}`;
+  };
+
   const getState = (): AudioEngineState => ({
     unlocked,
     muted,
@@ -141,6 +231,8 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     volumes: { ...volumes },
     activeVoiceCount: totalActiveVoices,
     hasWebAudio: ctx !== null,
+    hasValleyReverb: valleyConvolver !== null,
+    cachedBufferCount: bufferCache.size,
   });
 
   const notifyListeners = (): void => {
@@ -156,23 +248,15 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
       Howler.volume(effectiveMaster);
       Howler.mute(muted);
     } catch {
-      // Headless / jsdom environments may not support full Howler audio output.
+      // Headless safe
     }
 
     if (!ctx) return;
     const now = ctx.currentTime;
-    if (masterBus) {
-      masterBus.gain.setTargetAtTime(effectiveMaster, now, 0.015);
-    }
-    if (sfxBus) {
-      sfxBus.gain.setTargetAtTime(volumes.sfx, now, 0.015);
-    }
-    if (ambienceBus) {
-      ambienceBus.gain.setTargetAtTime(volumes.ambience, now, 0.025);
-    }
-    if (voiceBus) {
-      voiceBus.gain.setTargetAtTime(volumes.voice, now, 0.015);
-    }
+    masterBus?.gain.setTargetAtTime(effectiveMaster, now, 0.02);
+    sfxBus?.gain.setTargetAtTime(volumes.sfx, now, 0.02);
+    ambienceBus?.gain.setTargetAtTime(volumes.ambience, now, 0.03);
+    voiceBus?.gain.setTargetAtTime(volumes.voice, now, 0.02);
   };
 
   const ensureWebAudioGraph = (): boolean => {
@@ -183,18 +267,16 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     if (!Ctor) return false;
 
     try {
-      // Reuse Howler's AudioContext when available so Howl overrides & DSP share one clock
       const howlerCtx = (Howler as unknown as { ctx?: AudioContext | null }).ctx;
       ctx = howlerCtx ?? new Ctor();
 
       masterBus = ctx.createGain();
       masterLimiter = ctx.createDynamicsCompressor();
-      // Brickwall-style soft limiter preventing clipping on 20-crow Pin & Shatter bursts
       masterLimiter.threshold.value = -6;
       masterLimiter.knee.value = 6;
       masterLimiter.ratio.value = 12;
       masterLimiter.attack.value = 0.002;
-      masterLimiter.release.value = 0.085;
+      masterLimiter.release.value = 0.09;
 
       sfxBus = ctx.createGain();
       sfxFilter = ctx.createBiquadFilter();
@@ -205,6 +287,8 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
       ambienceBus = ctx.createGain();
       ambienceDuckGain = ctx.createGain();
       ambienceDuckGain.gain.value = 1.0;
+      ambienceOverlayDuckGain = ctx.createGain();
+      ambienceOverlayDuckGain.gain.value = 1.0;
       ambienceFilter = ctx.createBiquadFilter();
       ambienceFilter.type = 'lowpass';
       ambienceFilter.frequency.value = 20000;
@@ -212,14 +296,30 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
 
       voiceBus = ctx.createGain();
 
+      // Shared Cold Ashvalley Convolver Reverb Send
+      reverbSendBus = ctx.createGain();
+      valleyConvolver = ctx.createConvolver();
+      valleyConvolver.buffer = createValleyImpulseResponse(ctx, 1.65);
+      reverbLowpass = ctx.createBiquadFilter();
+      reverbLowpass.type = 'lowpass';
+      reverbLowpass.frequency.value = 2400;
+      reverbReturnGain = ctx.createGain();
+      reverbReturnGain.gain.value = 0.85;
+
       sfxBus.connect(sfxFilter);
       sfxFilter.connect(masterBus);
 
       ambienceBus.connect(ambienceDuckGain);
-      ambienceDuckGain.connect(ambienceFilter);
+      ambienceDuckGain.connect(ambienceOverlayDuckGain);
+      ambienceOverlayDuckGain.connect(ambienceFilter);
       ambienceFilter.connect(masterBus);
 
       voiceBus.connect(masterBus);
+
+      reverbSendBus.connect(valleyConvolver);
+      valleyConvolver.connect(reverbLowpass);
+      reverbLowpass.connect(reverbReturnGain);
+      reverbReturnGain.connect(masterBus);
 
       masterBus.connect(masterLimiter);
       masterLimiter.connect(ctx.destination);
@@ -237,7 +337,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     const ready = ensureWebAudioGraph();
     if (ctx && ctx.state === 'suspended' && !suspendedByVisibility) {
       void ctx.resume().catch(() => {
-        // Browser may still require a direct user gesture; safe no-op.
+        // Safe no-op
       });
     }
     if (!unlocked) {
@@ -245,6 +345,126 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
       notifyListeners();
     }
     return ready;
+  };
+
+  const loadBuffer = async (relativePath: string): Promise<AudioBuffer | null> => {
+    if (disposed) return null;
+    const cached = bufferCache.get(relativePath);
+    if (cached) return cached;
+
+    if (!ensureWebAudioGraph() || !ctx || typeof fetch !== 'function') {
+      return null;
+    }
+
+    const existing = inflightLoads.get(relativePath);
+    if (existing) return existing;
+
+    const activeCtx = ctx;
+    const promise = (async (): Promise<AudioBuffer | null> => {
+      try {
+        const res = await fetch(resolveAudioUrl(relativePath));
+        if (!res.ok) return null;
+        const arr = await res.arrayBuffer();
+        if (disposed) return null;
+        const decoded = await activeCtx.decodeAudioData(arr);
+        bufferCache.set(relativePath, decoded);
+        return decoded;
+      } catch {
+        return null;
+      } finally {
+        inflightLoads.delete(relativePath);
+      }
+    })();
+
+    inflightLoads.set(relativePath, promise);
+    return promise;
+  };
+
+  const preloadBuffers = async (relativePaths: readonly string[]): Promise<void> => {
+    if (disposed || !ensureWebAudioGraph()) return;
+    await Promise.all(relativePaths.map((p) => loadBuffer(p)));
+  };
+
+  const playBuffer = (
+    buffer: AudioBuffer,
+    playOpts: PlayBufferOptions = {},
+  ): PlayingBufferHandle | null => {
+    if (disposed || !ctx) return null;
+    const bus = playOpts.bus ?? 'sfx';
+    const dest =
+      bus === 'ambience' ? ambienceBus : bus === 'voice' ? voiceBus : sfxBus;
+    if (!dest) return null;
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = Boolean(playOpts.loop);
+    source.playbackRate.value = clamp(playOpts.playbackRate ?? 1.0, 0.25, 3.0);
+
+    const gain = ctx.createGain();
+    const vol = clamp(playOpts.volume ?? 1.0, 0, 2.0);
+    gain.gain.setValueAtTime(vol, ctx.currentTime);
+
+    let panner: StereoPannerNode | null = null;
+    const pan = clamp(playOpts.pan ?? 0, -1, 1);
+    if (typeof ctx.createStereoPanner === 'function') {
+      panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(pan, ctx.currentTime);
+      source.connect(gain);
+      gain.connect(panner);
+      panner.connect(dest);
+    } else {
+      source.connect(gain);
+      gain.connect(dest);
+    }
+
+    // Shared Valley Reverb Send (cold canyon reflection glue)
+    const reverbAmount = clamp(
+      playOpts.reverbSend ?? (bus === 'sfx' ? DEFAULT_VALLEY_REVERB_SEND : 0),
+      0,
+      1,
+    );
+    let sendGain: GainNode | null = null;
+    if (reverbAmount > 0.005 && reverbSendBus) {
+      sendGain = ctx.createGain();
+      sendGain.gain.setValueAtTime(reverbAmount, ctx.currentTime);
+      (panner ?? gain).connect(sendGain);
+      sendGain.connect(reverbSendBus);
+    }
+
+    source.onended = () => {
+      try {
+        source.disconnect();
+        gain.disconnect();
+        panner?.disconnect();
+        sendGain?.disconnect();
+      } catch {
+        // Already detached
+      }
+    };
+
+    source.start(ctx.currentTime);
+
+    const activeCtx = ctx;
+    return {
+      source,
+      gain,
+      panner,
+      stop: (fadeOutSec = 0.04) => {
+        try {
+          const now = activeCtx.currentTime;
+          if (fadeOutSec > 0.005) {
+            gain.gain.cancelScheduledValues(now);
+            gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + fadeOutSec);
+            source.stop(now + fadeOutSec + 0.02);
+          } else {
+            source.stop(now);
+          }
+        } catch {
+          // Already stopped
+        }
+      },
+    };
   };
 
   const onUserGesture = (): void => {
@@ -260,9 +480,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     if (document.hidden) {
       suspendedByVisibility = true;
       if (ctx && ctx.state === 'running') {
-        void ctx.suspend().catch(() => {
-          // Safe no-op
-        });
+        void ctx.suspend().catch(() => {});
       }
       try {
         Howler.mute(true);
@@ -272,9 +490,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     } else {
       suspendedByVisibility = false;
       if (ctx && ctx.state === 'suspended' && unlocked) {
-        void ctx.resume().catch(() => {
-          // Safe no-op
-        });
+        void ctx.resume().catch(() => {});
       }
       applyGainGraph();
     }
@@ -282,15 +498,21 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
   };
 
   if (typeof window !== 'undefined') {
-    window.addEventListener('pointerdown', onUserGesture, { capture: true, passive: true });
-    window.addEventListener('keydown', onUserGesture, { capture: true, passive: true });
+    window.addEventListener('pointerdown', onUserGesture, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('keydown', onUserGesture, {
+      capture: true,
+      passive: true,
+    });
   }
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onVisibilityChange);
   }
 
   const setChannelVolume = (channel: AudioChannel, value: number): void => {
-    const next = clamp01(value);
+    const next = clamp(value, 0, 1);
     if (Math.abs(volumes[channel] - next) < 1e-6) return;
     volumes[channel] = next;
     applyGainGraph();
@@ -314,7 +536,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     maxJitter = DEFAULT_PITCH_JITTER,
   ): number => {
     const safeBase = Number.isFinite(basePitch) && basePitch > 0 ? basePitch : 1.0;
-    const safeJitter = Number.isFinite(maxJitter) ? Math.max(0, Math.min(0.5, maxJitter)) : 0;
+    const safeJitter = clamp(maxJitter, 0, 0.5);
     const offset = (nextUnitRandom() * 2 - 1) * safeJitter;
     return safeBase * (1 + offset);
   };
@@ -393,6 +615,8 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     releaseTimers.clear();
     activeBySound.clear();
     lastTriggerBySound.clear();
+    bufferCache.clear();
+    inflightLoads.clear();
     totalActiveVoices = 0;
     listeners.clear();
 
@@ -401,28 +625,36 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
       sfxFilter?.disconnect();
       ambienceBus?.disconnect();
       ambienceDuckGain?.disconnect();
+      ambienceOverlayDuckGain?.disconnect();
       ambienceFilter?.disconnect();
       voiceBus?.disconnect();
+      reverbSendBus?.disconnect();
+      valleyConvolver?.disconnect();
+      reverbLowpass?.disconnect();
+      reverbReturnGain?.disconnect();
       masterBus?.disconnect();
       masterLimiter?.disconnect();
     } catch {
-      // Safe cleanup even if nodes were already detached.
+      // Safe cleanup
     }
 
     sfxBus = null;
     sfxFilter = null;
     ambienceBus = null;
     ambienceDuckGain = null;
+    ambienceOverlayDuckGain = null;
     ambienceFilter = null;
     voiceBus = null;
+    reverbSendBus = null;
+    valleyConvolver = null;
+    reverbLowpass = null;
+    reverbReturnGain = null;
     masterBus = null;
     masterLimiter = null;
 
     const howlerCtx = (Howler as unknown as { ctx?: AudioContext | null }).ctx;
     if (ctx && ctx !== howlerCtx && ctx.state !== 'closed') {
-      void ctx.close().catch(() => {
-        // Safe no-op
-      });
+      void ctx.close().catch(() => {});
     }
     ctx = null;
   };
@@ -440,6 +672,9 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     get ambienceDuckGain() {
       return ambienceDuckGain;
     },
+    get ambienceOverlayDuckGain() {
+      return ambienceOverlayDuckGain;
+    },
     get ambienceFilter() {
       return ambienceFilter;
     },
@@ -449,6 +684,9 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     get voiceBus() {
       return voiceBus;
     },
+    get reverbSendBus() {
+      return reverbSendBus;
+    },
     get masterBus() {
       return masterBus;
     },
@@ -456,6 +694,11 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
       return masterLimiter;
     },
     unlock,
+    resolveAudioUrl,
+    loadBuffer,
+    getCachedBuffer: (p) => bufferCache.get(p) ?? null,
+    preloadBuffers,
+    playBuffer,
     getState,
     getChannelVolume: (channel) => volumes[channel],
     setChannelVolume,

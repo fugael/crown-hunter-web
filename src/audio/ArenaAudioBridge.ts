@@ -2,6 +2,7 @@ import type { ArenaSimulation, ArenaSnapshot } from '../core/ArenaSimulation';
 import voicesRaw from '../data/voices.json';
 import {
   type AmbienceController,
+  type AudioScene,
   createAmbienceController,
 } from './AmbienceController';
 import {
@@ -20,12 +21,28 @@ import {
 
 export type WhisperCallback = (localeKey: string, durationSec: number) => void;
 
+export function worldXToStereoPan(worldX: number): number {
+  if (!Number.isFinite(worldX)) return 0;
+  return Math.max(-0.85, Math.min(0.85, worldX / 9.5));
+}
+
 export interface ArenaAudioBridge {
   readonly engine: AudioEngine;
   readonly sfx: SfxLibrary;
   readonly ambience: AmbienceController;
   readonly crowVoice: CrowVoiceDsp;
   readonly voices: VoicesCatalog;
+  enterScene(scene: AudioScene, opts?: { hasInfested?: boolean }): void;
+  setOverlayDucking(active: boolean): void;
+  setPaused(paused: boolean): void;
+  stepGlobalAudio(dt: number): void;
+  playUiClick(): void;
+  playUiHover(): void;
+  playPageTurn(): void;
+  playCharcoalDraw(): void;
+  playRelicEquip(): void;
+  playRelicUpgrade(): void;
+  playCampRaven(): void;
   attachSimulation(
     sim: ArenaSimulation,
     nodeId: number,
@@ -52,6 +69,9 @@ export function createArenaAudioBridge(
   const voices = parseVoicesCatalog(voicesRaw);
 
   let currentNodeId = 1;
+  let currentScene: AudioScene = 'main_menu';
+  let mapHasInfested = false;
+  let hunterPan = -0.38;
   let activeWhisperCb: WhisperCallback | undefined;
   let whisperCooldownSec = 0;
   let whisperSeq = 0;
@@ -61,9 +81,20 @@ export function createArenaAudioBridge(
   let prevOutcome: ArenaSnapshot['outcome'] = 'ongoing';
   let overdrawPulseTimer = 0;
   let wingFlapTimer = 0.6;
+  let ambientRavenTimer = 7.5;
   const telegraphCrowIds = new Set<number>();
+  const lastCrowX = new Map<number, number>();
   let activeUnsubs: (() => void)[] = [];
   let disposed = false;
+
+  // Kick off buffer preloading automatically as soon as Web Audio unlocks
+  const unsubUnlock = engine.subscribe((state) => {
+    if (state.unlocked && state.hasWebAudio) {
+      ambience.start();
+      void sfx.preload();
+      void crowVoice.preload();
+    }
+  });
 
   const detachSimulation = (): void => {
     for (const unsub of activeUnsubs) {
@@ -77,11 +108,17 @@ export function createArenaAudioBridge(
     force = false,
     dryWetOverride?: number,
     customCb?: WhisperCallback,
+    pan = 0.25,
   ): void => {
     if (disposed) return;
     if (!force && whisperCooldownSec > 0) return;
 
-    const entry = pickVoiceLineForTrigger(voices, trigger, currentNodeId, whisperSeq);
+    const entry = pickVoiceLineForTrigger(
+      voices,
+      trigger,
+      currentNodeId,
+      whisperSeq,
+    );
     if (!entry) return;
 
     whisperSeq += 1;
@@ -92,11 +129,79 @@ export function createArenaAudioBridge(
     crowVoice.playPhrase({
       dryWet: dryWetOverride ?? entry.dryWet,
       semitoneShift: entry.semitoneShift,
-      syllables: entry.syllables,
+      clipIndex: whisperSeq,
+      pan,
     });
 
     const cb = customCb ?? activeWhisperCb;
     cb?.(entry.localeKey, entry.durationSec);
+  };
+
+  const enterScene = (
+    scene: AudioScene,
+    opts?: { hasInfested?: boolean },
+  ): void => {
+    if (disposed) return;
+    currentScene = scene;
+    mapHasInfested = Boolean(opts?.hasInfested);
+    ambience.start();
+    ambience.setScene(scene);
+
+    if (scene !== 'arena') {
+      sfx.stopDrawCreak();
+    }
+    if (scene === 'campaign_map') {
+      sfx.play('ui_page_turn', { volumeScale: 0.75 });
+    } else if (scene === 'camp') {
+      ambientRavenTimer = 4.5;
+    } else if (scene === 'main_menu') {
+      ambientRavenTimer = 8.0;
+    }
+  };
+
+  const setOverlayDucking = (active: boolean): void => {
+    if (disposed) return;
+    ambience.setOverlayDucking(active);
+  };
+
+  const setPaused = (paused: boolean): void => {
+    if (disposed) return;
+    ambience.setPaused(paused);
+    if (paused) {
+      sfx.stopDrawCreak();
+    }
+  };
+
+  const stepGlobalAudio = (dt: number): void => {
+    if (disposed) return;
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.25) : 0;
+    if (currentScene !== 'arena') {
+      ambience.stepAmbient(safeDt);
+    }
+
+    // Distant sparse real raven/crow cries on MainMenu, Camp, and Infested Map
+    if (
+      currentScene === 'main_menu' ||
+      currentScene === 'camp' ||
+      (currentScene === 'campaign_map' && mapHasInfested)
+    ) {
+      ambientRavenTimer -= safeDt;
+      if (ambientRavenTimer <= 0) {
+        ambientRavenTimer =
+          currentScene === 'camp'
+            ? 11.5
+            : currentScene === 'campaign_map'
+              ? 8.5
+              : 12.5;
+        const pan = ((whisperSeq++ % 2 === 0 ? 1 : -1) * 0.55);
+        crowVoice.playPhrase({
+          dryWet: currentScene === 'camp' ? 0.35 : 0.78,
+          semitoneShift: 1.8,
+          pan,
+          volumeScale: currentScene === 'camp' ? 0.42 : 0.32,
+        });
+      }
+    }
   };
 
   const attachSimulation = (
@@ -106,119 +211,135 @@ export function createArenaAudioBridge(
   ): (() => void) => {
     detachSimulation();
     currentNodeId = nodeId;
+    hunterPan = nodeId % 3 === 0 ? 0.38 : -0.38;
     activeWhisperCb = onWhisper;
     prevSweetSpot = false;
     prevSteelArrows = sim.getSnapshot().quiver.steelArrows;
     prevOutcome = sim.getSnapshot().outcome;
     telegraphCrowIds.clear();
+    lastCrowX.clear();
     overdrawPulseTimer = 0;
     ambience.start();
 
     activeUnsubs.push(
       sim.events.on('arrow:fired', (e) => {
         sfx.stopDrawCreak();
+        const opts = { pan: hunterPan };
         if (e.material === 'twig') {
-          sfx.play('twig_release');
+          sfx.play('twig_release', opts);
         } else if (e.bowId === 'willow') {
-          sfx.play('bow_release_willow');
+          sfx.play('bow_release_willow', opts);
         } else if (e.bowId === 'bone') {
-          sfx.play('bow_release_bone');
+          sfx.play('bow_release_bone', opts);
         } else {
-          sfx.play('bow_release_hunter');
+          sfx.play('bow_release_hunter', opts);
         }
       }),
     );
 
     activeUnsubs.push(
       sim.events.on('arrow:hit', (e) => {
+        const pan = worldXToStereoPan(lastCrowX.get(e.targetId) ?? 2.0);
         if (e.ricocheted) {
-          sfx.play('arrow_ricochet');
+          sfx.play('arrow_ricochet', { pan });
           return;
         }
         if (e.armorBroken) {
-          sfx.play('armor_break');
+          sfx.play('armor_break', { pan });
         }
         if (e.zone === 'head' || e.isCrit) {
-          sfx.play('arrow_hit_head');
+          sfx.play('arrow_hit_head', { pan });
         } else {
-          sfx.play('arrow_hit_body');
+          sfx.play('arrow_hit_body', { pan });
         }
       }),
     );
 
     activeUnsubs.push(
       sim.events.on('disruptor:impact', (e) => {
+        const pan = worldXToStereoPan(lastCrowX.get(e.primaryTargetId) ?? 2.0);
         if (e.triggeredPinShatter) {
-          sfx.play('pin_shatter');
+          sfx.play('pin_shatter', { pan });
         } else {
-          sfx.play('disruptor_hit');
+          sfx.play('disruptor_hit', { pan });
         }
       }),
     );
 
     activeUnsubs.push(
       sim.events.on('parry:triggered', () => {
-        sfx.play('parry_trigger');
+        sfx.play('parry_trigger', { pan: hunterPan * 0.6 });
       }),
     );
 
     activeUnsubs.push(
       sim.events.on('hazard:triggered', (e) => {
-        sfx.play(e.kind === 'lantern' ? 'hazard_lantern' : 'hazard_rock');
+        const pan = worldXToStereoPan(e.x);
+        sfx.play(e.kind === 'lantern' ? 'hazard_lantern' : 'hazard_rock', { pan });
       }),
     );
 
     activeUnsubs.push(
       sim.events.on('hunter:damaged', () => {
-        sfx.play('hunter_damage');
+        sfx.play('hunter_damage', { pan: hunterPan });
       }),
     );
 
     activeUnsubs.push(
-      sim.events.on('crow:died', () => {
+      sim.events.on('crow:died', (e) => {
         const snap = sim.getSnapshot();
-        // Last crow falling in the encounter or wave -> eerie dying mimicry whisper
+        const pan = worldXToStereoPan(lastCrowX.get(e.crowId) ?? 2.0);
         if (snap.crows.length <= 1) {
-          triggerWhisper('last_crow_death', false);
+          triggerWhisper('last_crow_death', false, undefined, undefined, pan);
         }
       }),
     );
 
     activeUnsubs.push(
-      sim.events.on('boss:spawned', () => {
-        sfx.play('boss_bell_toll', 1.15);
-        triggerWhisper('last_crow_death', true);
+      sim.events.on('boss:spawned', (e) => {
+        const pan = worldXToStereoPan(e.x);
+        sfx.play('boss_bell_toll', { volumeScale: 1.15, pan });
+        triggerWhisper('last_crow_death', true, undefined, undefined, pan);
       }),
     );
 
     activeUnsubs.push(
       sim.events.on('boss:bell_toll', () => {
-        sfx.play('boss_bell_toll', 1.0);
+        sfx.play('boss_bell_toll', { volumeScale: 1.0, pan: 0.25 });
       }),
     );
 
     activeUnsubs.push(
-      sim.events.on('boss:sound_lock', () => {
-        sfx.play('boss_sound_lock', 1.0);
+      sim.events.on('boss:sound_lock', (e) => {
+        sfx.play('boss_sound_lock', {
+          volumeScale: 1.0,
+          pan: worldXToStereoPan(e.targetX),
+        });
       }),
     );
 
     activeUnsubs.push(
-      sim.events.on('boss:deafened', () => {
-        sfx.play('boss_bell_deafen', 1.15);
+      sim.events.on('boss:deafened', (e) => {
+        sfx.play('boss_bell_deafen', {
+          volumeScale: 1.15,
+          pan: worldXToStereoPan(e.x),
+        });
       }),
     );
 
     activeUnsubs.push(
       sim.events.on('boss:phase_changed', () => {
-        sfx.play('boss_bell_toll', 1.25);
-        triggerWhisper('last_crow_death', true);
+        sfx.play('boss_bell_toll', { volumeScale: 1.25, pan: 0.2 });
+        triggerWhisper('last_crow_death', true, undefined, undefined, 0.2);
       }),
     );
 
     activeUnsubs.push(
-      sim.events.on('boss:died', () => {
-        sfx.play('boss_bell_deafen', 1.2);
+      sim.events.on('boss:died', (e) => {
+        sfx.play('boss_bell_deafen', {
+          volumeScale: 1.2,
+          pan: worldXToStereoPan(e.x),
+        });
       }),
     );
 
@@ -234,15 +355,20 @@ export function createArenaAudioBridge(
       whisperCooldownSec = Math.max(0, whisperCooldownSec - safeDt);
     }
 
-    // 1. Bow draw creak + Sweet Spot chime + Overdraw strain
+    // Track crow world X for accurate stereo panning
+    for (const crow of snapshot.crows) {
+      lastCrowX.set(crow.id, crow.x);
+    }
+
+    // 1. Bow draw creak (real wood creak loop, panned to hunter side)
     if (snapshot.charge.isDrawing) {
       if (!sfx.isDrawCreakActive()) {
-        sfx.startDrawCreak();
+        sfx.startDrawCreak(hunterPan);
       }
-      sfx.updateDrawCreak(snapshot.charge.drawRatio);
+      sfx.updateDrawCreak(snapshot.charge.drawRatio, hunterPan);
 
       if (snapshot.charge.sweetSpotActive && !prevSweetSpot) {
-        sfx.play('sweet_spot_chime');
+        sfx.play('sweet_spot_chime', { pan: hunterPan });
       }
       prevSweetSpot = snapshot.charge.sweetSpotActive;
 
@@ -250,7 +376,7 @@ export function createArenaAudioBridge(
         overdrawPulseTimer -= safeDt;
         if (overdrawPulseTimer <= 0) {
           overdrawPulseTimer = OVERDRAW_STRAIN_INTERVAL_SEC;
-          sfx.play('overdraw_strain');
+          sfx.play('overdraw_strain', { pan: hunterPan });
         }
       } else {
         overdrawPulseTimer = 0;
@@ -263,21 +389,22 @@ export function createArenaAudioBridge(
       overdrawPulseTimer = 0;
     }
 
-    // 2. Quiver empty -> twig snap + "Beş... beş... boş..." whisper
+    // 2. Quiver empty -> dry twig snap + "Beş... beş... boş..." whisper
     if (snapshot.quiver.steelArrows === 0 && prevSteelArrows > 0) {
-      sfx.play('twig_craft');
-      triggerWhisper('quiver_empty', false);
+      sfx.play('twig_craft', { pan: hunterPan });
+      triggerWhisper('quiver_empty', false, undefined, undefined, 0.35);
     }
     prevSteelArrows = snapshot.quiver.steelArrows;
 
-    // 3. Crow dive telegraph screech + mimicry whisper + ambient wing flaps
+    // 3. Crow dive telegraph screech + mimicry whisper + stereo wing flaps
     const currentTelegraphs = new Set<number>();
     for (const crow of snapshot.crows) {
       if (crow.aiState === 'telegraph') {
         currentTelegraphs.add(crow.id);
         if (!telegraphCrowIds.has(crow.id)) {
-          sfx.play('crow_dive_telegraph');
-          triggerWhisper('dive_telegraph', false);
+          const pan = worldXToStereoPan(crow.x);
+          sfx.play('crow_dive_telegraph', { pan });
+          triggerWhisper('dive_telegraph', false, undefined, undefined, pan);
         }
       }
     }
@@ -290,28 +417,34 @@ export function createArenaAudioBridge(
       wingFlapTimer -= safeDt;
       if (wingFlapTimer <= 0) {
         wingFlapTimer = WING_FLAP_INTERVAL_SEC;
-        sfx.play('crow_wing_flap', 0.7);
+        const sampleCrow = snapshot.crows[whisperSeq % snapshot.crows.length]!;
+        sfx.play('crow_wing_flap', {
+          volumeScale: 0.72,
+          pan: worldXToStereoPan(sampleCrow.x),
+        });
       }
     }
 
-    // 4. Outcome transitions (death toll / victory iron bell)
+    // 4. Outcome transitions
     if (snapshot.outcome !== prevOutcome) {
       prevOutcome = snapshot.outcome;
       sfx.stopDrawCreak();
       if (snapshot.outcome === 'defeat') {
-        sfx.play('hunter_death');
+        sfx.play('hunter_death', { pan: 0 });
       } else if (snapshot.outcome === 'victory') {
-        sfx.play('victory_toll');
+        sfx.play('victory_toll', { pan: 0 });
       }
     }
 
-    // 5. Dynamic Ambience (wind, -3 dB draw ducking, Last Breath lowpass + heartbeat, Node 4 boss drone)
+    // 5. Dynamic Arena Ambience
     ambience.update({
       dt: safeDt,
       drawRatio: snapshot.charge.drawRatio,
       isDrawing: snapshot.charge.isDrawing,
       isLastBreath: snapshot.hunter.isLastBreath && snapshot.outcome === 'ongoing',
-      isBossTension: snapshot.wave.nodeId === 4 && snapshot.outcome === 'ongoing',
+      isBossTension:
+        (snapshot.wave.nodeId === 4 || Boolean(snapshot.boss?.active)) &&
+        snapshot.outcome === 'ongoing',
       windPhase: snapshot.wind.phase,
       windForce: snapshot.wind.currentForce,
     });
@@ -319,13 +452,13 @@ export function createArenaAudioBridge(
 
   const onDisruptorFire = (): void => {
     if (disposed) return;
-    sfx.play('disruptor_fire');
+    sfx.play('disruptor_fire', { pan: hunterPan });
   };
 
   const testCrowDsp = (dryWet: number, onWhisper?: WhisperCallback): void => {
     if (disposed) return;
     engine.unlock();
-    triggerWhisper('dsp_test', true, dryWet, onWhisper);
+    triggerWhisper('dsp_test', true, dryWet, onWhisper, 0);
   };
 
   const resetForRetry = (): void => {
@@ -334,12 +467,14 @@ export function createArenaAudioBridge(
     prevSweetSpot = false;
     prevOutcome = 'ongoing';
     telegraphCrowIds.clear();
+    lastCrowX.clear();
     whisperCooldownSec = 1.2;
   };
 
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    unsubUnlock();
     detachSimulation();
     sfx.dispose();
     ambience.dispose();
@@ -353,6 +488,37 @@ export function createArenaAudioBridge(
     ambience,
     crowVoice,
     voices,
+    enterScene,
+    setOverlayDucking,
+    setPaused,
+    stepGlobalAudio,
+    playUiClick: () => {
+      sfx.play('ui_click');
+    },
+    playUiHover: () => {
+      sfx.play('ui_hover');
+    },
+    playPageTurn: () => {
+      sfx.play('ui_page_turn');
+    },
+    playCharcoalDraw: () => {
+      sfx.play('ui_charcoal_draw');
+    },
+    playRelicEquip: () => {
+      sfx.play('ui_relic_equip');
+    },
+    playRelicUpgrade: () => {
+      sfx.play('ui_relic_upgrade');
+    },
+    playCampRaven: () => {
+      crowVoice.playPhrase({
+        dryWet: 0.45,
+        semitoneShift: 1.7,
+        clipIndex: 0,
+        pan: 0.4,
+        volumeScale: 0.65,
+      });
+    },
     attachSimulation,
     syncFrame,
     onDisruptorFire,

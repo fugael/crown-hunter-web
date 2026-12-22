@@ -1,6 +1,21 @@
-import type { AudioEngine } from './AudioEngine';
+import type { AudioEngine, PlayingBufferHandle } from './AudioEngine';
 
 export type AmbienceWindPhase = 'disabled' | 'calm' | 'telegraph' | 'gust';
+
+export type AudioScene =
+  | 'main_menu'
+  | 'cutscene'
+  | 'campaign_map'
+  | 'camp'
+  | 'arena';
+
+export const AMBIENCE_ASSET_PATHS = Object.freeze({
+  windCliff: 'ambience/wind_cliff_loop.ogg',
+  windGust: 'ambience/wind_gust_swell.ogg',
+  campfire: 'ambience/campfire_loop.ogg',
+  darkDrone: 'ambience/dark_drone_loop.ogg',
+  heartbeat: 'sfx/heartbeat_loop.ogg',
+});
 
 export interface AmbienceUpdateInput {
   readonly dt: number;
@@ -14,11 +29,16 @@ export interface AmbienceUpdateInput {
 
 export interface AmbienceState {
   readonly running: boolean;
+  readonly scene: AudioScene;
   readonly duckGain: number;
+  readonly overlayDuckGain: number;
+  readonly paused: boolean;
   readonly lastBreathActive: boolean;
   readonly ambienceLowpassHz: number;
   readonly sfxLowpassHz: number;
   readonly heartbeatActive: boolean;
+  readonly windLayerGain: number;
+  readonly campfireLayerGain: number;
   readonly bossDroneGain: number;
   readonly windPhase: AmbienceWindPhase;
   readonly windIntensity: number;
@@ -26,6 +46,10 @@ export interface AmbienceState {
 
 export interface AmbienceController {
   start(): void;
+  setScene(scene: AudioScene): void;
+  setOverlayDucking(active: boolean): void;
+  setPaused(paused: boolean): void;
+  stepAmbient(dt: number): void;
   update(input: AmbienceUpdateInput): void;
   reset(): void;
   getState(): AmbienceState;
@@ -34,206 +58,285 @@ export interface AmbienceController {
 
 /** -3 dB ducking gain when bow is fully drawn for crisp focus clarity. */
 export const BOW_DRAW_DUCK_GAIN = Math.pow(10, -3 / 20); // ~0.70795
+/** -4 dB ducking gain when Field Notebook or Lore Card overlay is open. */
+export const OVERLAY_DUCK_GAIN = Math.pow(10, -4 / 20); // ~0.63096
 export const NORMAL_LOWPASS_HZ = 20000;
+export const MAP_LOWPASS_HZ = 2800;
+export const PAUSE_LOWPASS_HZ = 950;
 export const LAST_BREATH_AMBIENCE_LP_HZ = 520;
 export const LAST_BREATH_SFX_LP_HZ = 950;
-export const HEARTBEAT_INTERVAL_SEC = 0.88; // ~68 BPM
 
-function createWindNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer {
-  const sampleRate = ctx.sampleRate;
-  const length = Math.max(1, Math.floor(sampleRate * durationSec));
-  const buffer = ctx.createBuffer(1, length, sampleRate);
-  const data = buffer.getChannelData(0);
-
-  let s = 0x31415926;
-  let last = 0;
-  for (let i = 0; i < length; i++) {
-    s ^= s << 13;
-    s ^= s >>> 17;
-    s ^= s << 5;
-    const white = ((s >>> 0) / 0xffffffff) * 2 - 1;
-    last = (last + 0.025 * white) / 1.025;
-    data[i] = Math.max(-1, Math.min(1, last * 2.8));
-  }
-  return buffer;
-}
-
-export function createAmbienceController(engine: AudioEngine): AmbienceController {
+/**
+ * 5-Scene Seamless Crossfade Audio Director (zero synthetic oscillators).
+ * Continuously blends real recorded wind, campfire, dark drone, and heartbeat loops
+ * across MainMenu <-> Cutscene <-> CampaignMap <-> Camp <-> Arena with 0.8-1.5s crossfades.
+ */
+export function createAmbienceController(
+  engine: AudioEngine,
+): AmbienceController {
   let running = false;
   let disposed = false;
+  let activeScene: AudioScene = 'main_menu';
 
-  // Tracked state (headless-inspectable)
+  // Headless-inspectable live mix state
   let duckGain = 1.0;
+  let overlayDuckActive = false;
+  let overlayDuckGain = 1.0;
+  let paused = false;
   let lastBreathActive = false;
+  let bossTensionActive = false;
   let ambienceLowpassHz = NORMAL_LOWPASS_HZ;
   let sfxLowpassHz = NORMAL_LOWPASS_HZ;
   let heartbeatActive = false;
-  let heartbeatTimerSec = 0;
-  let bossDroneGain = 0;
+  let windLayerGain = 0.42;
+  let campfireLayerGain = 0.0;
+  let bossDroneGain = 0.36;
   let currentWindPhase: AmbienceWindPhase = 'calm';
   let windIntensity = 0.25;
 
-  // Web Audio continuous bed nodes
-  let windSource: AudioBufferSourceNode | null = null;
-  let windBedFilter: BiquadFilterNode | null = null;
-  let windHowlFilter: BiquadFilterNode | null = null;
-  let windBedGain: GainNode | null = null;
-  let windHowlGain: GainNode | null = null;
+  // Real looping .ogg Web Audio handles
+  let windHandle: PlayingBufferHandle | null = null;
+  let campfireHandle: PlayingBufferHandle | null = null;
+  let droneHandle: PlayingBufferHandle | null = null;
+  let heartbeatHandle: PlayingBufferHandle | null = null;
+  let bedsLoading = false;
 
-  let droneOscA: OscillatorNode | null = null;
-  let droneOscB: OscillatorNode | null = null;
-  let droneFilter: BiquadFilterNode | null = null;
-  let droneGain: GainNode | null = null;
+  const ensureLoopBeds = (): void => {
+    if (disposed || !running || bedsLoading || !engine.context) return;
+    if (windHandle && campfireHandle && droneHandle && heartbeatHandle) return;
+    bedsLoading = true;
+
+    void engine
+      .preloadBuffers([
+        AMBIENCE_ASSET_PATHS.windCliff,
+        AMBIENCE_ASSET_PATHS.windGust,
+        AMBIENCE_ASSET_PATHS.campfire,
+        AMBIENCE_ASSET_PATHS.darkDrone,
+        AMBIENCE_ASSET_PATHS.heartbeat,
+      ])
+      .then(() => {
+        bedsLoading = false;
+        if (disposed || !running || !engine.context) return;
+
+        const windBuf = engine.getCachedBuffer(AMBIENCE_ASSET_PATHS.windCliff);
+        if (windBuf && !windHandle) {
+          windHandle = engine.playBuffer(windBuf, {
+            bus: 'ambience',
+            volume: Math.max(0.0001, windLayerGain),
+            loop: true,
+            reverbSend: 0,
+          });
+        }
+
+        const fireBuf = engine.getCachedBuffer(AMBIENCE_ASSET_PATHS.campfire);
+        if (fireBuf && !campfireHandle) {
+          campfireHandle = engine.playBuffer(fireBuf, {
+            bus: 'ambience',
+            volume: Math.max(0.0001, campfireLayerGain),
+            loop: true,
+            reverbSend: 0.06,
+          });
+        }
+
+        const droneBuf = engine.getCachedBuffer(AMBIENCE_ASSET_PATHS.darkDrone);
+        if (droneBuf && !droneHandle) {
+          droneHandle = engine.playBuffer(droneBuf, {
+            bus: 'ambience',
+            volume: Math.max(0.0001, bossDroneGain),
+            loop: true,
+            reverbSend: 0,
+          });
+        }
+
+        const heartBuf = engine.getCachedBuffer(AMBIENCE_ASSET_PATHS.heartbeat);
+        if (heartBuf && !heartbeatHandle) {
+          heartbeatHandle = engine.playBuffer(heartBuf, {
+            bus: 'voice', // Bypasses ambience lowpass so 1 HP heartbeat stays visceral
+            volume: 0.0001,
+            loop: true,
+            reverbSend: 0,
+          });
+        }
+      });
+  };
 
   const triggerValleyBreathSigh = (): void => {
-    const ctx = engine.context;
-    const dest = engine.ambienceBus;
-    if (!ctx || !dest) return;
-
-    const now = ctx.currentTime;
-    const buf = createWindNoiseBuffer(ctx, 1.8);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = 3.2;
-    bp.frequency.setValueAtTime(190, now);
-    bp.frequency.exponentialRampToValueAtTime(540, now + 0.95);
-    bp.frequency.exponentialRampToValueAtTime(220, now + 1.75);
-
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.24, now + 0.65);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.75);
-
-    src.connect(bp);
-    bp.connect(g);
-    g.connect(dest);
-    src.start(now);
-    src.stop(now + 1.8);
+    const buf = engine.getCachedBuffer(AMBIENCE_ASSET_PATHS.windGust);
+    if (!buf || !engine.context) return;
+    engine.playBuffer(buf, {
+      bus: 'ambience',
+      volume: 0.48,
+      playbackRate: engine.nextPitchMultiplier(0.95, 0.06),
+      reverbSend: 0.2,
+    });
   };
 
-  const triggerHeartbeatPulse = (): void => {
+  const applyMixToWebAudio = (tauSec: number): void => {
     const ctx = engine.context;
-    const dest = engine.masterBus;
-    if (!ctx || !dest) return;
-
-    // Organic lub-dub heartbeat bypassing the ambience lowpass so it feels visceral
-    const scheduleBeat = (offsetSec: number, freqStart: number, peakGain: number): void => {
-      const now = ctx.currentTime + offsetSec;
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freqStart, now);
-      osc.frequency.exponentialRampToValueAtTime(30, now + 0.14);
-
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 110;
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(peakGain, now + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-
-      osc.connect(lp);
-      lp.connect(g);
-      g.connect(dest);
-      osc.start(now);
-      osc.stop(now + 0.2);
-    };
-
-    const effective = Math.max(0.15, engine.getChannelVolume('ambience') * 0.42);
-    scheduleBeat(0, 66, effective);
-    scheduleBeat(0.21, 56, effective * 0.72);
-  };
-
-  const buildNodesIfReady = (): void => {
-    if (disposed || windSource || !engine.context || !engine.ambienceBus) return;
-    const ctx = engine.context;
-    const dest = engine.ambienceBus;
+    if (!ctx) return;
     const now = ctx.currentTime;
 
-    const windBuffer = createWindNoiseBuffer(ctx, 5.0);
-    windSource = ctx.createBufferSource();
-    windSource.buffer = windBuffer;
-    windSource.loop = true;
+    engine.ambienceDuckGain?.gain.setTargetAtTime(duckGain, now, 0.06);
+    engine.ambienceOverlayDuckGain?.gain.setTargetAtTime(
+      overlayDuckGain,
+      now,
+      0.16,
+    );
+    engine.ambienceFilter?.frequency.setTargetAtTime(
+      Math.max(180, ambienceLowpassHz),
+      now,
+      0.18,
+    );
+    engine.sfxFilter?.frequency.setTargetAtTime(
+      Math.max(280, sfxLowpassHz),
+      now,
+      0.14,
+    );
 
-    // Deep cliff air bed
-    windBedFilter = ctx.createBiquadFilter();
-    windBedFilter.type = 'lowpass';
-    windBedFilter.frequency.setValueAtTime(320, now);
-    windBedFilter.Q.value = 0.8;
+    windHandle?.gain.gain.setTargetAtTime(
+      Math.max(0.0001, windLayerGain),
+      now,
+      tauSec,
+    );
+    campfireHandle?.gain.gain.setTargetAtTime(
+      Math.max(0.0001, campfireLayerGain),
+      now,
+      tauSec,
+    );
+    droneHandle?.gain.gain.setTargetAtTime(
+      Math.max(0.0001, bossDroneGain),
+      now,
+      tauSec,
+    );
+    heartbeatHandle?.gain.gain.setTargetAtTime(
+      heartbeatActive && !paused ? 0.56 : 0.0001,
+      now,
+      0.22,
+    );
+  };
 
-    windBedGain = ctx.createGain();
-    windBedGain.gain.setValueAtTime(0.22, now);
+  const getSceneTargets = (): {
+    wind: number;
+    fire: number;
+    drone: number;
+    ambLp: number;
+    sfxLp: number;
+  } => {
+    switch (activeScene) {
+      case 'main_menu':
+        return {
+          wind: 0.42,
+          fire: 0.0,
+          drone: 0.36,
+          ambLp: NORMAL_LOWPASS_HZ,
+          sfxLp: NORMAL_LOWPASS_HZ,
+        };
+      case 'cutscene':
+        return {
+          wind: 0.32,
+          fire: 0.0,
+          drone: 0.42,
+          ambLp: NORMAL_LOWPASS_HZ,
+          sfxLp: NORMAL_LOWPASS_HZ,
+        };
+      case 'campaign_map':
+        return {
+          wind: 0.24,
+          fire: 0.0,
+          drone: 0.32,
+          ambLp: MAP_LOWPASS_HZ,
+          sfxLp: NORMAL_LOWPASS_HZ,
+        };
+      case 'camp':
+        return {
+          wind: 0.14,
+          fire: 0.68,
+          drone: 0.18,
+          ambLp: NORMAL_LOWPASS_HZ,
+          sfxLp: NORMAL_LOWPASS_HZ,
+        };
+      case 'arena':
+        return {
+          wind: 0.26 + windIntensity * 0.38,
+          fire: 0.0,
+          drone: bossTensionActive ? 0.44 : 0.08,
+          ambLp: lastBreathActive ? LAST_BREATH_AMBIENCE_LP_HZ : NORMAL_LOWPASS_HZ,
+          sfxLp: lastBreathActive ? LAST_BREATH_SFX_LP_HZ : NORMAL_LOWPASS_HZ,
+        };
+    }
+  };
 
-    // Higher hollow valley howl
-    windHowlFilter = ctx.createBiquadFilter();
-    windHowlFilter.type = 'bandpass';
-    windHowlFilter.frequency.setValueAtTime(480, now);
-    windHowlFilter.Q.value = 3.4;
+  const stepTargets = (safeDt: number, drawRatio: number, isDrawing: boolean): void => {
+    ensureLoopBeds();
 
-    windHowlGain = ctx.createGain();
-    windHowlGain.gain.setValueAtTime(0.06, now);
+    // Bow draw -3 dB ducking (Arena only)
+    const clampedDraw =
+      activeScene === 'arena' && isDrawing
+        ? Math.max(0, Math.min(1, drawRatio))
+        : 0;
+    const targetDuck = 1.0 - (1.0 - BOW_DRAW_DUCK_GAIN) * clampedDraw;
+    duckGain += (targetDuck - duckGain) * Math.min(1, safeDt * 10);
 
-    windSource.connect(windBedFilter);
-    windBedFilter.connect(windBedGain);
-    windBedGain.connect(dest);
+    // Overlay -4 dB ducking (Notebook / Lore Card)
+    const targetOverlayDuck = overlayDuckActive ? OVERLAY_DUCK_GAIN : 1.0;
+    overlayDuckGain += (targetOverlayDuck - overlayDuckGain) * Math.min(1, safeDt * 6);
 
-    windSource.connect(windHowlFilter);
-    windHowlFilter.connect(windHowlGain);
-    windHowlGain.connect(dest);
+    const targets = getSceneTargets();
+    // Smooth 0.8–1.5s crossfade rate between scenes
+    const crossfadeAlpha = Math.min(1, safeDt * 2.2);
+    windLayerGain += (targets.wind - windLayerGain) * crossfadeAlpha;
+    campfireLayerGain += (targets.fire - campfireLayerGain) * crossfadeAlpha;
+    bossDroneGain += (targets.drone - bossDroneGain) * crossfadeAlpha;
 
-    windSource.start(now);
+    const targetAmbLp = paused
+      ? Math.min(targets.ambLp, PAUSE_LOWPASS_HZ)
+      : targets.ambLp;
+    const targetSfxLp = paused
+      ? Math.min(targets.sfxLp, PAUSE_LOWPASS_HZ)
+      : targets.sfxLp;
+    ambienceLowpassHz += (targetAmbLp - ambienceLowpassHz) * Math.min(1, safeDt * 6);
+    sfxLowpassHz += (targetSfxLp - sfxLowpassHz) * Math.min(1, safeDt * 6);
 
-    // Boss / High-Tension low bowed-cello drone (D2 = 73.42 Hz + A2 = 110 Hz)
-    droneOscA = ctx.createOscillator();
-    droneOscA.type = 'sawtooth';
-    droneOscA.frequency.setValueAtTime(73.42, now);
-
-    droneOscB = ctx.createOscillator();
-    droneOscB.type = 'triangle';
-    droneOscB.frequency.setValueAtTime(110.0, now);
-    droneOscB.detune.value = -6;
-
-    droneFilter = ctx.createBiquadFilter();
-    droneFilter.type = 'lowpass';
-    droneFilter.frequency.setValueAtTime(210, now);
-    droneFilter.Q.value = 1.6;
-
-    droneGain = ctx.createGain();
-    droneGain.gain.setValueAtTime(0.0001, now);
-
-    droneOscA.connect(droneFilter);
-    droneOscB.connect(droneFilter);
-    droneFilter.connect(droneGain);
-    droneGain.connect(dest);
-
-    droneOscA.start(now);
-    droneOscB.start(now);
+    applyMixToWebAudio(0.32);
   };
 
   const start = (): void => {
     if (disposed) return;
     running = true;
-    buildNodesIfReady();
+    ensureLoopBeds();
+  };
+
+  const setScene = (scene: AudioScene): void => {
+    activeScene = scene;
+    if (scene !== 'arena') {
+      lastBreathActive = false;
+      heartbeatActive = false;
+      bossTensionActive = false;
+      currentWindPhase = 'calm';
+      windIntensity = 0.25;
+    }
+    ensureLoopBeds();
+  };
+
+  const setOverlayDucking = (active: boolean): void => {
+    overlayDuckActive = active;
+  };
+
+  const setPaused = (nextPaused: boolean): void => {
+    paused = nextPaused;
+  };
+
+  const stepAmbient = (dt: number): void => {
+    if (disposed || !running) return;
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.25) : 0;
+    stepTargets(safeDt, 0, false);
   };
 
   const update = (input: AmbienceUpdateInput): void => {
     if (disposed || !running) return;
     const safeDt = Number.isFinite(input.dt) && input.dt > 0 ? Math.min(input.dt, 0.25) : 0;
+    activeScene = 'arena';
 
-    buildNodesIfReady();
-
-    // 1. Bow-draw -3 dB ducking
-    const clampedDraw = input.isDrawing
-      ? Math.max(0, Math.min(1, input.drawRatio))
-      : 0;
-    const targetDuck = 1.0 - (1.0 - BOW_DRAW_DUCK_GAIN) * clampedDraw;
-    duckGain += (targetDuck - duckGain) * Math.min(1, safeDt * 10);
-
-    // 2. Wind telegraph sigh + gust howl
     if (input.windPhase === 'telegraph' && currentWindPhase !== 'telegraph') {
       triggerValleyBreathSigh();
     }
@@ -242,130 +345,64 @@ export function createAmbienceController(engine: AudioEngine): AmbienceControlle
     const absWind = Math.min(1, Math.abs(input.windForce) / 8);
     const targetWindIntensity =
       input.windPhase === 'gust'
-        ? Math.max(0.65, absWind)
+        ? Math.max(0.68, absWind)
         : input.windPhase === 'telegraph'
-          ? 0.48
+          ? 0.5
           : 0.22;
     windIntensity += (targetWindIntensity - windIntensity) * Math.min(1, safeDt * 4);
 
-    // 3. Last Breath (1 HP) muffled lowpass + rhythmic heartbeat
     lastBreathActive = input.isLastBreath;
     heartbeatActive = input.isLastBreath;
-    const targetAmbLp = lastBreathActive ? LAST_BREATH_AMBIENCE_LP_HZ : NORMAL_LOWPASS_HZ;
-    const targetSfxLp = lastBreathActive ? LAST_BREATH_SFX_LP_HZ : NORMAL_LOWPASS_HZ;
-    ambienceLowpassHz += (targetAmbLp - ambienceLowpassHz) * Math.min(1, safeDt * 6);
-    sfxLowpassHz += (targetSfxLp - sfxLowpassHz) * Math.min(1, safeDt * 6);
+    bossTensionActive = input.isBossTension;
 
-    if (heartbeatActive) {
-      heartbeatTimerSec -= safeDt;
-      if (heartbeatTimerSec <= 0) {
-        heartbeatTimerSec = HEARTBEAT_INTERVAL_SEC;
-        triggerHeartbeatPulse();
-      }
-    } else {
-      heartbeatTimerSec = 0;
-    }
-
-    // 4. Boss / Node 4 low cello tension drone
-    const targetDrone = input.isBossTension ? 0.14 : 0.0;
-    bossDroneGain += (targetDrone - bossDroneGain) * Math.min(1, safeDt * 2.5);
-
-    // Apply live Web Audio node parameters
-    const ctx = engine.context;
-    if (!ctx) return;
-    const now = ctx.currentTime;
-
-    if (engine.ambienceDuckGain) {
-      engine.ambienceDuckGain.gain.setTargetAtTime(duckGain, now, 0.04);
-    }
-    if (engine.ambienceFilter) {
-      engine.ambienceFilter.frequency.setTargetAtTime(
-        Math.max(120, ambienceLowpassHz),
-        now,
-        0.08,
-      );
-    }
-    if (engine.sfxFilter) {
-      engine.sfxFilter.frequency.setTargetAtTime(
-        Math.max(240, sfxLowpassHz),
-        now,
-        0.08,
-      );
-    }
-    if (windBedGain && windHowlGain && windHowlFilter) {
-      windBedGain.gain.setTargetAtTime(0.18 + windIntensity * 0.24, now, 0.08);
-      windHowlGain.gain.setTargetAtTime(0.04 + windIntensity * 0.18, now, 0.08);
-      windHowlFilter.frequency.setTargetAtTime(340 + windIntensity * 520, now, 0.12);
-    }
-    if (droneGain) {
-      droneGain.gain.setTargetAtTime(Math.max(0.0001, bossDroneGain), now, 0.15);
-    }
+    stepTargets(safeDt, input.drawRatio, input.isDrawing);
   };
 
   const reset = (): void => {
     duckGain = 1.0;
     lastBreathActive = false;
+    heartbeatActive = false;
     ambienceLowpassHz = NORMAL_LOWPASS_HZ;
     sfxLowpassHz = NORMAL_LOWPASS_HZ;
-    heartbeatActive = false;
-    heartbeatTimerSec = 0;
     currentWindPhase = 'calm';
     windIntensity = 0.22;
-
-    const ctx = engine.context;
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    engine.ambienceDuckGain?.gain.setTargetAtTime(1.0, now, 0.04);
-    engine.ambienceFilter?.frequency.setTargetAtTime(NORMAL_LOWPASS_HZ, now, 0.05);
-    engine.sfxFilter?.frequency.setTargetAtTime(NORMAL_LOWPASS_HZ, now, 0.05);
+    applyMixToWebAudio(0.15);
   };
 
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
     running = false;
-    try {
-      windSource?.stop();
-      droneOscA?.stop();
-      droneOscB?.stop();
-    } catch {
-      // Safe cleanup
-    }
-    try {
-      windSource?.disconnect();
-      windBedFilter?.disconnect();
-      windHowlFilter?.disconnect();
-      windBedGain?.disconnect();
-      windHowlGain?.disconnect();
-      droneOscA?.disconnect();
-      droneOscB?.disconnect();
-      droneFilter?.disconnect();
-      droneGain?.disconnect();
-    } catch {
-      // Safe cleanup
-    }
-    windSource = null;
-    windBedFilter = null;
-    windHowlFilter = null;
-    windBedGain = null;
-    windHowlGain = null;
-    droneOscA = null;
-    droneOscB = null;
-    droneFilter = null;
-    droneGain = null;
+    windHandle?.stop(0.05);
+    campfireHandle?.stop(0.05);
+    droneHandle?.stop(0.05);
+    heartbeatHandle?.stop(0.05);
+    windHandle = null;
+    campfireHandle = null;
+    droneHandle = null;
+    heartbeatHandle = null;
   };
 
   return {
     start,
+    setScene,
+    setOverlayDucking,
+    setPaused,
+    stepAmbient,
     update,
     reset,
     getState: () => ({
       running,
+      scene: activeScene,
       duckGain,
+      overlayDuckGain,
+      paused,
       lastBreathActive,
       ambienceLowpassHz,
       sfxLowpassHz,
       heartbeatActive,
+      windLayerGain,
+      campfireLayerGain,
       bossDroneGain,
       windPhase: currentWindPhase,
       windIntensity,

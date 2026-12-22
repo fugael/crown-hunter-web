@@ -142,7 +142,6 @@ if (app) {
       controller?.setScreenShakeIntensity(saved.screenShakeIntensity);
     };
 
-    let pauseAudioBaseMaster = shell.getSettings().masterVolume;
     let isArenaPaused = false;
 
     const setArenaPaused = (paused: boolean): void => {
@@ -150,12 +149,10 @@ if (app) {
       isArenaPaused = paused;
       controller?.setPaused(paused);
       reticle?.setEnabled(!paused && shell.getScreen() === 'arena');
+      activeAudio.setPaused(paused);
       if (paused) {
-        pauseAudioBaseMaster = activeAudio.engine.getChannelVolume('master');
-        activeAudio.engine.setChannelVolume('master', pauseAudioBaseMaster * 0.35);
         pauseMenuUI?.open();
       } else {
-        activeAudio.engine.setChannelVolume('master', pauseAudioBaseMaster);
         pauseMenuUI?.close();
       }
     };
@@ -168,6 +165,7 @@ if (app) {
       pauseMenuUI?.close();
       hud?.setVisible(false);
       reticle?.setEnabled(false);
+      activeAudio.setOverlayDucking(false);
     };
 
     const openMainMenu = (): void => {
@@ -176,6 +174,7 @@ if (app) {
       hideAllPrimaryScreens();
       controller?.setPaused(true);
       shell.setScreen('main_menu');
+      activeAudio.enterScene('main_menu');
       mainMenu?.show({
         hasSave: shell.hasExistingSave(),
         unlockedIronQuiverMode: shell.getCampaignSnapshot().unlockedIronQuiverMode,
@@ -188,10 +187,11 @@ if (app) {
       hideAllPrimaryScreens();
       controller?.setPaused(true);
       shell.setScreen('campaign_map');
-      campaignMap?.show(
-        shell.getCampaignSnapshot(),
-        shell.hasUnreadNotebookEntries(),
-      );
+      const snap = shell.getCampaignSnapshot();
+      activeAudio.enterScene('campaign_map', {
+        hasInfested: snap.infestedNodeIds.length > 0,
+      });
+      campaignMap?.show(snap, shell.hasUnreadNotebookEntries());
     };
 
     const openCamp = (): void => {
@@ -199,6 +199,7 @@ if (app) {
       hideAllPrimaryScreens();
       controller?.setPaused(true);
       shell.setScreen('camp');
+      activeAudio.enterScene('camp');
       campUI?.show(shell.getCampaignSnapshot());
     };
 
@@ -207,6 +208,7 @@ if (app) {
       cutsceneDirector?.cancel();
       hideAllPrimaryScreens();
       shell.setScreen('arena');
+      activeAudio.enterScene('arena');
       hud?.setDefeatDetails(null);
       hud?.setVisible(true);
       reticle?.setEnabled(true);
@@ -222,6 +224,8 @@ if (app) {
       hideAllPrimaryScreens();
       controller?.setPaused(true);
       shell.setScreen('cutscene');
+      activeAudio.enterScene('cutscene');
+      activeAudio.playCharcoalDraw();
       cutsceneDirector?.play(rawScript, {
         onPlaySfx: (id) => {
           activeAudio.engine.unlock();
@@ -249,6 +253,8 @@ if (app) {
 
     const openNotebook = (): void => {
       const snap = shell.getCampaignSnapshot();
+      activeAudio.playPageTurn();
+      activeAudio.setOverlayDucking(true);
       notebookUI?.open(snap.discoveredNotebookEntries, shell.getSeenNotebookCount());
       shell.markNotebookSeen();
       if (campaignMap?.isVisible()) {
@@ -275,9 +281,13 @@ if (app) {
             // F56: Act I Boss I defeated -> seamless Sinematik 2 -> Act I Victory Card & Act II Map
             playCutsceneScript(act1EndCutsceneRaw, () => {
               shell.setScreen('lore_card');
+              activeAudio.setOverlayDucking(true);
+              activeAudio.playPageTurn();
               loreCardUI?.showVictory(result);
             });
           } else {
+            activeAudio.setOverlayDucking(true);
+            activeAudio.playPageTurn();
             loreCardUI?.showVictory(result);
           }
         } else {
@@ -342,22 +352,32 @@ if (app) {
 
     campUI = createCampUI(stage, {
       onEquipRelic: (relicId) => {
-        shell.equipRelic(relicId);
+        if (shell.equipRelic(relicId)) {
+          activeAudio.playRelicEquip();
+        }
         campUI?.show(shell.getCampaignSnapshot());
       },
       onUnequipRelic: (relicId) => {
-        shell.unequipRelic(relicId);
+        if (shell.unequipRelic(relicId)) {
+          activeAudio.playRelicEquip();
+        }
         campUI?.show(shell.getCampaignSnapshot());
       },
       onUpgradeRelic: (relicId) => {
-        shell.upgradeRelic(relicId);
+        if (shell.upgradeRelic(relicId)) {
+          activeAudio.playRelicUpgrade();
+        }
         campUI?.show(shell.getCampaignSnapshot());
       },
       onCamp1Choice: (choice) => {
+        activeAudio.playCampRaven();
+        activeAudio.playCharcoalDraw();
         shell.resolveCamp1Choice(choice);
         campUI?.show(shell.getCampaignSnapshot());
       },
       onYarimSesChoice: (choice) => {
+        activeAudio.playCampRaven();
+        activeAudio.playCharcoalDraw();
         shell.resolveYarimSesChoice(choice);
         campUI?.show(shell.getCampaignSnapshot());
       },
@@ -393,12 +413,31 @@ if (app) {
       },
     });
 
-    notebookUI = createFieldNotebookUI(stage);
+    notebookUI = createFieldNotebookUI(stage, () => {
+      activeAudio.setOverlayDucking(false);
+      activeAudio.playPageTurn();
+    });
     settingsModal = createSettingsModal(stage, {
       onChange: (next) => {
         applyAudioAndDisplaySettings(next);
       },
     });
+
+    // Global delegated acoustic UI click & hover foley across Menu, Map, Camp, Pause & Modals
+    const onUiButtonClick = (event: MouseEvent): void => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('.ch-btn, .ch-map-node, .ch-outcome-btn, .ch-cutscene-choice-btn')) {
+        activeAudio.playUiClick();
+      }
+    };
+    const onUiButtonHover = (event: PointerEvent): void => {
+      const target = event.target as HTMLElement | null;
+      if (target?.matches('.ch-btn, .ch-map-node, .ch-outcome-btn, .ch-cutscene-choice-btn')) {
+        activeAudio.playUiHover();
+      }
+    };
+    stage.addEventListener('click', onUiButtonClick);
+    stage.addEventListener('pointerenter', onUiButtonHover, true);
 
     hud.onSelectNode((nodeId) => {
       enterArenaNode(nodeId);
@@ -705,6 +744,7 @@ if (app) {
       lastTimeMs = nowMs;
       const dtSec = dtMs / 1000;
 
+      activeAudio.stepGlobalAudio(dtSec);
       if (cutsceneDirector?.isPlaying()) {
         cutsceneDirector.update(dtSec);
       } else {
@@ -735,6 +775,8 @@ if (app) {
         window.cancelAnimationFrame(rafId);
         window.removeEventListener('resize', onResize);
         window.removeEventListener('keydown', onGlobalKeyDown);
+        stage.removeEventListener('click', onUiButtonClick);
+        stage.removeEventListener('pointerenter', onUiButtonHover, true);
         unsubLocale();
         unsubAudio();
         cutsceneDirector?.dispose();
