@@ -3,6 +3,7 @@ import {
   type CampaignSnapshot,
   type NodeStatus,
 } from '../core/campaign/CampaignState';
+import { MAX_EQUIPPED_RELICS } from '../core/campaign/RelicSystem';
 import { type TranslationKey, subscribeLocale, t } from './i18n';
 
 export interface CampaignMapCallbacks {
@@ -10,6 +11,7 @@ export interface CampaignMapCallbacks {
   onOpenCamp: () => void;
   onOpenNotebook: () => void;
   onBackToMenu: () => void;
+  onToggleEquipRelic?: (relicId: string) => void;
 }
 
 export interface CampaignMapUI {
@@ -78,9 +80,11 @@ export function createCampaignMapUI(
   titleGroup.className = 'ch-map-title-group';
   const titleEl = document.createElement('h1');
   titleEl.className = 'ch-map-title';
+  const ironSealBadge = document.createElement('span');
+  ironSealBadge.className = 'ch-map-seals-badge';
   const feathersBadge = document.createElement('span');
   feathersBadge.className = 'ch-map-feathers-badge';
-  titleGroup.append(titleEl, feathersBadge);
+  titleGroup.append(titleEl, ironSealBadge, feathersBadge);
 
   const actions = document.createElement('div');
   actions.className = 'ch-map-top-actions';
@@ -202,6 +206,25 @@ export function createCampaignMapUI(
   infoAlert.className = 'ch-map-info-alert';
   infoAlert.hidden = true;
 
+  // Compact 3-slot Relic Loadout panel directly on Campaign Map
+  const loadoutSection = document.createElement('section');
+  loadoutSection.className = 'ch-map-loadout';
+
+  const loadoutHeading = document.createElement('div');
+  loadoutHeading.className = 'ch-map-loadout-title';
+
+  const loadoutSlots = document.createElement('div');
+  loadoutSlots.className = 'ch-map-loadout-slots';
+
+  const loadoutHint = document.createElement('p');
+  loadoutHint.className = 'ch-map-loadout-hint';
+  loadoutHint.hidden = true;
+
+  const loadoutList = document.createElement('div');
+  loadoutList.className = 'ch-map-loadout-list';
+
+  loadoutSection.append(loadoutHeading, loadoutSlots, loadoutHint, loadoutList);
+
   const enterBtn = document.createElement('button');
   enterBtn.type = 'button';
   enterBtn.className = 'ch-btn ch-btn--gold ch-map-enter-btn';
@@ -218,6 +241,7 @@ export function createCampaignMapUI(
     infoDesc,
     infoTags,
     infoAlert,
+    loadoutSection,
     enterBtn,
   );
 
@@ -235,11 +259,18 @@ export function createCampaignMapUI(
     const snap = currentSnapshot;
 
     titleEl.textContent = t('map.title');
+    ironSealBadge.textContent = t('map.ironSeals', {
+      count: snap.ironSealCount,
+      max: snap.maxIronSeals,
+    });
     feathersBadge.textContent = t('map.blackFeathers', {
       count: snap.blackFeathers,
     });
     campBtn.textContent = t('map.openCamp');
     campBtn.disabled = !canOpenCamp(snap);
+    const shouldPulseCamp1 =
+      snap.unlockedCampIds.includes(1) && !snap.clearedNodeIds.includes(4);
+    campBtn.classList.toggle('ch-map-camp-btn--pulse', shouldPulseCamp1);
     notebookBtn.textContent = unreadNotes
       ? `${t('map.openNotebook')} · ${t('notebook.newBadge')}`
       : t('map.openNotebook');
@@ -312,6 +343,75 @@ export function createCampaignMapUI(
       infoAlert.textContent = t('map.infestedHint');
     } else {
       infoAlert.hidden = true;
+    }
+
+    // Compact 3-slot relic loadout strip on Map
+    loadoutHeading.textContent = t('map.relicLoadoutTitle', {
+      used: snap.equippedRelicIds.length,
+      max: MAX_EQUIPPED_RELICS,
+    });
+    loadoutSlots.replaceChildren();
+    for (let i = 0; i < MAX_EQUIPPED_RELICS; i++) {
+      const slotEl = document.createElement('button');
+      slotEl.type = 'button';
+      const relicId = snap.equippedRelicIds[i];
+      if (relicId) {
+        const isUp = snap.upgradedRelicIds.includes(relicId);
+        const name = t(`relic.${relicId}.name` as TranslationKey);
+        slotEl.className = 'ch-map-loadout-slot ch-map-loadout-slot--filled';
+        slotEl.textContent = isUp ? `${name} (+1)` : name;
+        slotEl.title = t('camp.unequip');
+        slotEl.addEventListener('click', () => {
+          callbacks.onToggleEquipRelic?.(relicId);
+        });
+      } else {
+        slotEl.className = 'ch-map-loadout-slot';
+        slotEl.textContent = `${i + 1}`;
+        slotEl.disabled = true;
+      }
+      loadoutSlots.appendChild(slotEl);
+    }
+
+    const equippableUnlocked = snap.unlockedRelicIds.filter(
+      (id) => snap.stolenRelicState?.relicId !== id,
+    );
+    const needsLoadoutHint =
+      equippableUnlocked.length > 0 && snap.equippedRelicIds.length === 0;
+    loadoutSection.classList.toggle('ch-map-loadout--attention', needsLoadoutHint);
+    if (snap.unlockedRelicIds.length === 0) {
+      loadoutHint.hidden = false;
+      loadoutHint.textContent = t('map.relicLoadoutEmpty');
+    } else if (needsLoadoutHint) {
+      loadoutHint.hidden = false;
+      loadoutHint.textContent = t('map.relicLoadoutHint');
+    } else {
+      loadoutHint.hidden = true;
+    }
+
+    loadoutList.replaceChildren();
+    for (const relicId of snap.unlockedRelicIds) {
+      const isEquipped = snap.equippedRelicIds.includes(relicId);
+      const isStolen = snap.stolenRelicState?.relicId === relicId;
+      const isUp = snap.upgradedRelicIds.includes(relicId);
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = `ch-map-relic-pill${
+        isEquipped ? ' ch-map-relic-pill--equipped' : ''
+      }${isStolen ? ' ch-map-relic-pill--stolen' : ''}`;
+      const baseName = t(`relic.${relicId}.name` as TranslationKey);
+      pill.textContent = isStolen
+        ? `${baseName} · ${t('map.relicStolenShort')}`
+        : isUp
+          ? `${baseName} (+1)`
+          : baseName;
+      pill.title = `${t(`relic.${relicId}.bonus` as TranslationKey)} — ${t(`relic.${relicId}.drawback` as TranslationKey)}`;
+      pill.disabled =
+        isStolen ||
+        (!isEquipped && snap.equippedRelicIds.length >= MAX_EQUIPPED_RELICS);
+      pill.addEventListener('click', () => {
+        callbacks.onToggleEquipRelic?.(relicId);
+      });
+      loadoutList.appendChild(pill);
     }
 
     enterBtn.textContent = t('map.enterArena');

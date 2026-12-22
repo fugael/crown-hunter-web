@@ -421,6 +421,19 @@ if (app) {
       onBackToMenu: () => {
         openMainMenu();
       },
+      onToggleEquipRelic: (relicId) => {
+        const snap = shell.getCampaignSnapshot();
+        const changed = snap.equippedRelicIds.includes(relicId)
+          ? shell.unequipRelic(relicId)
+          : shell.equipRelic(relicId);
+        if (changed) {
+          activeAudio.playRelicEquip();
+        }
+        campaignMap?.show(
+          shell.getCampaignSnapshot(),
+          shell.hasUnreadNotebookEntries(),
+        );
+      },
     });
 
     campUI = createCampUI(stage, {

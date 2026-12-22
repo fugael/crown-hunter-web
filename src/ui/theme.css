@@ -1414,6 +1414,125 @@ body {
   width: 100%;
 }
 
+.ch-map-seals-badge {
+  padding: 0.24rem 0.65rem;
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+  color: var(--color-paper-white);
+  border: 1px solid rgba(201, 164, 92, 0.75);
+  background: rgba(14, 14, 16, 0.88);
+}
+
+.ch-map-camp-btn--pulse {
+  border-color: var(--color-old-gold);
+  color: var(--color-old-gold);
+  box-shadow: 0 0 12px rgba(201, 164, 92, 0.45);
+  animation: ch-gold-pulse 2s ease-in-out infinite;
+}
+
+@keyframes ch-gold-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 6px rgba(201, 164, 92, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(201, 164, 92, 0.68);
+  }
+}
+
+.ch-map-loadout {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid rgba(180, 176, 168, 0.24);
+  background: rgba(14, 14, 16, 0.62);
+}
+
+.ch-map-loadout--attention {
+  border-color: rgba(201, 164, 92, 0.72);
+  animation: ch-gold-pulse 2.4s ease-in-out infinite;
+}
+
+.ch-map-loadout-title {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.09em;
+  color: var(--color-old-gold);
+}
+
+.ch-map-loadout-slots {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.35rem;
+}
+
+.ch-map-loadout-slot {
+  min-height: 36px;
+  padding: 0.25rem 0.3rem;
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  line-height: 1.15;
+  color: var(--color-brush-dark);
+  border: 1px dashed rgba(180, 176, 168, 0.35);
+  background: rgba(14, 14, 16, 0.5);
+  cursor: default;
+}
+
+.ch-map-loadout-slot--filled {
+  color: var(--color-old-gold);
+  border-style: solid;
+  border-color: rgba(201, 164, 92, 0.75);
+  background: rgba(201, 164, 92, 0.12);
+  cursor: pointer;
+}
+
+.ch-map-loadout-hint {
+  margin: 0;
+  font-family: var(--font-lore);
+  font-style: italic;
+  font-size: 0.88rem;
+  color: var(--color-brush-light);
+}
+
+.ch-map-loadout--attention .ch-map-loadout-hint {
+  color: var(--color-old-gold);
+}
+
+.ch-map-loadout-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+}
+
+.ch-map-relic-pill {
+  padding: 0.22rem 0.5rem;
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  color: var(--color-paper-white);
+  border: 1px solid rgba(180, 176, 168, 0.4);
+  background: rgba(14, 14, 16, 0.75);
+  cursor: pointer;
+}
+
+.ch-map-relic-pill--equipped {
+  color: var(--color-old-gold);
+  border-color: var(--color-old-gold);
+  background: rgba(201, 164, 92, 0.14);
+}
+
+.ch-map-relic-pill--stolen {
+  color: var(--color-blood-red);
+  border-color: var(--color-blood-red);
+  cursor: not-allowed;
+}
+
+.ch-map-relic-pill:disabled:not(.ch-map-relic-pill--stolen) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* ---------- F48 Campfire & Half-Voice ---------- */
 .ch-camp-header {
   display: flex;

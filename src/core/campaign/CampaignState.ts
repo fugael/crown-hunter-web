@@ -2,7 +2,11 @@ import type { BowId } from '../schemas/gameDataSchemas';
 import {
   DEFAULT_RELIC_UPGRADE_COST,
   MAX_EQUIPPED_RELICS,
+  type RelicId,
 } from './RelicSystem';
+
+export const MAX_IRON_SEALS = 3;
+export const IRON_SEAL_BOSS_NODES: readonly number[] = Object.freeze([4, 8, 12]);
 
 export type CampaignAct = 1 | 2 | 3;
 export type NodeStatus = 'locked' | 'available' | 'infested' | 'cleared';
@@ -94,6 +98,17 @@ export interface CampaignSnapshot extends CampaignSerializableState {
   readonly unlockedBowIds: readonly BowId[];
   readonly disruptorUnlocked: boolean;
   readonly unlockedCampIds: readonly (1 | 2 | 3)[];
+  readonly ironSealCount: number;
+  readonly maxIronSeals: number;
+}
+
+export interface NewlyUnlockedDelta {
+  readonly disruptor: boolean;
+  readonly bows: readonly BowId[];
+  readonly relics: readonly RelicId[];
+  readonly campIds: readonly (1 | 2 | 3)[];
+  readonly ironSealEarned: boolean;
+  readonly blackFeathersEarned: number;
 }
 
 export interface NodeVictoryResult {
@@ -105,6 +120,7 @@ export interface NodeVictoryResult {
   readonly recoveredRelicId: string | null;
   readonly unlockedCampId: 1 | 2 | 3 | null;
   readonly unlockedIronQuiverMode: boolean;
+  readonly newlyUnlocked: NewlyUnlockedDelta;
 }
 
 export interface NodeDefeatResult {
@@ -274,8 +290,13 @@ export function createCampaignState(
     return relicId;
   };
 
+  const computeIronSealCount = (): number =>
+    IRON_SEAL_BOSS_NODES.filter((id) => clearedNodes.has(id)).length;
+
   const recordNodeVictory = (nodeId: number): NodeVictoryResult => {
     const spec = assertValidNodeId(nodeId);
+    const beforeUnlocks = deriveUnlocks();
+    const beforeIronSeals = computeIronSealCount();
     const wasInfested = infestedNodes.has(nodeId);
     let blackFeathersAwarded = 0;
 
@@ -326,6 +347,27 @@ export function createCampaignState(
       addNotebookEntry('act1_iron_piece_claimed');
     }
 
+    const afterUnlocks = deriveUnlocks();
+    const afterIronSeals = computeIronSealCount();
+    const newlyUnlocked: NewlyUnlockedDelta = Object.freeze({
+      disruptor: !beforeUnlocks.disruptorUnlocked && afterUnlocks.disruptorUnlocked,
+      bows: Object.freeze(
+        afterUnlocks.unlockedBowIds.filter(
+          (id) => !beforeUnlocks.unlockedBowIds.includes(id),
+        ),
+      ),
+      relics: Object.freeze(
+        unlockedRelicId ? [unlockedRelicId as RelicId] : [],
+      ),
+      campIds: Object.freeze(
+        afterUnlocks.unlockedCampIds.filter(
+          (id) => !beforeUnlocks.unlockedCampIds.includes(id),
+        ),
+      ),
+      ironSealEarned: afterIronSeals > beforeIronSeals,
+      blackFeathersEarned: blackFeathersAwarded,
+    });
+
     return {
       nodeId,
       wasInfested,
@@ -335,6 +377,7 @@ export function createCampaignState(
       recoveredRelicId,
       unlockedCampId,
       unlockedIronQuiverMode,
+      newlyUnlocked,
     };
   };
 
@@ -477,6 +520,8 @@ export function createCampaignState(
       ...base,
       nodeStatuses: Object.freeze(nodeStatuses),
       ...unlocks,
+      ironSealCount: computeIronSealCount(),
+      maxIronSeals: MAX_IRON_SEALS,
     };
   };
 
