@@ -75,6 +75,11 @@ describe('CutsceneDirector / CutscenePlayer (F45)', () => {
     });
     player.start();
 
+    // Advance past 0.60s skip grace window before holding Space
+    for (let i = 0; i < 6; i++) {
+      player.step(0.1, false);
+    }
+
     // Hold for 0.8s -> should NOT skip yet
     for (let i = 0; i < 8; i++) {
       player.step(0.1, true);

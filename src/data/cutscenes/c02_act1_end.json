@@ -10,49 +10,110 @@
     },
     {
       "type": "showLayer",
-      "asset": "/assets/sprites/menu-000.png",
+      "asset": "/assets/sprites/platform-000.png",
       "zDepth": -10,
-      "opacity": 0.88,
-      "durationSec": 0.9
+      "opacity": 0.92,
+      "durationSec": 0.4
     },
     {
       "type": "inkReveal",
       "maskCenterX": 0.5,
-      "maskCenterY": 0.48,
-      "durationSec": 2.2
+      "maskCenterY": 0.5,
+      "durationSec": 0.8
+    },
+    {
+      "type": "showSubtitle",
+      "i18nKey": "c02.beat1",
+      "style": "narrator",
+      "durationSec": 3.2
+    },
+    {
+      "type": "tweenCamera",
+      "x": 0.02,
+      "y": 0.02,
+      "z": 1.08,
+      "durationSec": 0.6,
+      "easing": "easeOut"
+    },
+    {
+      "type": "playSfx",
+      "id": "ui_relic_equip",
+      "filterPreset": "none"
+    },
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/platform-000.png",
+      "zDepth": -10,
+      "opacity": 0.25,
+      "durationSec": 0.4
+    },
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/map.png",
+      "zDepth": -8,
+      "opacity": 0.92,
+      "durationSec": 0.6
     },
     {
       "type": "showSubtitle",
       "i18nKey": "c02.ironPiece",
       "style": "notebook",
-      "durationSec": 6.2
+      "durationSec": 4.0
+    },
+    {
+      "type": "tweenCamera",
+      "x": -0.02,
+      "y": 0.03,
+      "z": 1.12,
+      "durationSec": 0.5,
+      "easing": "easeInOut"
+    },
+    {
+      "type": "playSfx",
+      "id": "armor_break",
+      "filterPreset": "muffled"
+    },
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/map.png",
+      "zDepth": -8,
+      "opacity": 0.2,
+      "durationSec": 0.4
     },
     {
       "type": "showLayer",
       "asset": "/assets/sprites/map-000.png",
       "zDepth": -6,
-      "opacity": 0.78,
-      "durationSec": 1.0
-    },
-    {
-      "type": "tweenCamera",
-      "x": -0.03,
-      "y": 0.04,
-      "z": 1.1,
-      "durationSec": 6.5,
-      "easing": "easeOut"
+      "opacity": 0.9,
+      "durationSec": 0.6
     },
     {
       "type": "showSubtitle",
       "i18nKey": "c02.twelveSeals",
       "style": "narrator",
-      "durationSec": 6.5
+      "durationSec": 4.9
     },
     {
-      "type": "showSubtitle",
-      "i18nKey": "c02.yarimPerches",
-      "style": "narrator",
-      "durationSec": 5.2
+      "type": "tweenCamera",
+      "x": 0.03,
+      "y": -0.02,
+      "z": 1.16,
+      "durationSec": 0.6,
+      "easing": "easeOut"
+    },
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/map-000.png",
+      "zDepth": -6,
+      "opacity": 0.22,
+      "durationSec": 0.4
+    },
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/lore-000.png",
+      "zDepth": -4,
+      "opacity": 0.88,
+      "durationSec": 0.6
     },
     {
       "type": "playVoice",
@@ -64,10 +125,22 @@
       "durationSec": 5.5
     },
     {
+      "type": "playSfx",
+      "id": "ui_charcoal_draw",
+      "filterPreset": "muffled"
+    },
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/lore-000.png",
+      "zDepth": -4,
+      "opacity": 0,
+      "durationSec": 1.8
+    },
+    {
       "type": "showSubtitle",
       "i18nKey": "c02.act1Complete",
       "style": "boss_clean",
-      "durationSec": 4.8
+      "durationSec": 2.2
     },
     {
       "type": "handoffToGameplay"

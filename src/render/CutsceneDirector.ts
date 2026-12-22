@@ -5,7 +5,10 @@ import {
 } from '../core/schemas/gameDataSchemas';
 import { type TranslationKey, subscribeLocale, t } from '../ui/i18n';
 
+export const CUTSCENE_SKIP_GRACE_SEC = 0.6;
 export const CUTSCENE_SKIP_HOLD_SEC = 1.2;
+export const CUTSCENE_SKIP_DRAIN_MULT = 1.5;
+export const CUTSCENE_SKIP_HINT_DELAY_SEC = 1.5;
 
 export interface CutsceneLayerState {
   readonly asset: string;
@@ -35,8 +38,10 @@ export interface CutscenePlaybackState {
   readonly totalCommands: number;
   readonly status: 'idle' | 'playing' | 'waiting_choice' | 'completed' | 'skipped';
   readonly skippable: boolean;
+  readonly elapsedSec: number;
   readonly skipHoldSec: number;
   readonly skipProgress: number;
+  readonly skipHintVisible: boolean;
   readonly layers: readonly CutsceneLayerState[];
   readonly camera: CutsceneCameraState;
   readonly inkRevealProgress: number;
@@ -112,6 +117,7 @@ export function createCutscenePlayer(
 
   let status: CutscenePlaybackState['status'] = 'idle';
   let commandIndex = 0;
+  let elapsedSec = 0;
   let commandElapsedSec = 0;
   let commandDurationSec = 0;
   let skipHoldSec = 0;
@@ -255,10 +261,13 @@ export function createCutscenePlayer(
     totalCommands: script.commands.length,
     status,
     skippable: script.skippable,
+    elapsedSec,
     skipHoldSec,
     skipProgress: script.skippable
       ? Math.max(0, Math.min(1, skipHoldSec / CUTSCENE_SKIP_HOLD_SEC))
       : 0,
+    skipHintVisible:
+      script.skippable && elapsedSec >= CUTSCENE_SKIP_HINT_DELAY_SEC,
     layers: [...layers.values()].sort((a, b) => a.zDepth - b.zDepth),
     camera: { ...camera },
     inkRevealProgress,
@@ -297,8 +306,10 @@ export function createCutscenePlayer(
       return getState();
     }
 
-    // Space hold-to-skip (1.2s)
-    if (script.skippable) {
+    elapsedSec += safeDt;
+
+    // Grace-guarded Space hold-to-skip (ignore first 0.60s, 1.20s hold, 1.5x drain)
+    if (script.skippable && elapsedSec > CUTSCENE_SKIP_GRACE_SEC) {
       if (skipHeld) {
         skipHoldSec += safeDt;
         if (skipHoldSec >= CUTSCENE_SKIP_HOLD_SEC - 1e-9) {
@@ -307,8 +318,13 @@ export function createCutscenePlayer(
           return getState();
         }
       } else {
-        skipHoldSec = Math.max(0, skipHoldSec - safeDt * 2.5);
+        skipHoldSec = Math.max(
+          0,
+          skipHoldSec - safeDt * CUTSCENE_SKIP_DRAIN_MULT,
+        );
       }
+    } else if (skipHoldSec > 0) {
+      skipHoldSec = 0;
     }
 
     if (status !== 'playing') {
@@ -409,8 +425,18 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
   const inkMask = document.createElement('div');
   inkMask.className = 'ch-cutscene-ink-mask';
 
+  const subtitleBox = document.createElement('div');
+  subtitleBox.className = 'ch-cutscene-subtitle-box';
+  subtitleBox.hidden = true;
+
+  const speakerEl = document.createElement('span');
+  speakerEl.className = 'ch-cutscene-speaker';
+  speakerEl.hidden = true;
+
   const subtitleEl = document.createElement('p');
   subtitleEl.className = 'ch-cutscene-subtitle';
+
+  subtitleBox.append(speakerEl, subtitleEl);
 
   const choiceContainer = document.createElement('div');
   choiceContainer.className = 'ch-cutscene-choices';
@@ -449,7 +475,7 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
   skipLabel.textContent = t('cutscene.holdToSkip');
   skipBadge.append(svg, skipLabel);
 
-  root.append(viewport, inkMask, subtitleEl, choiceContainer, skipBadge);
+  root.append(viewport, inkMask, subtitleBox, choiceContainer, skipBadge);
   container.appendChild(root);
 
   let player: CutscenePlayer | null = null;
@@ -507,13 +533,22 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
       inkMask.hidden = true;
     }
 
-    // Subtitle
+    // Subtitle + optional speaker tag (High-contrast ink band)
     if (state.activeSubtitle) {
-      subtitleEl.hidden = false;
+      subtitleBox.hidden = false;
+      subtitleBox.className = `ch-cutscene-subtitle-box ch-cutscene-subtitle-box--${state.activeSubtitle.style}`;
+      if (state.activeSubtitle.style === 'whisper') {
+        speakerEl.hidden = false;
+        speakerEl.textContent = t('cutscene.speaker.yarimSes');
+      } else {
+        speakerEl.hidden = true;
+        speakerEl.textContent = '';
+      }
       subtitleEl.className = `ch-cutscene-subtitle ch-cutscene-subtitle--${state.activeSubtitle.style}`;
       subtitleEl.textContent = t(state.activeSubtitle.i18nKey as TranslationKey);
     } else {
-      subtitleEl.hidden = true;
+      subtitleBox.hidden = true;
+      speakerEl.hidden = true;
     }
 
     // Interactive Choice
@@ -539,8 +574,12 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
       lastChoiceKey = '';
     }
 
-    // Skip ring
+    // Skip ring (delayed subtle reveal after 1.5s unless already holding)
     skipBadge.hidden = !state.skippable;
+    skipBadge.classList.toggle(
+      'ch-cutscene-skip--visible',
+      state.skipHintVisible || state.skipProgress > 0,
+    );
     const offset = circumference * (1 - state.skipProgress);
     ringFill.setAttribute('stroke-dashoffset', offset.toFixed(2));
   };
@@ -554,7 +593,8 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
     layerElements.clear();
     choiceContainer.replaceChildren();
     choiceContainer.hidden = true;
-    subtitleEl.hidden = true;
+    subtitleBox.hidden = true;
+    speakerEl.hidden = true;
   };
 
   const play = (

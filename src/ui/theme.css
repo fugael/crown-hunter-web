@@ -1264,46 +1264,77 @@ body {
   pointer-events: none;
 }
 
-.ch-cutscene-subtitle {
+.ch-cutscene-subtitle-box {
   position: fixed;
-  bottom: 4.5rem;
+  bottom: 4.3rem;
   left: 50%;
   transform: translateX(-50%);
   z-index: 56;
-  max-width: min(720px, 86vw);
-  margin: 0;
-  padding: 0.65rem 1.4rem;
+  max-width: min(760px, 88vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.72rem 1.55rem;
   text-align: center;
-  background: rgba(14, 14, 16, 0.76);
-  border-top: 1px solid rgba(201, 164, 92, 0.35);
-  border-bottom: 1px solid rgba(201, 164, 92, 0.35);
+  background: rgba(14, 14, 16, 0.88);
+  border-top: 1px solid rgba(201, 164, 92, 0.45);
+  border-bottom: 1px solid rgba(201, 164, 92, 0.45);
+  box-shadow: 0 10px 28px rgba(14, 14, 16, 0.65);
+}
+
+.ch-cutscene-subtitle-box[hidden],
+.ch-cutscene-speaker[hidden] {
+  display: none;
+}
+
+.ch-cutscene-subtitle-box--whisper {
+  border-top-color: var(--color-blood-red);
+  border-bottom-color: var(--color-blood-red);
+}
+
+.ch-cutscene-subtitle-box--notebook {
+  border-top-color: var(--color-old-gold);
+  border-bottom-color: var(--color-old-gold);
+}
+
+.ch-cutscene-speaker {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  letter-spacing: 0.18em;
+  color: var(--color-blood-red);
+}
+
+.ch-cutscene-subtitle {
+  margin: 0;
+  line-height: 1.42;
 }
 
 .ch-cutscene-subtitle--narrator {
   font-family: var(--font-lore);
-  font-size: 1.38rem;
+  font-size: 1.36rem;
   color: var(--color-paper-white);
 }
 
 .ch-cutscene-subtitle--whisper {
   font-family: var(--font-lore);
   font-style: italic;
-  font-size: 1.32rem;
-  color: var(--color-brush-light);
+  font-size: 1.36rem;
+  color: var(--color-paper-white);
 }
 
 .ch-cutscene-subtitle--notebook {
   font-family: var(--font-ui);
   font-style: italic;
-  font-size: 1.18rem;
+  font-size: 1.22rem;
   color: var(--color-old-gold);
 }
 
 .ch-cutscene-subtitle--boss_clean {
   font-family: var(--font-display);
-  font-size: 1.32rem;
-  letter-spacing: 0.08em;
-  color: var(--color-paper-white);
+  font-size: 1.3rem;
+  letter-spacing: 0.1em;
+  color: var(--color-old-gold);
 }
 
 .ch-cutscene-choices {
@@ -1346,8 +1377,15 @@ body {
   align-items: center;
   gap: 0.5rem;
   padding: 0.35rem 0.7rem;
-  background: rgba(14, 14, 16, 0.72);
-  border: 1px solid rgba(180, 176, 168, 0.25);
+  background: rgba(14, 14, 16, 0.82);
+  border: 1px solid rgba(201, 164, 92, 0.32);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+
+.ch-cutscene-skip--visible {
+  opacity: 0.92;
 }
 
 .ch-cutscene-skip-label {

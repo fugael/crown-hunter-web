@@ -45,7 +45,7 @@ describe('Act I Cinematics (c01_opening, c02_act1_end) & Camp 1 Yarim-Ses (F52-F
     expect(c01Finished).toEqual({ skipped: false, handoffNodeId: 1 });
     expect(c01Voices).toEqual([1.0]);
 
-    // Skip c02_act1_end via 1.2s Space hold
+    // Skip c02_act1_end via 0.60s grace + 1.2s Space hold
     let c02Skipped = false;
     const p2 = createCutscenePlayer(act1EndRaw, {
       onFinish: (res) => {
@@ -53,7 +53,7 @@ describe('Act I Cinematics (c01_opening, c02_act1_end) & Camp 1 Yarim-Ses (F52-F
       },
     });
     p2.start();
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 20; i++) {
       p2.step(0.1, true);
     }
     expect(c02Skipped).toBe(true);
