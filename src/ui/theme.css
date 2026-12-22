@@ -1958,6 +1958,41 @@ body {
   color: var(--color-old-gold);
 }
 
+.ch-lore-reward-item--cyan {
+  color: var(--color-ice-cyan);
+  border-color: rgba(41, 182, 201, 0.48);
+  background: rgba(41, 182, 201, 0.08);
+}
+
+.ch-lore-reward-item--blood {
+  color: var(--color-old-gold);
+  border-color: rgba(184, 29, 36, 0.62);
+  background: rgba(184, 29, 36, 0.16);
+}
+
+.ch-lore-rewards[hidden],
+.ch-lore-replayed-note[hidden],
+.ch-lore-cta[hidden] {
+  display: none;
+}
+
+.ch-lore-replayed-note {
+  margin: 0.4rem 0 0.85rem;
+  font-family: var(--font-lore);
+  font-style: italic;
+  font-size: 1.04rem;
+  color: var(--color-brush-light);
+}
+
+.ch-lore-cta--primary {
+  order: 2;
+  box-shadow: 0 0 12px rgba(201, 164, 92, 0.28);
+}
+
+.ch-lore-cta--secondary {
+  order: 1;
+}
+
 .ch-pause-card {
   width: min(380px, 90vw);
   text-align: center;

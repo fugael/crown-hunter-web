@@ -340,6 +340,16 @@ if (app) {
         }
         if (outcome === 'victory') {
           const result = shell.recordArenaVictory(nodeId);
+          const postSnap = shell.getCampaignSnapshot();
+          const victoryCardOptions = {
+            camp1Unlocked:
+              postSnap.unlockedCampIds.includes(1) &&
+              !postSnap.clearedNodeIds.includes(4),
+            nextNodeUnlocked:
+              nodeId < 4 && postSnap.unlockedNodeIds.includes(nodeId + 1),
+            ironSealCount: postSnap.ironSealCount,
+            maxIronSeals: postSnap.maxIronSeals,
+          };
           controller?.setPaused(true);
           reticle?.setEnabled(false);
           if (nodeId === 4) {
@@ -347,17 +357,17 @@ if (app) {
             playCutsceneScript(act1EndCutsceneRaw, () => {
               shell.setScreen('lore_card');
               activeAudio.enterScene('campaign_map', {
-                hasInfested: shell.getCampaignSnapshot().infestedNodeIds.length > 0,
+                hasInfested: postSnap.infestedNodeIds.length > 0,
               });
               activeAudio.setOverlayDucking(true);
-              loreCardUI?.showVictory(result);
+              loreCardUI?.showVictory(result, victoryCardOptions);
             });
           } else {
             activeAudio.enterScene('campaign_map', {
-              hasInfested: shell.getCampaignSnapshot().infestedNodeIds.length > 0,
+              hasInfested: postSnap.infestedNodeIds.length > 0,
             });
             activeAudio.setOverlayDucking(true);
-            loreCardUI?.showVictory(result);
+            loreCardUI?.showVictory(result, victoryCardOptions);
           }
         } else {
           const defeat = shell.recordArenaDefeat(nodeId);
@@ -482,6 +492,9 @@ if (app) {
       },
       onNextNode: (nextNodeId) => {
         enterArenaNode(nextNodeId);
+      },
+      onOpenCamp: () => {
+        openCamp();
       },
     });
 
