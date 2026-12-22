@@ -110,6 +110,7 @@ import type {
 } from './schemas/gameDataSchemas';
 
 export const BOSS_PARRY_THREAT_ID = -999;
+export const QUICK_SWAP_RECOVERY_CAP_SEC = 0.15;
 
 export type ArenaOutcome = 'ongoing' | 'victory' | 'defeat';
 
@@ -219,6 +220,8 @@ export interface ArenaSnapshot {
   readonly quiver: QuiverState;
   readonly charge: BowChargeState;
   readonly activeBowId: BowId;
+  readonly recoveryLockRemainingSec: number;
+  readonly recoveryLockRatio: number;
   readonly disruptor: DisruptorState;
   readonly focusAndParry: FocusAndParryState;
   readonly wind: WindState;
@@ -441,6 +444,26 @@ export function createArenaSimulation(
       : null;
   let bossHasSpawned = false;
   let notifiedDrawSoundThisDraw = false;
+  let globalRecoveryRemainingSec = 0;
+  let recoveryLockTotalSec = 0;
+  let queuedDraw = false;
+  const bowSpecificLockSec: Record<BowId, number> = {
+    hunter: 0,
+    willow: 0,
+    bone: 0,
+  };
+
+  const getEffectiveRecoveryLockSec = (): number => {
+    const activeId = bowInventory.getActiveBowId();
+    const raw = Math.max(globalRecoveryRemainingSec, bowSpecificLockSec[activeId]);
+    return raw > 1e-9 ? raw : 0;
+  };
+
+  const getRecoveryLockRatio = (): number => {
+    const rem = getEffectiveRecoveryLockSec();
+    if (rem <= 0 || recoveryLockTotalSec <= 1e-9) return 0;
+    return Math.max(0, Math.min(1, rem / recoveryLockTotalSec));
+  };
 
   const notifyBossSound = (source: BlindBellSoundSource): void => {
     if (!blindBellBoss || !bossHasSpawned) return;
@@ -626,17 +649,24 @@ export function createArenaSimulation(
   const beginDraw = (): boolean => {
     if (outcome !== 'ongoing' || hunterHealth.getState().isDead) return false;
     if (!quiver.canShootNow()) return false;
+    if (getEffectiveRecoveryLockSec() > 0) {
+      queuedDraw = true;
+      return false;
+    }
+    queuedDraw = false;
     notifiedDrawSoundThisDraw = false;
     bowCharge.beginDraw(bowInventory.getActiveBow().fullDrawTimeSec);
     return true;
   };
 
   const cancelDraw = (): void => {
+    queuedDraw = false;
     notifiedDrawSoundThisDraw = false;
     bowCharge.cancelDraw();
   };
 
   const releaseShot = (): boolean => {
+    queuedDraw = false;
     if (outcome !== 'ongoing' || hunterHealth.getState().isDead) return false;
     const releaseResult = bowCharge.release();
     if (!releaseResult) return false;
@@ -774,6 +804,11 @@ export function createArenaSimulation(
       isParryShot: parryResult.isParryShot,
       quality: releaseResult.quality,
     });
+    if (bow.recoveryLockSec > 0) {
+      globalRecoveryRemainingSec = bow.recoveryLockSec;
+      bowSpecificLockSec[bow.id] = bow.recoveryLockSec;
+      recoveryLockTotalSec = bow.recoveryLockSec;
+    }
     notifiedDrawSoundThisDraw = false;
     notifyBossSound('shot');
     return true;
@@ -827,7 +862,17 @@ export function createArenaSimulation(
     return true;
   };
 
-  const selectBow = (id: BowId): boolean => bowInventory.selectBow(id);
+  const selectBow = (id: BowId): boolean => {
+    const prevBowId = bowInventory.getActiveBowId();
+    const changed = bowInventory.selectBow(id);
+    if (changed && id !== prevBowId) {
+      globalRecoveryRemainingSec = Math.min(
+        globalRecoveryRemainingSec,
+        QUICK_SWAP_RECOVERY_CAP_SEC,
+      );
+    }
+    return changed;
+  };
 
   const setFocusActive = (active: boolean): boolean => {
     if (active) return parryAndFocus.beginFocus();
@@ -850,6 +895,23 @@ export function createArenaSimulation(
     }
 
     const wind = hazardSystem.step(dt);
+    if (globalRecoveryRemainingSec > 0) {
+      globalRecoveryRemainingSec = Math.max(0, globalRecoveryRemainingSec - dt);
+      if (globalRecoveryRemainingSec <= 1e-9) globalRecoveryRemainingSec = 0;
+    }
+    for (const key of ['hunter', 'willow', 'bone'] as const) {
+      if (bowSpecificLockSec[key] > 0) {
+        bowSpecificLockSec[key] = Math.max(0, bowSpecificLockSec[key] - dt);
+        if (bowSpecificLockSec[key] <= 1e-9) bowSpecificLockSec[key] = 0;
+      }
+    }
+    if (queuedDraw && getEffectiveRecoveryLockSec() === 0) {
+      queuedDraw = false;
+      if (!bowCharge.getState().isDrawing && quiver.canShootNow()) {
+        notifiedDrawSoundThisDraw = false;
+        bowCharge.beginDraw(bowInventory.getActiveBow().fullDrawTimeSec);
+      }
+    }
     const chargeState = bowCharge.step(dt);
     if (
       chargeState.isDrawing &&
@@ -1615,6 +1677,12 @@ export function createArenaSimulation(
     blindBellBoss?.reset();
     bossHasSpawned = false;
     notifiedDrawSoundThisDraw = false;
+    globalRecoveryRemainingSec = 0;
+    recoveryLockTotalSec = 0;
+    queuedDraw = false;
+    bowSpecificLockSec.hunter = 0;
+    bowSpecificLockSec.willow = 0;
+    bowSpecificLockSec.bone = 0;
   };
 
   const getSnapshot = (): ArenaSnapshot => {
@@ -1642,6 +1710,8 @@ export function createArenaSimulation(
       quiver: quiver.getState(),
       charge: bowCharge.getState(),
       activeBowId: bowInventory.getActiveBowId(),
+      recoveryLockRemainingSec: getEffectiveRecoveryLockSec(),
+      recoveryLockRatio: getRecoveryLockRatio(),
       disruptor: disruptor.getState(),
       focusAndParry: parryAndFocus.getState(),
       wind: hazardSystem.getWindState(),
