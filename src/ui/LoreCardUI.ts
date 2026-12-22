@@ -80,7 +80,8 @@ export function createLoreCardUI(
     const res = currentResult;
     const spec = CAMPAIGN_NODE_SPECS.find((n) => n.nodeId === res.nodeId);
 
-    bannerEl.textContent = t('lore.victoryBanner');
+    bannerEl.textContent =
+      res.nodeId === 4 ? t('c02.act1Complete') : t('lore.victoryBanner');
     nodeTitleEl.textContent = `${res.nodeId}. ${t(
       `node.${res.nodeId}.name` as TranslationKey,
     )}`;
@@ -149,8 +150,10 @@ export function createLoreCardUI(
     }
 
     mapBtn.textContent = t('lore.continueMap');
+    mapBtn.classList.toggle('ch-btn--gold', res.nodeId === 4 || res.nodeId >= 12);
     nextBtn.textContent = t('lore.nextNode');
-    nextBtn.hidden = res.nodeId >= 12;
+    // M-GATE 2 Act I demo lock: Node 4 concludes Act I and returns to Map instead of entering stub Node 5
+    nextBtn.hidden = res.nodeId === 4 || res.nodeId >= 12;
   };
 
   const unsubLocale = subscribeLocale(render);

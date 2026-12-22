@@ -3,8 +3,13 @@ import { createArenaSimulation } from '../../src/core/ArenaSimulation';
 import {
   BLIND_BELL_DEAFENED_DAMAGE_MULT,
   BLIND_BELL_DEAFENED_DURATION_SEC,
+  BLIND_BELL_DIVE_DURATION_SEC,
   BLIND_BELL_MAX_HP,
+  BLIND_BELL_PENDULUM_LENGTH,
+  BLIND_BELL_PHASE2_DIVE_SPEED,
+  BLIND_BELL_PHASE2_MAX_MINIONS,
   BLIND_BELL_PHASE2_MINION_COUNT,
+  BLIND_BELL_PIVOT_OFFSET_Y,
   createBlindBellBoss,
 } from '../../src/core/ai/bosses/BlindBellBoss';
 import {
@@ -173,5 +178,86 @@ describe('Boss I — Blind Bell (Kör Çan) Core AI & Arena Integration (F55)', 
     expect(phase2Entered).toBe(true);
     expect(bossDied).toBe(true);
     expect(sim.getSnapshot().boss?.state).toBe('dead');
+  });
+
+  it('matches bell hitbox sway math, scales Phase 2 timeToImpactSec by diveSpeed, caps Phase 2 minions at 4, and prevents Disruptor from triggering sound_lock (P1-6/7/8)', () => {
+    const boss = createBlindBellBoss({ anchorX: 5.6, anchorY: 4.5, facingX: -1 });
+    boss.spawn();
+    const hunterPos = { x: -5.2, y: 1.15 };
+
+    // P1-6: world bell position matches pendulum pivot + length exactly for both facing directions
+    for (let i = 0; i < 12; i++) boss.step(0.05, hunterPos);
+    const snap = boss.getSnapshot();
+    const expectedBellX = snap.x + Math.sin(snap.bellSwayRad) * BLIND_BELL_PENDULUM_LENGTH;
+    const expectedBellY =
+      snap.y +
+      BLIND_BELL_PIVOT_OFFSET_Y -
+      Math.cos(snap.bellSwayRad) * BLIND_BELL_PENDULUM_LENGTH;
+    expect(snap.bellX).toBeCloseTo(expectedBellX, 6);
+    expect(snap.bellY).toBeCloseTo(expectedBellY, 6);
+    // Rig rotates by bellSwayRad * facingX under root.scale.x = facingX => identical world X
+    const rigWorldBellX =
+      snap.x +
+      snap.facingX *
+        Math.sin(snap.bellSwayRad * snap.facingX) *
+        BLIND_BELL_PENDULUM_LENGTH;
+    expect(rigWorldBellX).toBeCloseTo(snap.bellX, 6);
+
+    // P1-7: Phase 2 dive timeToImpactSec is divided by BLIND_BELL_PHASE2_DIVE_SPEED (1.15)
+    boss.applyDamage(BLIND_BELL_MAX_HP * 0.55); // Enter Phase 2
+    expect(boss.getSnapshot().phase).toBe(2);
+    boss.notifySoundEvent(hunterPos.x, hunterPos.y, 'draw_creak');
+    for (let i = 0; i < 30; i++) {
+      boss.step(0.05, hunterPos);
+      if (boss.getSnapshot().state === 'lightning_dive') break;
+    }
+    const diveSnap = boss.getSnapshot();
+    expect(diveSnap.state).toBe('lightning_dive');
+    const expectedRemaining =
+      ((1 - diveSnap.diveProgress) * BLIND_BELL_DIVE_DURATION_SEC) /
+      BLIND_BELL_PHASE2_DIVE_SPEED;
+    expect(diveSnap.timeToImpactSec).toBeCloseTo(expectedRemaining, 5);
+
+    // P1-8a: Firing Disruptor does NOT trigger boss:sound_lock
+    const sim = createArenaSimulation({
+      seed: 707,
+      bowsConfig,
+      crowsConfig,
+      encounter: makeBlindBellEncounter(),
+      hunterOrigin: { x: 0, y: 3.15 },
+      initialUnlockedBows: ['hunter', 'bone'],
+      initiallyUnlockDisruptor: true,
+      spawnBossImmediately: true,
+    });
+    const locks: string[] = [];
+    sim.events.on('boss:sound_lock', (e) => locks.push(e.source));
+    sim.stepFixedTick();
+    // Aim away into open air so Disruptor misses and we isolate sound_lock reaction only
+    expect(sim.fireDisruptor(Math.PI)).toBe(true);
+    for (let i = 0; i < 20; i++) sim.stepFixedTick();
+    expect(locks).toEqual([]);
+
+    // P1-8b: Phase 2 bell toll minion summons are capped at BLIND_BELL_PHASE2_MAX_MINIONS (4)
+    const bNow = sim.getSnapshot().boss!;
+    sim.selectBow('bone');
+    // Deal >=130 raw damage to push boss into Phase 2 without killing it
+    for (let shot = 0; shot < 4 && (sim.getSnapshot().boss?.phase ?? 1) === 1; shot++) {
+      sim.beginDraw();
+      for (let i = 0; i < 65; i++) sim.stepFixedTick();
+      const target = sim.getSnapshot().boss!;
+      sim.setAimAngle(Math.atan2(target.y - 3.15, target.x - 0) + 0.04);
+      sim.releaseShot();
+      for (let i = 0; i < 25; i++) sim.stepFixedTick();
+    }
+    expect(sim.getSnapshot().boss?.phase).toBe(2);
+    expect(bNow.active).toBe(true);
+
+    let maxObservedCrows = 0;
+    for (let i = 0; i < 900; i++) {
+      sim.stepFixedTick();
+      if (sim.getSnapshot().outcome !== 'ongoing') break;
+      maxObservedCrows = Math.max(maxObservedCrows, sim.getSnapshot().crows.length);
+    }
+    expect(maxObservedCrows).toBeLessThanOrEqual(BLIND_BELL_PHASE2_MAX_MINIONS);
   });
 });

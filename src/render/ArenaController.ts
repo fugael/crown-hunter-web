@@ -6,6 +6,7 @@ import type {
 import {
   type ArenaSimulation,
   type ArenaSnapshot,
+  BOSS_PARRY_THREAT_ID,
   createArenaSimulation,
 } from '../core/ArenaSimulation';
 import type { EmbeddedArrowRecord } from '../core/combat/EmbeddedArrowSystem';
@@ -73,12 +74,18 @@ export interface ArenaControllerOptions {
   onWhisper?: WhisperCallback;
   onOutcome?: (event: { nodeId: number; outcome: 'victory' | 'defeat' }) => void;
   onRelicRecovered?: (relicId: string) => void;
+  onRetryRequested?: (nodeId: number) => void;
+}
+
+export function canTriggerRetryKey(outcome: string, paused: boolean): boolean {
+  return !paused && outcome === 'defeat';
 }
 
 export interface ArenaController {
   start(): Promise<void>;
   update(rawDt: number): void;
   switchNode(nodeId: number, context?: ArenaLaunchContext): void;
+  getCurrentNodeId(): number;
   selectBow(bowId: BowId): void;
   setPaused(paused: boolean): void;
   setScreenShakeIntensity(scale: number): void;
@@ -327,6 +334,23 @@ export function createArenaController(
     simulation.setShotOrigin(tmpMuzzle.x, tmpMuzzle.y);
   };
 
+  const resolveHitPosition = (
+    targetId: number,
+    fallbackX: number,
+    fallbackY: number,
+    preferBell = false,
+  ): { x: number; y: number } => {
+    if (targetId === BOSS_PARRY_THREAT_ID) {
+      const boss = simulation?.getSnapshot().boss;
+      if (boss) {
+        return preferBell
+          ? { x: boss.bellX, y: boss.bellY }
+          : { x: boss.x, y: boss.y };
+      }
+    }
+    return lastCrowPositions.get(targetId) ?? { x: fallbackX, y: fallbackY };
+  };
+
   const attachEventJuice = (sim: ArenaSimulation): void => {
     clearSimulationSubscriptions();
 
@@ -356,7 +380,7 @@ export function createArenaController(
 
     simUnsubscribes.push(
       sim.events.on('arrow:hit', (e) => {
-        const pos = lastCrowPositions.get(e.targetId) ?? { x: 0, y: 1.5 };
+        const pos = resolveHitPosition(e.targetId, 0, 1.5, e.zone === 'head');
         const crowRig = crowRigs.get(e.targetId);
 
         if (e.ricocheted) {
@@ -383,8 +407,12 @@ export function createArenaController(
           vfxPool.spawnSparks(pos.x, pos.y, 7, PAPER_WHITE_HEX);
         }
 
-        crowRig?.triggerHitFlash(PAPER_WHITE_HEX, 0.055);
-        crowRig?.triggerHitFlinch(Math.max(0.45, e.knockbackApplied));
+        if (e.targetId === BOSS_PARRY_THREAT_ID) {
+          blindBellRig?.triggerHitFlash(PAPER_WHITE_HEX, 0.06);
+        } else {
+          crowRig?.triggerHitFlash(PAPER_WHITE_HEX, 0.055);
+          crowRig?.triggerHitFlinch(Math.max(0.45, e.knockbackApplied));
+        }
 
         if (e.armorBroken || e.isCrit || e.zone === 'head') {
           shakeIntensity = Math.max(shakeIntensity, 0.14);
@@ -396,7 +424,16 @@ export function createArenaController(
 
     simUnsubscribes.push(
       sim.events.on('disruptor:impact', (e) => {
-        const pos = lastCrowPositions.get(e.primaryTargetId) ?? { x: 0, y: 1.5 };
+        if (e.primaryTargetId === BOSS_PARRY_THREAT_ID && e.triggeredPinShatter) {
+          // boss:deafened emits the centered bell shatter shockwave/sparks/flash
+          return;
+        }
+        const pos = resolveHitPosition(
+          e.primaryTargetId,
+          0,
+          1.5,
+          e.primaryTargetId === BOSS_PARRY_THREAT_ID,
+        );
         crowRigs.get(e.primaryTargetId)?.triggerHitFlash(ICE_CYAN_HEX, 0.11);
         if (e.triggeredPinShatter) {
           vfxPool.spawnShockwave(pos.x, pos.y, 3.5, ICE_CYAN_HEX);
@@ -425,10 +462,11 @@ export function createArenaController(
 
     simUnsubscribes.push(
       sim.events.on('parry:triggered', (e) => {
-        const pos = lastCrowPositions.get(e.threatId) ?? {
-          x: hunterOriginX + currentFacingX * 1.4,
-          y: hunterOriginY,
-        };
+        const pos = resolveHitPosition(
+          e.threatId,
+          hunterOriginX + currentFacingX * 1.4,
+          hunterOriginY,
+        );
         flashFramesRemaining = Math.max(flashFramesRemaining, 2);
         vfxPool.spawnShockwave(pos.x, pos.y, 2.2, OLD_GOLD_HEX);
         shakeIntensity = Math.max(shakeIntensity, 0.24);
@@ -746,8 +784,15 @@ export function createArenaController(
           simulation?.setFocusActive(active);
         },
         onRetry: () => {
-          if (paused) return;
-          retry();
+          if (!simulation) return;
+          if (!canTriggerRetryKey(simulation.getSnapshot().outcome, paused)) {
+            return;
+          }
+          if (options.onRetryRequested) {
+            options.onRetryRequested(currentNodeId);
+          } else {
+            retry();
+          }
         },
       },
     );
@@ -958,6 +1003,7 @@ export function createArenaController(
     start,
     update,
     switchNode,
+    getCurrentNodeId: () => currentNodeId,
     selectBow,
     setPaused: (nextPaused: boolean) => {
       paused = nextPaused;

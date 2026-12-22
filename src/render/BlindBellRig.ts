@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import type { BlindBellSnapshot } from '../core/ai/bosses/BlindBellBoss';
+import {
+  BLIND_BELL_PENDULUM_LENGTH,
+  BLIND_BELL_PIVOT_OFFSET_Y,
+  type BlindBellSnapshot,
+} from '../core/ai/bosses/BlindBellBoss';
 
 export interface BlindBellRig {
   readonly root: THREE.Group;
@@ -93,6 +97,20 @@ export function createBlindBellRig(): BlindBellRig {
     side: THREE.DoubleSide,
     depthWrite: false,
   });
+  const parryGlintMat = new THREE.MeshBasicMaterial({
+    color: OLD_GOLD_HEX,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const parryCoreMat = new THREE.MeshBasicMaterial({
+    color: PAPER_WHITE_HEX,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
 
   materials.push(
     bodyMat,
@@ -102,6 +120,8 @@ export function createBlindBellRig(): BlindBellRig {
     soundRingMat,
     deafenRingMat,
     bellGlintMat,
+    parryGlintMat,
+    parryCoreMat,
   );
 
   // Raven torso + pale tattered shroud
@@ -132,7 +152,19 @@ export function createBlindBellRig(): BlindBellRig {
   const beakGeo = new THREE.ShapeGeometry(beakShape);
   const beakMesh = new THREE.Mesh(beakGeo, ivoryMat);
   beakMesh.position.z = 0.01;
-  headGroup.add(headMesh, blindfoldMesh, beakMesh);
+
+  // Gold-white Sekiro-style Parry glint on the blindfolded head during the 0.30s dive window
+  const parryRingGeo = new THREE.RingGeometry(0.18, 0.34, 16);
+  const parryRing = new THREE.Mesh(parryRingGeo, parryGlintMat);
+  parryRing.position.set(0.24, 0.06, 0.03);
+  const parryStarGeo = new THREE.PlaneGeometry(1.15, 0.08);
+  const parryStarH = new THREE.Mesh(parryStarGeo, parryCoreMat);
+  parryStarH.position.set(0.24, 0.06, 0.035);
+  const parryStarV = new THREE.Mesh(parryStarGeo, parryCoreMat);
+  parryStarV.position.set(0.24, 0.06, 0.035);
+  parryStarV.rotation.z = Math.PI * 0.5;
+
+  headGroup.add(headMesh, blindfoldMesh, beakMesh, parryRing, parryStarH, parryStarV);
 
   // Towering tattered left/right wings
   const leftWingPivot = new THREE.Group();
@@ -147,9 +179,9 @@ export function createBlindBellRig(): BlindBellRig {
   const rightWing = new THREE.Mesh(rightWingGeo, bodyMat);
   rightWingPivot.add(rightWing);
 
-  // Swinging Cracked Bronze Bell hanging beneath talons
+  // Swinging Cracked Bronze Bell hanging beneath talons (exact parity with BlindBellBoss hitbox)
   const bellPivot = new THREE.Group();
-  bellPivot.position.set(0, -0.58, 0.03);
+  bellPivot.position.set(0, BLIND_BELL_PIVOT_OFFSET_Y, 0.03);
 
   const chainGeo = new THREE.PlaneGeometry(0.09, 0.52);
   const chainMesh = new THREE.Mesh(chainGeo, goldTrimMat);
@@ -157,7 +189,7 @@ export function createBlindBellRig(): BlindBellRig {
 
   const bellBodyGeo = buildBellBodyGeometry();
   const bellMesh = new THREE.Mesh(bellBodyGeo, bronzeMat);
-  bellMesh.position.y = -0.78;
+  bellMesh.position.y = -BLIND_BELL_PENDULUM_LENGTH;
 
   const crackGeo = new THREE.PlaneGeometry(0.07, 0.62);
   const crackMesh = new THREE.Mesh(crackGeo, bodyMat);
@@ -189,6 +221,8 @@ export function createBlindBellRig(): BlindBellRig {
     headGeo,
     blindfoldGeo,
     beakGeo,
+    parryRingGeo,
+    parryStarGeo,
     leftWingGeo,
     rightWingGeo,
     chainGeo,
@@ -238,8 +272,8 @@ export function createBlindBellRig(): BlindBellRig {
     leftWingPivot.rotation.z = wingAngle;
     rightWingPivot.rotation.z = -wingAngle;
 
-    // Swinging cracked bronze bell
-    bellPivot.rotation.z = snapshot.bellSwayRad;
+    // Swinging cracked bronze bell (compensate root.scale.x mirror so world X matches hitbox)
+    bellPivot.rotation.z = snapshot.bellSwayRad * snapshot.facingX;
     bellGlintMat.opacity =
       snapshot.state === 'deafened'
         ? 0.92
@@ -247,6 +281,23 @@ export function createBlindBellRig(): BlindBellRig {
     bellGlintMat.color.setHex(
       snapshot.state === 'bell_tolling' ? OLD_GOLD_HEX : ICE_CYAN_HEX,
     );
+
+    // Parry window glint (sharp gold-white flash during final 0.30s of lightning dive)
+    const inParryWindow =
+      snapshot.state === 'lightning_dive' &&
+      snapshot.timeToImpactSec > 0 &&
+      snapshot.timeToImpactSec <= 0.3;
+    if (inParryWindow) {
+      const pulse = 0.8 + Math.sin(flapTime * 36) * 0.2;
+      parryGlintMat.opacity = 0.95;
+      parryCoreMat.opacity = 0.98;
+      parryRing.scale.setScalar(1.0 + pulse * 0.45);
+      parryStarH.scale.setScalar(0.85 + pulse * 0.4);
+      parryStarV.scale.setScalar(0.85 + pulse * 0.4);
+    } else {
+      parryGlintMat.opacity = 0;
+      parryCoreMat.opacity = 0;
+    }
 
     // Crimson acoustic wave when locked onto hunter sound
     if (snapshot.state === 'sound_lock' || snapshot.state === 'bell_tolling') {

@@ -1,4 +1,8 @@
-import type { ArenaSimulation, ArenaSnapshot } from '../core/ArenaSimulation';
+import {
+  type ArenaSimulation,
+  type ArenaSnapshot,
+  BOSS_PARRY_THREAT_ID,
+} from '../core/ArenaSimulation';
 import voicesRaw from '../data/voices.json';
 import {
   type AmbienceController,
@@ -70,8 +74,10 @@ export function createArenaAudioBridge(
 
   let currentNodeId = 1;
   let currentScene: AudioScene = 'main_menu';
+  let isPaused = false;
   let mapHasInfested = false;
   let hunterPan = -0.38;
+  let lastBossX = 5.6;
   let activeWhisperCb: WhisperCallback | undefined;
   let whisperCooldownSec = 0;
   let whisperSeq = 0;
@@ -166,6 +172,7 @@ export function createArenaAudioBridge(
 
   const setPaused = (paused: boolean): void => {
     if (disposed) return;
+    isPaused = paused;
     ambience.setPaused(paused);
     if (paused) {
       sfx.stopDrawCreak();
@@ -175,7 +182,7 @@ export function createArenaAudioBridge(
   const stepGlobalAudio = (dt: number): void => {
     if (disposed) return;
     const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.25) : 0;
-    if (currentScene !== 'arena') {
+    if (currentScene !== 'arena' || isPaused) {
       ambience.stepAmbient(safeDt);
     }
 
@@ -239,7 +246,11 @@ export function createArenaAudioBridge(
 
     activeUnsubs.push(
       sim.events.on('arrow:hit', (e) => {
-        const pan = worldXToStereoPan(lastCrowX.get(e.targetId) ?? 2.0);
+        const targetX =
+          e.targetId === BOSS_PARRY_THREAT_ID
+            ? lastBossX
+            : (lastCrowX.get(e.targetId) ?? 2.0);
+        const pan = worldXToStereoPan(targetX);
         if (e.ricocheted) {
           sfx.play('arrow_ricochet', { pan });
           return;
@@ -257,7 +268,11 @@ export function createArenaAudioBridge(
 
     activeUnsubs.push(
       sim.events.on('disruptor:impact', (e) => {
-        const pan = worldXToStereoPan(lastCrowX.get(e.primaryTargetId) ?? 2.0);
+        const targetX =
+          e.primaryTargetId === BOSS_PARRY_THREAT_ID
+            ? lastBossX
+            : (lastCrowX.get(e.primaryTargetId) ?? 2.0);
+        const pan = worldXToStereoPan(targetX);
         if (e.triggeredPinShatter) {
           sfx.play('pin_shatter', { pan });
         } else {
@@ -297,6 +312,7 @@ export function createArenaAudioBridge(
 
     activeUnsubs.push(
       sim.events.on('boss:spawned', (e) => {
+        lastBossX = e.x;
         const pan = worldXToStereoPan(e.x);
         sfx.play('boss_bell_toll', { volumeScale: 1.15, pan });
         triggerWhisper('last_crow_death', true, undefined, undefined, pan);
@@ -305,7 +321,7 @@ export function createArenaAudioBridge(
 
     activeUnsubs.push(
       sim.events.on('boss:bell_toll', () => {
-        sfx.play('boss_bell_toll', { volumeScale: 1.0, pan: 0.25 });
+        sfx.play('boss_bell_toll', { volumeScale: 1.0, pan: worldXToStereoPan(lastBossX) });
       }),
     );
 
@@ -320,6 +336,7 @@ export function createArenaAudioBridge(
 
     activeUnsubs.push(
       sim.events.on('boss:deafened', (e) => {
+        lastBossX = e.x;
         sfx.play('boss_bell_deafen', {
           volumeScale: 1.15,
           pan: worldXToStereoPan(e.x),
@@ -329,13 +346,15 @@ export function createArenaAudioBridge(
 
     activeUnsubs.push(
       sim.events.on('boss:phase_changed', () => {
-        sfx.play('boss_bell_toll', { volumeScale: 1.25, pan: 0.2 });
-        triggerWhisper('last_crow_death', true, undefined, undefined, 0.2);
+        const pan = worldXToStereoPan(lastBossX);
+        sfx.play('boss_bell_toll', { volumeScale: 1.25, pan });
+        triggerWhisper('last_crow_death', true, undefined, undefined, pan);
       }),
     );
 
     activeUnsubs.push(
       sim.events.on('boss:died', (e) => {
+        lastBossX = e.x;
         sfx.play('boss_bell_deafen', {
           volumeScale: 1.2,
           pan: worldXToStereoPan(e.x),
@@ -355,9 +374,12 @@ export function createArenaAudioBridge(
       whisperCooldownSec = Math.max(0, whisperCooldownSec - safeDt);
     }
 
-    // Track crow world X for accurate stereo panning
+    // Track crow & boss world X for accurate stereo panning
     for (const crow of snapshot.crows) {
       lastCrowX.set(crow.id, crow.x);
+    }
+    if (snapshot.boss) {
+      lastBossX = snapshot.boss.x;
     }
 
     // 1. Bow draw creak (real wood creak loop, panned to hunter side)

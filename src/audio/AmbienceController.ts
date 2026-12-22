@@ -320,10 +320,19 @@ export function createAmbienceController(
 
   const setOverlayDucking = (active: boolean): void => {
     overlayDuckActive = active;
+    if (active) {
+      overlayDuckGain = Math.min(overlayDuckGain, OVERLAY_DUCK_GAIN);
+    }
+    applyMixToWebAudio(0.12);
   };
 
   const setPaused = (nextPaused: boolean): void => {
     paused = nextPaused;
+    if (paused) {
+      ambienceLowpassHz = Math.min(ambienceLowpassHz, PAUSE_LOWPASS_HZ);
+      sfxLowpassHz = Math.min(sfxLowpassHz, PAUSE_LOWPASS_HZ);
+    }
+    applyMixToWebAudio(0.12);
   };
 
   const stepAmbient = (dt: number): void => {

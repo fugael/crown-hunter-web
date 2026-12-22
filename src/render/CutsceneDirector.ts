@@ -119,6 +119,9 @@ export function createCutscenePlayer(
   let finishedEmitted = false;
 
   const layers = new Map<string, CutsceneLayerState>();
+  let activeLayerAsset: string | null = null;
+  let layerOpacityStart = 0;
+  let layerOpacityTarget = 1;
   let camera: CutsceneCameraState = { x: 0, y: 0, z: 1 };
   let camStart: CutsceneCameraState = { x: 0, y: 0, z: 1 };
   let camTarget: CutsceneCameraState = { x: 0, y: 0, z: 1 };
@@ -158,16 +161,26 @@ export function createCutscenePlayer(
 
       switch (cmd.type) {
         case 'showLayer': {
-          layers.set(cmd.asset, {
-            asset: cmd.asset,
-            zDepth: cmd.zDepth,
-            opacity: cmd.opacity,
-          });
+          const prevOpacity = layers.get(cmd.asset)?.opacity ?? 0;
           commandDurationSec = cmd.durationSec ?? 0;
           if (commandDurationSec <= 0) {
+            layers.set(cmd.asset, {
+              asset: cmd.asset,
+              zDepth: cmd.zDepth,
+              opacity: cmd.opacity,
+            });
+            activeLayerAsset = null;
             commandIndex += 1;
             continue;
           }
+          layers.set(cmd.asset, {
+            asset: cmd.asset,
+            zDepth: cmd.zDepth,
+            opacity: prevOpacity,
+          });
+          activeLayerAsset = cmd.asset;
+          layerOpacityStart = prevOpacity;
+          layerOpacityTarget = cmd.opacity;
           return;
         }
         case 'tweenCamera': {
@@ -314,7 +327,17 @@ export function createCutscenePlayer(
         ? Math.max(0, Math.min(1, commandElapsedSec / commandDurationSec))
         : 1;
 
-    if (cmd.type === 'tweenCamera') {
+    if (cmd.type === 'showLayer' && activeLayerAsset !== null) {
+      const existing = layers.get(activeLayerAsset);
+      if (existing) {
+        const nextOpacity =
+          layerOpacityStart + (layerOpacityTarget - layerOpacityStart) * progress;
+        layers.set(activeLayerAsset, {
+          ...existing,
+          opacity: nextOpacity,
+        });
+      }
+    } else if (cmd.type === 'tweenCamera') {
       const eased = applyEasing(progress, camEasing);
       camera = {
         x: camStart.x + (camTarget.x - camStart.x) * eased,
@@ -326,6 +349,16 @@ export function createCutscenePlayer(
     }
 
     if (progress >= 1 - 1e-9) {
+      if (cmd.type === 'showLayer' && activeLayerAsset !== null) {
+        const existing = layers.get(activeLayerAsset);
+        if (existing) {
+          layers.set(activeLayerAsset, {
+            ...existing,
+            opacity: layerOpacityTarget,
+          });
+        }
+        activeLayerAsset = null;
+      }
       if (cmd.type === 'showSubtitle' || cmd.type === 'playVoice') {
         activeSubtitle = null;
       }

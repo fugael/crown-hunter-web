@@ -5,6 +5,8 @@ import { subscribeLocale, t } from './i18n';
 export interface ArenaHud {
   update(snapshot: ArenaSnapshot): void;
   setVisible(visible: boolean): void;
+  setNodeSelectorVisible(visible: boolean): void;
+  setUnlockedNodeIds(nodeIds: readonly number[] | null): void;
   setDefeatDetails(detailText: string | null): void;
   setUseExternalVictoryCard(enabled: boolean): void;
   onSelectNode(cb: (nodeId: number) => void): void;
@@ -15,6 +17,14 @@ export interface ArenaHud {
   setMuted(muted: boolean): void;
   showWhisper(text: string, durationSec?: number): void;
   dispose(): void;
+}
+
+export function isHudNodeUnlocked(
+  nodeId: number,
+  unlockedNodeIds: readonly number[] | null,
+): boolean {
+  if (unlockedNodeIds === null) return true;
+  return unlockedNodeIds.includes(nodeId);
 }
 
 const NODE_IDS = [1, 2, 3, 4] as const;
@@ -45,6 +55,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   let returnMapCb: (() => void) | null = null;
   let toggleMuteCb: (() => void) | null = null;
   let useExternalVictoryCard = false;
+  let unlockedNodeIds: readonly number[] | null = null;
   let isMuted = false;
   let whisperHideTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -54,6 +65,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     btn.className = 'ch-hud-node-btn';
     btn.textContent = `D${nodeId}`;
     btn.addEventListener('click', () => {
+      if (btn.disabled || !isHudNodeUnlocked(nodeId, unlockedNodeIds)) return;
       selectNodeCb?.(nodeId);
     });
     nodeRow.append(btn);
@@ -294,6 +306,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     currentNodeId = snapshot.wave.nodeId;
     for (const [nodeId, btn] of nodeButtons) {
       btn.classList.toggle('ch-hud-node-btn--active', nodeId === currentNodeId);
+      btn.disabled = !isHudNodeUnlocked(nodeId, unlockedNodeIds);
     }
 
     const waveDisplay = Math.min(
@@ -515,6 +528,17 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     root.hidden = !visible;
   };
 
+  const setNodeSelectorVisible = (visible: boolean): void => {
+    nodeRow.hidden = !visible;
+  };
+
+  const setUnlockedNodeIds = (nextIds: readonly number[] | null): void => {
+    unlockedNodeIds = nextIds ? [...nextIds] : null;
+    for (const [nodeId, btn] of nodeButtons) {
+      btn.disabled = !isHudNodeUnlocked(nodeId, unlockedNodeIds);
+    }
+  };
+
   const setDefeatDetails = (detailText: string | null): void => {
     if (detailText) {
       outcomeDetail.hidden = false;
@@ -532,6 +556,8 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   return {
     update,
     setVisible,
+    setNodeSelectorVisible,
+    setUnlockedNodeIds,
     setDefeatDetails,
     setUseExternalVictoryCard,
     onSelectNode: (cb) => {

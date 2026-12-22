@@ -103,6 +103,7 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
   let clipCursor = 0;
   let preloaded = false;
   let disposed = false;
+  const cleanupTimers = new Set<ReturnType<typeof setTimeout>>();
 
   const preload = async (): Promise<void> => {
     if (disposed || preloaded) return;
@@ -126,6 +127,47 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
 
     const now = ctx.currentTime;
     const clampedPan = Math.max(-1, Math.min(1, pan));
+    const nodesToDisconnect: AudioNode[] = [];
+    let feedbackNode: GainNode | null = null;
+    let cleaned = false;
+    let cleanupTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const disconnectAll = (): void => {
+      if (cleaned) return;
+      cleaned = true;
+      if (cleanupTimer !== null) {
+        clearTimeout(cleanupTimer);
+        cleanupTimers.delete(cleanupTimer);
+        cleanupTimer = null;
+      }
+      if (feedbackNode) {
+        try {
+          feedbackNode.gain.setValueAtTime(0, ctx.currentTime);
+        } catch {
+          // AudioContext may already be closed
+        }
+      }
+      for (const node of nodesToDisconnect) {
+        try {
+          node.disconnect();
+        } catch {
+          // Already detached
+        }
+      }
+      nodesToDisconnect.length = 0;
+    };
+
+    const scheduleCleanup = (delayMs: number): void => {
+      if (cleaned) return;
+      if (cleanupTimer !== null) {
+        clearTimeout(cleanupTimer);
+        cleanupTimers.delete(cleanupTimer);
+      }
+      cleanupTimer = setTimeout(() => {
+        disconnectAll();
+      }, Math.max(0, Math.round(delayMs)));
+      cleanupTimers.add(cleanupTimer);
+    };
 
     // Shared output panner + 2–5 kHz harshness de-esser
     const deEsser = ctx.createBiquadFilter();
@@ -133,6 +175,7 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
     deEsser.frequency.value = CROW_DSP_DEESSER_HZ;
     deEsser.Q.value = 1.4;
     deEsser.gain.value = CROW_DSP_DEESSER_GAIN_DB;
+    nodesToDisconnect.push(deEsser);
 
     let outNode: AudioNode = deEsser;
     if (typeof ctx.createStereoPanner === 'function') {
@@ -140,6 +183,7 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
       panner.pan.setValueAtTime(clampedPan, now);
       deEsser.connect(panner);
       outNode = panner;
+      nodesToDisconnect.push(panner);
     }
     outNode.connect(dest);
 
@@ -149,10 +193,21 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
       revSend.gain.value = 0.22;
       outNode.connect(revSend);
       revSend.connect(engine.reverbSendBus);
+      nodesToDisconnect.push(revSend);
     }
+
+    let pendingSources = 0;
+    const onSourceEnded = (): void => {
+      pendingSources = Math.max(0, pendingSources - 1);
+      if (pendingSources === 0) {
+        // Wait ~1.5s for echo/feedback tail to decay before disconnecting graph
+        scheduleCleanup(1500);
+      }
+    };
 
     // 1. Dry path (clean unshifted recording)
     if (mix.dryGain > 0.005) {
+      pendingSources += 1;
       const drySrc = ctx.createBufferSource();
       drySrc.buffer = buffer;
       drySrc.playbackRate.value = mix.dryPlaybackRate;
@@ -162,11 +217,14 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
 
       drySrc.connect(dryGain);
       dryGain.connect(deEsser);
+      drySrc.onended = onSourceEnded;
+      nodesToDisconnect.push(drySrc, dryGain);
       drySrc.start(now);
     }
 
     // 2. Wet path (BandPass 1100 Hz Q=2.8 -> Soft WaveShaper -> Pitch Shift -> Valley Echo)
     if (mix.wetGain > 0.005) {
+      pendingSources += 1;
       const wetSrc = ctx.createBufferSource();
       wetSrc.buffer = buffer;
       wetSrc.playbackRate.value = mix.wetPlaybackRate;
@@ -188,6 +246,7 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
 
       const feedback = ctx.createGain();
       feedback.gain.value = CROW_DSP_ECHO_FEEDBACK;
+      feedbackNode = feedback;
 
       const echoLp = ctx.createBiquadFilter();
       echoLp.type = 'lowpass';
@@ -208,7 +267,29 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
       echoLp.connect(echoReturn);
       echoReturn.connect(deEsser);
 
+      wetSrc.onended = onSourceEnded;
+      nodesToDisconnect.push(
+        wetSrc,
+        bandpass,
+        shaper,
+        wetGain,
+        delay,
+        feedback,
+        echoLp,
+        echoReturn,
+      );
       wetSrc.start(now);
+    }
+
+    if (pendingSources === 0) {
+      disconnectAll();
+    } else {
+      // Safety fallback in case a browser/mock never fires onended
+      const maxDurationSec =
+        Number.isFinite(buffer.duration) && buffer.duration > 0
+          ? buffer.duration
+          : 2.0;
+      scheduleCleanup(maxDurationSec * 1000 + 2000);
     }
   };
 
@@ -254,6 +335,10 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
 
   const dispose = (): void => {
     disposed = true;
+    for (const timer of cleanupTimers) {
+      clearTimeout(timer);
+    }
+    cleanupTimers.clear();
     raspCurve = null;
   };
 

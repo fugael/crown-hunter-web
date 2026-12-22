@@ -93,4 +93,54 @@ describe('CutsceneDirector / CutscenePlayer (F45)', () => {
     expect(player.getState().status).toBe('skipped');
     expect(finishResult).toEqual({ skipped: true, handoffNodeId: 1 });
   });
+
+  it('tweens showLayer opacity smoothly across durationSec instead of snapping instantly (P2)', () => {
+    const fadeScript = {
+      version: 1,
+      id: 'fade_test',
+      skippable: true,
+      commands: [
+        {
+          type: 'showLayer',
+          asset: '/assets/sprites/lore-000.png',
+          zDepth: -4,
+          opacity: 1,
+          durationSec: 1.0,
+        },
+        {
+          type: 'showLayer',
+          asset: '/assets/sprites/lore-000.png',
+          zDepth: -4,
+          opacity: 0,
+          durationSec: 1.0,
+        },
+      ],
+    };
+
+    const player = createCutscenePlayer(fadeScript);
+    player.start();
+    // Immediately after start, opacity starts at 0 (not snapped to 1)
+    expect(player.getState().layers[0]?.opacity).toBeCloseTo(0, 5);
+
+    // Midpoint of fade-in (step respects 0.25s dt clamp)
+    player.step(0.25, false);
+    player.step(0.25, false);
+    expect(player.getState().layers[0]?.opacity).toBeCloseTo(0.5, 4);
+
+    // Finish fade-in -> starts fade-out from 1.0
+    player.step(0.25, false);
+    player.step(0.25, false);
+    expect(player.getState().layers[0]?.opacity).toBeCloseTo(1.0, 4);
+
+    // Midpoint of fade-out
+    player.step(0.25, false);
+    player.step(0.25, false);
+    expect(player.getState().layers[0]?.opacity).toBeCloseTo(0.5, 4);
+
+    // Complete fade-out
+    player.step(0.25, false);
+    player.step(0.25, false);
+    expect(player.getState().layers[0]?.opacity).toBeCloseTo(0, 4);
+    expect(player.getState().status).toBe('completed');
+  });
 });

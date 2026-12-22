@@ -30,6 +30,7 @@ import {
 } from './ai/FlockMemorySystem';
 import { createSpecialCrowBehaviors } from './ai/SpecialCrowBehaviors';
 import {
+  BLIND_BELL_PHASE2_MAX_MINIONS,
   BLIND_BELL_SOUND_DRAW_THRESHOLD,
   type BlindBellBoss,
   type BlindBellSnapshot,
@@ -107,6 +108,8 @@ import type {
   EncounterProfile,
   RelicsConfig,
 } from './schemas/gameDataSchemas';
+
+export const BOSS_PARRY_THREAT_ID = -999;
 
 export type ArenaOutcome = 'ongoing' | 'victory' | 'defeat';
 
@@ -438,7 +441,6 @@ export function createArenaSimulation(
       : null;
   let bossHasSpawned = false;
   let notifiedDrawSoundThisDraw = false;
-  const BOSS_PARRY_THREAT_ID = -999;
 
   const notifyBossSound = (source: BlindBellSoundSource): void => {
     if (!blindBellBoss || !bossHasSpawned) return;
@@ -822,7 +824,6 @@ export function createArenaSimulation(
       isParryShot: false,
       quality: 'normal',
     });
-    notifyBossSound('shot');
     return true;
   };
 
@@ -906,12 +907,20 @@ export function createArenaSimulation(
         const bossEvents = blindBellBoss.step(dt, hunterOrigin);
         if (bossEvents.tolledBell) {
           const bSnap = blindBellBoss.getSnapshot();
+          const activeCount = crowSystem.getActiveCrows().length;
+          const allowedSummons = Math.max(
+            0,
+            Math.min(
+              bossEvents.summonMinionCount,
+              BLIND_BELL_PHASE2_MAX_MINIONS - activeCount,
+            ),
+          );
           events.emit('boss:bell_toll', {
             bossId: 'blind_bell',
             phase: bSnap.phase,
-            summonedMinions: bossEvents.summonMinionCount,
+            summonedMinions: allowedSummons,
           });
-          for (let m = 0; m < bossEvents.summonMinionCount; m++) {
+          for (let m = 0; m < allowedSummons; m++) {
             const offset = m === 0 ? -1.4 : 1.4;
             spawnCrowAt('carrion', bSnap.x + offset, bSnap.y + 0.6);
           }

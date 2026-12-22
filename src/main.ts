@@ -143,6 +143,26 @@ if (app) {
     };
 
     let isArenaPaused = false;
+    let isSandboxPreview = false;
+
+    const buildPreviewLaunchContext = (nodeId: number): ArenaLaunchContext => ({
+      unlockedBows: nodeId >= 3 ? ['hunter', 'bone'] : ['hunter'],
+      disruptorUnlocked: nodeId >= 2,
+      equippedRelicIds: [],
+      upgradedRelicIds: [],
+      stolenRelicId: null,
+      corruptionLevel: 0,
+    });
+
+    const retryActiveArena = (nodeId?: number): void => {
+      const targetNodeId = nodeId ?? controller?.getCurrentNodeId() ?? 1;
+      hud?.setDefeatDetails(null);
+      controller?.retry(
+        isSandboxPreview
+          ? buildPreviewLaunchContext(targetNodeId)
+          : buildLaunchContext(targetNodeId),
+      );
+    };
 
     const setArenaPaused = (paused: boolean): void => {
       if (isArenaPaused === paused) return;
@@ -163,6 +183,8 @@ if (app) {
       campUI?.hide();
       loreCardUI?.hide();
       pauseMenuUI?.close();
+      notebookUI?.close();
+      settingsModal?.close();
       hud?.setVisible(false);
       reticle?.setEnabled(false);
       activeAudio.setOverlayDucking(false);
@@ -170,6 +192,7 @@ if (app) {
 
     const openMainMenu = (): void => {
       setArenaPaused(false);
+      isSandboxPreview = false;
       cutsceneDirector?.cancel();
       hideAllPrimaryScreens();
       controller?.setPaused(true);
@@ -183,6 +206,7 @@ if (app) {
 
     const openCampaignMap = (): void => {
       setArenaPaused(false);
+      isSandboxPreview = false;
       cutsceneDirector?.cancel();
       hideAllPrimaryScreens();
       controller?.setPaused(true);
@@ -196,6 +220,7 @@ if (app) {
 
     const openCamp = (): void => {
       setArenaPaused(false);
+      isSandboxPreview = false;
       hideAllPrimaryScreens();
       controller?.setPaused(true);
       shell.setScreen('camp');
@@ -203,16 +228,33 @@ if (app) {
       campUI?.show(shell.getCampaignSnapshot());
     };
 
-    const enterArenaNode = (nodeId: number): void => {
+    const enterArenaNode = (nodeId: number, sandboxMode = false): void => {
+      if (!sandboxMode) {
+        const unlocked = shell.getCampaignSnapshot().unlockedNodeIds;
+        if (!unlocked.includes(nodeId)) {
+          return;
+        }
+      }
       setArenaPaused(false);
+      isSandboxPreview = sandboxMode;
       cutsceneDirector?.cancel();
       hideAllPrimaryScreens();
       shell.setScreen('arena');
       activeAudio.enterScene('arena');
       hud?.setDefeatDetails(null);
+      hud?.setUseExternalVictoryCard(!sandboxMode);
+      hud?.setNodeSelectorVisible(sandboxMode);
+      hud?.setUnlockedNodeIds(
+        sandboxMode ? null : shell.getCampaignSnapshot().unlockedNodeIds,
+      );
       hud?.setVisible(true);
       reticle?.setEnabled(true);
-      controller?.switchNode(nodeId, buildLaunchContext(nodeId));
+      controller?.switchNode(
+        nodeId,
+        sandboxMode
+          ? buildPreviewLaunchContext(nodeId)
+          : buildLaunchContext(nodeId),
+      );
       controller?.setPaused(false);
     };
 
@@ -245,9 +287,9 @@ if (app) {
       });
     };
 
-    const playPreludeCutscene = (onCompleteNodeId = 1): void => {
+    const playPreludeCutscene = (onCompleteNodeId = 1, previewOnly = false): void => {
       playCutsceneScript(openingCutsceneRaw, (handoffNodeId) => {
-        enterArenaNode(handoffNodeId ?? onCompleteNodeId);
+        enterArenaNode(handoffNodeId ?? onCompleteNodeId, previewOnly);
       });
     };
 
@@ -267,12 +309,21 @@ if (app) {
       unlockAllForPlaytest: false,
       audio: activeAudio,
       onWhisper: showLocalizedWhisper,
+      onRetryRequested: (nodeId) => {
+        retryActiveArena(nodeId);
+      },
       onSnapshot: (snapshot) => {
         hud?.update(snapshot);
         reticle?.update(snapshot);
       },
       onOutcome: ({ nodeId, outcome }) => {
         if (shell.getScreen() !== 'arena') return;
+        if (isSandboxPreview) {
+          if (outcome === 'defeat') {
+            hud?.setDefeatDetails(t('lore.defeatRetryHint'));
+          }
+          return;
+        }
         if (outcome === 'victory') {
           const result = shell.recordArenaVictory(nodeId);
           controller?.setPaused(true);
@@ -281,6 +332,9 @@ if (app) {
             // F56: Act I Boss I defeated -> seamless Sinematik 2 -> Act I Victory Card & Act II Map
             playCutsceneScript(act1EndCutsceneRaw, () => {
               shell.setScreen('lore_card');
+              activeAudio.enterScene('campaign_map', {
+                hasInfested: shell.getCampaignSnapshot().infestedNodeIds.length > 0,
+              });
               activeAudio.setOverlayDucking(true);
               activeAudio.playPageTurn();
               loreCardUI?.showVictory(result);
@@ -309,6 +363,7 @@ if (app) {
         }
       },
       onRelicRecovered: (relicId) => {
+        if (isSandboxPreview) return;
         shell.recordMidCombatRelicRecovery();
         const relicName = t(`relic.${relicId}.name` as TranslationKey);
         hud?.showWhisper(t('lore.recoveredRelic', { relic: relicName }), 3.4);
@@ -325,10 +380,10 @@ if (app) {
       },
       onNewGame: () => {
         shell.startNewExpedition();
-        playPreludeCutscene(1);
+        playPreludeCutscene(1, false);
       },
       onPlayPrelude: () => {
-        playPreludeCutscene(1);
+        playPreludeCutscene(1, true);
       },
       onOpenSettings: () => {
         settingsModal?.open(shell.getSettings());
@@ -440,20 +495,17 @@ if (app) {
     stage.addEventListener('pointerenter', onUiButtonHover, true);
 
     hud.onSelectNode((nodeId) => {
-      enterArenaNode(nodeId);
+      if (isSandboxPreview) {
+        enterArenaNode(nodeId, true);
+      } else {
+        enterArenaNode(nodeId, false);
+      }
     });
     hud.onSelectBow((bowId) => {
       controller?.selectBow(bowId);
     });
     hud.onRetry(() => {
-      hud?.setDefeatDetails(null);
-      const nodeId = Math.max(
-        1,
-        shell.getCampaignSnapshot().unlockedNodeIds[
-          shell.getCampaignSnapshot().unlockedNodeIds.length - 1
-        ] ?? 1,
-      );
-      controller?.retry(buildLaunchContext(nodeId));
+      retryActiveArena();
     });
     hud.onReturnMap(() => {
       openCampaignMap();
@@ -692,7 +744,7 @@ if (app) {
       btn.className = 'ch-debug-jump-btn';
       btn.textContent = `${nodeId}`;
       btn.addEventListener('click', () => {
-        enterArenaNode(nodeId);
+        enterArenaNode(nodeId, true);
       });
       jumpRow.appendChild(btn);
     }

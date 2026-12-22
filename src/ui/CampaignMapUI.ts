@@ -54,6 +54,12 @@ function getStatusLocaleKey(status: NodeStatus): TranslationKey {
   }
 }
 
+export function canOpenCamp(
+  snapshot: Pick<CampaignSnapshot, 'unlockedCampIds'>,
+): boolean {
+  return snapshot.unlockedCampIds.length > 0;
+}
+
 export function createCampaignMapUI(
   container: HTMLElement,
   callbacks: CampaignMapCallbacks,
@@ -233,8 +239,7 @@ export function createCampaignMapUI(
       count: snap.blackFeathers,
     });
     campBtn.textContent = t('map.openCamp');
-    campBtn.disabled =
-      snap.unlockedCampIds.length === 0 && snap.unlockedRelicIds.length === 0;
+    campBtn.disabled = !canOpenCamp(snap);
     notebookBtn.textContent = unreadNotes
       ? `${t('map.openNotebook')} · ${t('notebook.newBadge')}`
       : t('map.openNotebook');

@@ -12,12 +12,17 @@ export const BLIND_BELL_DEAFENED_DURATION_SEC = 3.0;
 export const BLIND_BELL_DEAFENED_DAMAGE_MULT = 2.0;
 export const BLIND_BELL_BODY_RADIUS = 1.45;
 export const BLIND_BELL_BELL_RADIUS = 0.78;
-export const BLIND_BELL_BELL_OFFSET_Y = -1.35;
+export const BLIND_BELL_PIVOT_OFFSET_Y = -0.58;
+export const BLIND_BELL_PENDULUM_LENGTH = 0.78;
+export const BLIND_BELL_BELL_OFFSET_Y =
+  BLIND_BELL_PIVOT_OFFSET_Y - BLIND_BELL_PENDULUM_LENGTH;
 export const BLIND_BELL_PHASE2_MINION_COUNT = 2;
+export const BLIND_BELL_PHASE2_MAX_MINIONS = 4;
 export const BLIND_BELL_TOLL_INTERVAL_SEC = 4.5;
 export const BLIND_BELL_PHASE2_TOLL_INTERVAL_SEC = 3.8;
 export const BLIND_BELL_SOUND_LOCK_SEC = 0.72;
 export const BLIND_BELL_DIVE_DURATION_SEC = 0.75;
+export const BLIND_BELL_PHASE2_DIVE_SPEED = 1.15;
 export const BLIND_BELL_DAMAGE_TO_HUNTER = 1;
 
 const BOUNDARY_EPSILON = 1e-9;
@@ -127,16 +132,23 @@ export function createBlindBellBoss(
   let remainingDivesInChain = 0;
 
   const computeBellPosition = (): Vec2 => ({
-    x: x + Math.sin(bellSwayRad) * 0.35,
-    y: y + BLIND_BELL_BELL_OFFSET_Y,
+    x: x + Math.sin(bellSwayRad) * BLIND_BELL_PENDULUM_LENGTH,
+    y:
+      y +
+      BLIND_BELL_PIVOT_OFFSET_Y -
+      Math.cos(bellSwayRad) * BLIND_BELL_PENDULUM_LENGTH,
   });
 
   const getSnapshot = (): BlindBellSnapshot => {
     const bell = computeBellPosition();
     const isDeafened = state === 'deafened';
+    const diveSpeed = phase === 2 ? BLIND_BELL_PHASE2_DIVE_SPEED : 1.0;
     const timeToImpactSec =
       state === 'lightning_dive'
-        ? Math.max(0, (1 - diveProgress) * BLIND_BELL_DIVE_DURATION_SEC)
+        ? Math.max(
+            0,
+            ((1 - diveProgress) * BLIND_BELL_DIVE_DURATION_SEC) / diveSpeed,
+          )
         : 0;
 
     return Object.freeze({
@@ -366,7 +378,7 @@ export function createBlindBellBoss(
       }
 
       case 'lightning_dive': {
-        const diveSpeed = phase === 2 ? 1.15 : 1.0;
+        const diveSpeed = phase === 2 ? BLIND_BELL_PHASE2_DIVE_SPEED : 1.0;
         diveProgress = Math.min(
           1,
           diveProgress + (safeDt * diveSpeed) / BLIND_BELL_DIVE_DURATION_SEC,

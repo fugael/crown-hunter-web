@@ -51,7 +51,11 @@ export function createArenaInputController(
 
   const isInteractiveUiTarget = (target: EventTarget | null): boolean => {
     if (!(target instanceof HTMLElement)) return false;
-    return target.closest('button, aside, .ch-outcome-overlay') !== null;
+    return (
+      target.closest(
+        'button, aside, .ch-outcome-overlay, .ch-screen, .ch-modal-backdrop, .ch-cutscene-overlay',
+      ) !== null
+    );
   };
 
   const onPointerMove = (event: PointerEvent): void => {
