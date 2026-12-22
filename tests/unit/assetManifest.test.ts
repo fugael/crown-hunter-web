@@ -41,10 +41,10 @@ function readPngIhdr(buf: Buffer): {
 describe('asset-manifest integrity', () => {
   const manifest = loadManifest();
 
-  it('contains exactly 16 unique ids and 16 unique paths', () => {
-    expect(manifest).toHaveLength(16);
-    expect(new Set(manifest.map((entry) => entry.id)).size).toBe(16);
-    expect(new Set(manifest.map((entry) => entry.path)).size).toBe(16);
+  it('contains exactly 18 unique ids and 18 unique paths', () => {
+    expect(manifest).toHaveLength(18);
+    expect(new Set(manifest.map((entry) => entry.id)).size).toBe(18);
+    expect(new Set(manifest.map((entry) => entry.path)).size).toBe(18);
   });
 
   it('matches disk files, PNG magic bytes, IHDR metadata, byte size, and SHA-256', () => {
@@ -73,8 +73,16 @@ describe('asset-manifest integrity', () => {
   });
 
   it('contains no unexpected extra files in public/assets/sprites', () => {
+    // Staged for PAKET C-3/C-4 (pending manifest registration)
+    const stagedForLaterPackets = [
+      'prop-lantern.png.png',
+      'prop-cracked-rock.png.png',
+      'backdrop-ashvalley-act1.jpg.jpeg',
+      'fg-branches.png.png',
+    ];
     const allowed = new Set([
       '.gitkeep',
+      ...stagedForLaterPackets,
       ...manifest.map((entry) => path.basename(entry.path)),
     ]);
     const actualFiles = fs

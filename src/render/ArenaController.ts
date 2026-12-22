@@ -31,7 +31,12 @@ import {
   createArenaInputController,
 } from './ArenaInputController';
 import { type CrowRig, createCrowRig } from './CrowRig';
-import { type BlindBellRig, createBlindBellRig } from './BlindBellRig';
+import {
+  BLIND_BELL_BELL_TEXTURE_PATH,
+  BLIND_BELL_BODY_TEXTURE_PATH,
+  type BlindBellRig,
+  createBlindBellRig,
+} from './BlindBellRig';
 import {
   DEFAULT_HUNTER_GROUND_X,
   DEFAULT_PLATFORM_SURFACE_Y,
@@ -259,6 +264,8 @@ export function createArenaController(
 
   let archerRig: ArcherRig | null = null;
   let blindBellRig: BlindBellRig | null = null;
+  let blindBellBodyTexture: THREE.Texture | null = null;
+  let blindBellBellTexture: THREE.Texture | null = null;
   let crowHelmTexture: THREE.Texture | null = null;
   let inputController: ArenaInputController | null = null;
   let simulation: ArenaSimulation | null = null;
@@ -560,7 +567,10 @@ export function createArenaController(
     simUnsubscribes.push(
       sim.events.on('boss:spawned', (e) => {
         if (!blindBellRig) {
-          blindBellRig = createBlindBellRig();
+          blindBellRig = createBlindBellRig({
+            bodyTexture: blindBellBodyTexture,
+            bellTexture: blindBellBellTexture,
+          });
           diorama.playLayer.add(blindBellRig.root);
         }
         vfxPool.spawnShockwave(e.x, e.y, 4.2, OLD_GOLD_HEX);
@@ -783,17 +793,26 @@ export function createArenaController(
   };
 
   const start = async (): Promise<void> => {
-    const [, loadedHelm, loadedArcher] = await Promise.all([
-      diorama.mountDefaultArenaBackdrop(),
-      diorama.loadTexture4K('/assets/sprites/crow-helm.png').catch(() => null),
-      createArcherRig(atlasLoader),
-    ]);
+    const [, loadedHelm, loadedBossBody, loadedBossBell, loadedArcher] =
+      await Promise.all([
+        diorama.mountDefaultArenaBackdrop(),
+        diorama.loadTexture4K('/assets/sprites/crow-helm.png').catch(() => null),
+        diorama
+          .loadTexture4K(BLIND_BELL_BODY_TEXTURE_PATH)
+          .catch(() => null),
+        diorama
+          .loadTexture4K(BLIND_BELL_BELL_TEXTURE_PATH)
+          .catch(() => null),
+        createArcherRig(atlasLoader),
+      ]);
     if (disposed) {
       loadedArcher.dispose();
       return;
     }
 
     crowHelmTexture = loadedHelm;
+    blindBellBodyTexture = loadedBossBody;
+    blindBellBellTexture = loadedBossBell;
     archerRig = loadedArcher;
 
     diorama.playLayer.add(archerRig.root);
@@ -984,7 +1003,10 @@ export function createArenaController(
     // Sync Boss I (Blind Bell) rig if active
     if (snapshot.boss) {
       if (!blindBellRig) {
-        blindBellRig = createBlindBellRig();
+        blindBellRig = createBlindBellRig({
+          bodyTexture: blindBellBodyTexture,
+          bellTexture: blindBellBellTexture,
+        });
         diorama.playLayer.add(blindBellRig.root);
       }
       blindBellRig.syncState(snapshot.boss, safeDt);

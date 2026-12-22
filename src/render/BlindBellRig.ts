@@ -4,6 +4,22 @@ import {
   BLIND_BELL_PIVOT_OFFSET_Y,
   type BlindBellSnapshot,
 } from '../core/ai/bosses/BlindBellBoss';
+import { RENDER_ORDER } from './dioramaConstants';
+
+export const BLIND_BELL_BODY_TEXTURE_PATH =
+  '/assets/sprites/boss-blind-bell-body.png.png';
+export const BLIND_BELL_BELL_TEXTURE_PATH =
+  '/assets/sprites/boss-blind-bell-bell.png.png';
+
+export function resolveBlindBellSpritePaths(): Readonly<{
+  bodyPath: string;
+  bellPath: string;
+}> {
+  return {
+    bodyPath: BLIND_BELL_BODY_TEXTURE_PATH,
+    bellPath: BLIND_BELL_BELL_TEXTURE_PATH,
+  };
+}
 
 export type BlindBellRigPoseMode =
   | 'normal'
@@ -30,6 +46,11 @@ export interface BlindBellRigFeedback {
   readonly bodyFlashActive: boolean;
 }
 
+export interface BlindBellRigOptions {
+  readonly bodyTexture?: THREE.Texture | null;
+  readonly bellTexture?: THREE.Texture | null;
+}
+
 export interface BlindBellRig {
   readonly root: THREE.Group;
   syncState(snapshot: BlindBellSnapshot, dt: number): void;
@@ -39,12 +60,25 @@ export interface BlindBellRig {
   dispose(): void;
 }
 
-const INK_BLACK_HEX = 0x0e0e10;
+const PURE_WHITE_HEX = 0xffffff;
 const PAPER_WHITE_HEX = 0xf2efe9;
 const BLOOD_RED_HEX = 0xb81d24;
 const ICE_CYAN_HEX = 0x29b6c9;
+const DEAFENED_BELL_TINT_HEX = 0x8be4f0;
 const OLD_GOLD_HEX = 0xc9a45c;
-const BRONZE_HEX = 0x8d6e3f;
+
+// Native PNG aspect ratios and hitbox-aligned placement (body faces -X natively)
+const BODY_PLANE_WIDTH = 6.2;
+const BODY_PLANE_HEIGHT = BODY_PLANE_WIDTH * (1728 / 2304);
+const BODY_OFFSET_Y = 1.16;
+
+const BELL_PLANE_WIDTH = 1.86;
+const BELL_PLANE_HEIGHT = BELL_PLANE_WIDTH * (2304 / 1728);
+const BELL_LOCAL_OFFSET_Y = -BLIND_BELL_PENDULUM_LENGTH + 0.24;
+
+// Skull eye socket aligned inside root-local (+X mirrors to native -X when root.scale.x === -1)
+const SKULL_GLINT_LOCAL_X = 1.32;
+const SKULL_GLINT_LOCAL_Y = 1.05;
 
 export function computeBlindBellRigFeedback(
   snapshot: BlindBellSnapshot,
@@ -175,35 +209,24 @@ export function computeBlindBellRigFeedback(
   };
 }
 
-function buildWingGeometry(direction: 1 | -1): THREE.ShapeGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(0, 0.12);
-  s.quadraticCurveTo(direction * 1.15, 1.05, direction * 2.55, 0.62);
-  s.lineTo(direction * 2.18, 0.14);
-  s.lineTo(direction * 2.42, -0.08);
-  s.lineTo(direction * 1.65, -0.26);
-  s.lineTo(direction * 1.82, -0.52);
-  s.quadraticCurveTo(direction * 0.85, -0.42, 0, -0.18);
-  s.closePath();
-  return new THREE.ShapeGeometry(s);
-}
-
-function buildBellBodyGeometry(): THREE.ShapeGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(-0.24, 0.42);
-  s.quadraticCurveTo(-0.36, 0.05, -0.58, -0.44);
-  s.lineTo(0.58, -0.44);
-  s.quadraticCurveTo(0.36, 0.05, 0.24, 0.42);
-  s.closePath();
-  return new THREE.ShapeGeometry(s);
-}
-
 /**
- * Towering monochrome eyeless raven clutching a swinging cracked bronze bell (F55).
- * Purely diegetic cues: cyan/gold sheen on the bell, crimson acoustic wave on sound lock,
- * and vibrating cyan echo rings while deafened.
+ * 2-part gothic engraving Blind Bell boss rig (PAKET C-2).
+ * Body layer (`boss-blind-bell-body.png.png`, native -X facing) + swinging pendulum bell
+ * (`boss-blind-bell-bell.png.png`) anchored at BLIND_BELL_PIVOT_OFFSET_Y / BLIND_BELL_PENDULUM_LENGTH.
+ * Safe in headless Vitest when textures are omitted.
  */
-export function createBlindBellRig(): BlindBellRig {
+export function createBlindBellRig(
+  options: BlindBellRigOptions = {},
+): BlindBellRig {
+  const { bodyTexture = null, bellTexture = null } = options;
+
+  if (bodyTexture) {
+    bodyTexture.colorSpace = THREE.SRGBColorSpace;
+  }
+  if (bellTexture) {
+    bellTexture.colorSpace = THREE.SRGBColorSpace;
+  }
+
   const root = new THREE.Group();
   root.name = 'Boss:BlindBell';
 
@@ -211,24 +234,20 @@ export function createBlindBellRig(): BlindBellRig {
   const materials: THREE.Material[] = [];
 
   const bodyMat = new THREE.MeshBasicMaterial({
-    color: INK_BLACK_HEX,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const ivoryMat = new THREE.MeshBasicMaterial({
-    color: PAPER_WHITE_HEX,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const bronzeMat = new THREE.MeshBasicMaterial({
-    color: BRONZE_HEX,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const goldTrimMat = new THREE.MeshBasicMaterial({
-    color: OLD_GOLD_HEX,
+    map: bodyTexture,
+    color: PURE_WHITE_HEX,
     transparent: true,
-    opacity: 0.85,
+    opacity: bodyTexture ? 1 : 0,
+    alphaTest: 0.03,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const bellMat = new THREE.MeshBasicMaterial({
+    map: bellTexture,
+    color: PURE_WHITE_HEX,
+    transparent: true,
+    opacity: bellTexture ? 1 : 0,
+    alphaTest: 0.03,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -260,146 +279,73 @@ export function createBlindBellRig(): BlindBellRig {
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const parryCoreMat = new THREE.MeshBasicMaterial({
-    color: PAPER_WHITE_HEX,
-    transparent: true,
-    opacity: 0,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
 
   materials.push(
     bodyMat,
-    ivoryMat,
-    bronzeMat,
-    goldTrimMat,
+    bellMat,
     soundRingMat,
     deafenRingMat,
     bellGlintMat,
     parryGlintMat,
-    parryCoreMat,
   );
 
-  // Raven torso + pale tattered shroud
-  const torsoGeo = new THREE.CircleGeometry(0.92, 12);
-  const torso = new THREE.Mesh(torsoGeo, bodyMat);
-  torso.scale.set(1.25, 0.9, 1);
+  // 1. Gothic Raven Body Layer (native PNG faces -X; scale.x = -1 aligns with root.scale.x = facingX)
+  const bodyGeo = new THREE.PlaneGeometry(BODY_PLANE_WIDTH, BODY_PLANE_HEIGHT);
+  const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+  bodyMesh.name = 'BlindBell:Body';
+  bodyMesh.position.set(0, BODY_OFFSET_Y, 0.01);
+  bodyMesh.scale.set(-1, 1, 1);
+  bodyMesh.renderOrder = RENDER_ORDER.ACTORS + 1;
 
-  const shroudGeo = new THREE.RingGeometry(0.55, 0.88, 10, 1, 0.2, Math.PI * 1.4);
-  const shroud = new THREE.Mesh(shroudGeo, ivoryMat);
-  shroud.position.set(0, 0.08, 0.01);
-
-  // Eyeless blindfolded raven head + sharp curved beak
-  const headGroup = new THREE.Group();
-  headGroup.position.set(0.88, 0.42, 0.02);
-  const headGeo = new THREE.CircleGeometry(0.42, 10);
-  const headMesh = new THREE.Mesh(headGeo, bodyMat);
-
-  const blindfoldGeo = new THREE.PlaneGeometry(0.68, 0.16);
-  const blindfoldMesh = new THREE.Mesh(blindfoldGeo, ivoryMat);
-  blindfoldMesh.position.set(0.06, 0.05, 0.01);
-  blindfoldMesh.rotation.z = -0.14;
-
-  const beakShape = new THREE.Shape();
-  beakShape.moveTo(0.28, 0.14);
-  beakShape.lineTo(0.88, -0.05);
-  beakShape.lineTo(0.25, -0.16);
-  beakShape.closePath();
-  const beakGeo = new THREE.ShapeGeometry(beakShape);
-  const beakMesh = new THREE.Mesh(beakGeo, ivoryMat);
-  beakMesh.position.z = 0.01;
-
-  // Gold-white Sekiro-style Parry glint on the blindfolded head during the 0.30s dive window
-  const parryRingGeo = new THREE.RingGeometry(0.18, 0.34, 16);
+  // Gold-white / crimson-gold Parry glint ring aligned on the eyeless skull socket
+  const parryRingGeo = new THREE.RingGeometry(0.22, 0.36, 24);
   const parryRing = new THREE.Mesh(parryRingGeo, parryGlintMat);
-  parryRing.position.set(0.24, 0.06, 0.03);
-  const parryStarGeo = new THREE.PlaneGeometry(1.15, 0.08);
-  const parryStarH = new THREE.Mesh(parryStarGeo, parryCoreMat);
-  parryStarH.position.set(0.24, 0.06, 0.035);
-  const parryStarV = new THREE.Mesh(parryStarGeo, parryCoreMat);
-  parryStarV.position.set(0.24, 0.06, 0.035);
-  parryStarV.rotation.z = Math.PI * 0.5;
+  parryRing.name = 'BlindBell:ParryRing';
+  parryRing.position.set(SKULL_GLINT_LOCAL_X, SKULL_GLINT_LOCAL_Y, 0.035);
+  parryRing.renderOrder = RENDER_ORDER.ACTORS + 2;
 
-  headGroup.add(headMesh, blindfoldMesh, beakMesh, parryRing, parryStarH, parryStarV);
-
-  // Towering tattered left/right wings
-  const leftWingPivot = new THREE.Group();
-  leftWingPivot.position.set(-0.22, 0.22, -0.02);
-  const leftWingGeo = buildWingGeometry(-1);
-  const leftWing = new THREE.Mesh(leftWingGeo, bodyMat);
-  leftWingPivot.add(leftWing);
-
-  const rightWingPivot = new THREE.Group();
-  rightWingPivot.position.set(0.22, 0.22, -0.02);
-  const rightWingGeo = buildWingGeometry(1);
-  const rightWing = new THREE.Mesh(rightWingGeo, bodyMat);
-  rightWingPivot.add(rightWing);
-
-  // Swinging Cracked Bronze Bell hanging beneath talons (exact parity with BlindBellBoss hitbox)
+  // 2. Swinging Cracked Bronze Bell Pivot (chain tucked cleanly beneath raven talons)
   const bellPivot = new THREE.Group();
-  bellPivot.position.set(0, BLIND_BELL_PIVOT_OFFSET_Y, 0.03);
+  bellPivot.name = 'BlindBell:BellPivot';
+  bellPivot.position.set(0, BLIND_BELL_PIVOT_OFFSET_Y, 0);
 
-  const chainGeo = new THREE.PlaneGeometry(0.09, 0.52);
-  const chainMesh = new THREE.Mesh(chainGeo, goldTrimMat);
-  chainMesh.position.y = -0.26;
+  const bellGeo = new THREE.PlaneGeometry(BELL_PLANE_WIDTH, BELL_PLANE_HEIGHT);
+  const bellMesh = new THREE.Mesh(bellGeo, bellMat);
+  bellMesh.name = 'BlindBell:Bell';
+  bellMesh.position.set(0, BELL_LOCAL_OFFSET_Y, 0);
+  bellMesh.renderOrder = RENDER_ORDER.ACTORS;
 
-  const bellBodyGeo = buildBellBodyGeometry();
-  const bellMesh = new THREE.Mesh(bellBodyGeo, bronzeMat);
-  bellMesh.position.y = -BLIND_BELL_PENDULUM_LENGTH;
-
-  const crackGeo = new THREE.PlaneGeometry(0.07, 0.62);
-  const crackMesh = new THREE.Mesh(crackGeo, bodyMat);
-  crackMesh.position.set(0.08, -0.82, 0.01);
-  crackMesh.rotation.z = 0.22;
-
-  const rimGeo = new THREE.PlaneGeometry(1.22, 0.1);
-  const rimMesh = new THREE.Mesh(rimGeo, goldTrimMat);
-  rimMesh.position.set(0, -1.2, 0.01);
-
-  const bellGlintGeo = new THREE.RingGeometry(0.62, 0.78, 24);
+  const bellGlintGeo = new THREE.RingGeometry(0.68, 0.84, 28);
   const bellGlint = new THREE.Mesh(bellGlintGeo, bellGlintMat);
-  bellGlint.position.set(0, -0.82, 0.015);
+  bellGlint.name = 'BlindBell:BellGlint';
+  bellGlint.position.set(0, -BLIND_BELL_PENDULUM_LENGTH, 0.02);
+  bellGlint.renderOrder = RENDER_ORDER.ACTORS + 2;
 
-  bellPivot.add(chainMesh, bellMesh, crackMesh, rimMesh, bellGlint);
+  bellPivot.add(bellMesh, bellGlint);
 
-  // Acoustic sound-lock crimson wave + deafened cyan echo halo
+  // 3. Diegetic acoustic sound-lock wave + deafened cyan echo halo
   const soundRingGeo = new THREE.RingGeometry(1.15, 1.38, 32);
   const soundRing = new THREE.Mesh(soundRingGeo, soundRingMat);
+  soundRing.name = 'BlindBell:SoundRing';
   soundRing.position.set(0, -0.5, 0.04);
+  soundRing.renderOrder = RENDER_ORDER.ACTORS + 3;
 
   const deafenRingGeo = new THREE.RingGeometry(0.92, 1.14, 28);
   const deafenRing = new THREE.Mesh(deafenRingGeo, deafenRingMat);
+  deafenRing.name = 'BlindBell:DeafenRing';
   deafenRing.position.set(0, -0.65, 0.04);
+  deafenRing.renderOrder = RENDER_ORDER.ACTORS + 3;
 
   geometries.push(
-    torsoGeo,
-    shroudGeo,
-    headGeo,
-    blindfoldGeo,
-    beakGeo,
+    bodyGeo,
     parryRingGeo,
-    parryStarGeo,
-    leftWingGeo,
-    rightWingGeo,
-    chainGeo,
-    bellBodyGeo,
-    crackGeo,
-    rimGeo,
+    bellGeo,
     bellGlintGeo,
     soundRingGeo,
     deafenRingGeo,
   );
 
-  root.add(
-    leftWingPivot,
-    rightWingPivot,
-    torso,
-    shroud,
-    headGroup,
-    bellPivot,
-    soundRing,
-    deafenRing,
-  );
+  root.add(bellPivot, bodyMesh, parryRing, soundRing, deafenRing);
 
   let flapTime = 0;
   let flashRemaining = 0;
@@ -427,27 +373,38 @@ export function createBlindBellRig(): BlindBellRig {
     );
     const shudderX =
       shudderRemaining > 0 ? Math.sin(flapTime * 88) * 0.11 : 0;
+    const breathWave = Math.sin(flapTime * fb.flapSpeed) * fb.flapAmp;
+    const hoverBob =
+      snapshot.isPhaseTransition || snapshot.isParryStaggered
+        ? 0
+        : breathWave * 0.075;
 
     root.position.set(
       snapshot.x + fb.offsetX + shudderX,
-      snapshot.y + fb.offsetY,
+      snapshot.y + fb.offsetY + hoverBob,
       0.05,
     );
     root.scale.set(snapshot.facingX * fb.scaleX, fb.scaleY, 1);
     root.rotation.z = fb.bodyRotationZ * snapshot.facingX;
 
-    // Wing flap cadence adapts cleanly to state (normal, transition, stun-break, double-dive, slump)
-    const wingAngle = Math.sin(flapTime * fb.flapSpeed) * fb.flapAmp;
-    leftWingPivot.rotation.z = wingAngle;
-    rightWingPivot.rotation.z = -wingAngle;
+    // Subtle organic breathing & wing-cadence squash/stretch (zero GC, native -X preserved via negative X)
+    const bodyBreathScale = breathWave * 0.04;
+    bodyMesh.scale.set(
+      -(1 + bodyBreathScale * 0.7),
+      1 - bodyBreathScale * 0.45,
+      1,
+    );
 
     // Swinging cracked bronze bell (compensate root.scale.x mirror so world X matches hitbox)
     bellPivot.rotation.z =
       (snapshot.bellSwayRad + fb.bellExtraSwayRad) * snapshot.facingX;
     bellGlintMat.opacity = fb.glintOpacity;
     bellGlintMat.color.setHex(fb.glintColorHex);
+    bellMat.color.setHex(
+      snapshot.isDeafened ? DEAFENED_BELL_TINT_HEX : PURE_WHITE_HEX,
+    );
 
-    // Parry window glint (sharp gold-white flash; intensifies with crimson-gold pulse on Double-Dive 2/2)
+    // Parry window glint ring (gold-white flash; crimson-gold pulse on Double-Dive 2/2)
     const inParryWindow =
       snapshot.state === 'lightning_dive' &&
       snapshot.timeToImpactSec > 0 &&
@@ -457,14 +414,10 @@ export function createBlindBellRig(): BlindBellRig {
       parryGlintMat.color.setHex(
         fb.mode === 'double_dive' ? fb.glintColorHex : OLD_GOLD_HEX,
       );
-      parryGlintMat.opacity = inParryWindow ? 0.95 : 0.72;
-      parryCoreMat.opacity = inParryWindow ? 0.98 : 0.55;
+      parryGlintMat.opacity = inParryWindow ? 0.96 : 0.74;
       parryRing.scale.setScalar(1.0 + pulse * 0.45);
-      parryStarH.scale.setScalar(0.85 + pulse * 0.4);
-      parryStarV.scale.setScalar(0.85 + pulse * 0.4);
     } else {
       parryGlintMat.opacity = 0;
-      parryCoreMat.opacity = 0;
     }
 
     // Acoustic wave ring
@@ -495,10 +448,10 @@ export function createBlindBellRig(): BlindBellRig {
     } else if (flashRemaining > 0) {
       flashRemaining = Math.max(0, flashRemaining - safeDt);
       if (flashRemaining === 0) {
-        bodyMat.color.setHex(INK_BLACK_HEX);
+        bodyMat.color.setHex(PURE_WHITE_HEX);
       }
     } else {
-      bodyMat.color.setHex(INK_BLACK_HEX);
+      bodyMat.color.setHex(PURE_WHITE_HEX);
     }
   };
 

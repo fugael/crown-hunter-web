@@ -190,5 +190,29 @@
     "hasAlpha": true,
     "bytes": 84497,
     "sha256": "06041fd1e6324489201d6c2dc940755fdead16ceaf1738c1cffac1a894068f10"
+  },
+  {
+    "id": "boss-blind-bell-body",
+    "path": "/assets/sprites/boss-blind-bell-body.png.png",
+    "sourceUnityPath": "generated/paket-c2/boss-blind-bell-body.png.png",
+    "role": "boss_blind_bell_body",
+    "width": 2304,
+    "height": 1728,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 6363383,
+    "sha256": "3b2b943e482aa52040883f7d64469e8af6ad115d299434ba908ecb0120ab8534"
+  },
+  {
+    "id": "boss-blind-bell-bell",
+    "path": "/assets/sprites/boss-blind-bell-bell.png.png",
+    "sourceUnityPath": "generated/paket-c2/boss-blind-bell-bell.png.png",
+    "role": "boss_blind_bell_bell",
+    "width": 1728,
+    "height": 2304,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 5902450,
+    "sha256": "3923e5c3e787723b21406280811f8c40d93e833666dd126025ed1b02f7217bbe"
   }
 ]
