@@ -1,4 +1,8 @@
 import type { ArenaSnapshot } from '../core/ArenaSimulation';
+import {
+  BLIND_BELL_PHASE1_DRAW_ALERT_RATIO,
+  BLIND_BELL_PHASE2_DRAW_ALERT_RATIO,
+} from '../core/ai/bosses/BlindBellBoss';
 import type { BowId } from '../core/schemas/gameDataSchemas';
 import { getLocale, subscribeLocale, t, type TranslationKey } from './i18n';
 
@@ -167,6 +171,127 @@ export function computeHudCombatReadoutState(
     equippedRelicIds: [...equippedRelicIds],
     ironSealCount,
     maxIronSeals,
+  };
+}
+
+export type BossHudStatusMode =
+  | 'phase_transition'
+  | 'double_dive'
+  | 'deafened'
+  | 'parry_staggered'
+  | 'diving'
+  | 'armored_idle';
+
+export type BossHudSubBarMode =
+  | 'none'
+  | 'deafen_cap'
+  | 'parry_stagger'
+  | 'phase_lock';
+
+export type BossHudSoundTension = 'quiet' | 'warning' | 'triggered';
+
+export interface BossHudReadoutState {
+  readonly visible: boolean;
+  readonly hpRatio: number;
+  readonly phase: 1 | 2;
+  readonly showPhase2Notch: boolean;
+  readonly phase2NotchBroken: boolean;
+  readonly statusMode: BossHudStatusMode;
+  readonly statusLocaleKey: TranslationKey | null;
+  readonly subBarMode: BossHudSubBarMode;
+  readonly subBarRatio: number;
+  readonly soundTension: BossHudSoundTension;
+}
+
+export function computeBossHudReadoutState(
+  snapshot: ArenaSnapshot,
+): BossHudReadoutState {
+  const boss = snapshot.boss;
+  if (!boss || !boss.active) {
+    return {
+      visible: false,
+      hpRatio: 0,
+      phase: 1,
+      showPhase2Notch: false,
+      phase2NotchBroken: false,
+      statusMode: 'armored_idle',
+      statusLocaleKey: null,
+      subBarMode: 'none',
+      subBarRatio: 0,
+      soundTension: 'quiet',
+    };
+  }
+
+  const hpRatio = Number.isFinite(boss.hpRatio)
+    ? Math.max(0, Math.min(1, boss.hpRatio))
+    : 0;
+  const isDivingOrTelegraph =
+    boss.state === 'sound_lock' || boss.state === 'lightning_dive';
+
+  let statusMode: BossHudStatusMode;
+  let statusLocaleKey: TranslationKey;
+  let subBarMode: BossHudSubBarMode = 'none';
+  let subBarRatio = 0;
+
+  if (boss.isPhaseTransition) {
+    statusMode = 'phase_transition';
+    statusLocaleKey = 'boss.blindBell.phaseTransition';
+    subBarMode = 'phase_lock';
+    subBarRatio = 1;
+  } else if (boss.isDoubleDiveChain) {
+    statusMode = 'double_dive';
+    statusLocaleKey = 'boss.blindBell.doubleDive';
+  } else if (boss.state === 'deafened' || boss.isDeafened) {
+    statusMode = 'deafened';
+    statusLocaleKey = 'boss.blindBell.deafened';
+    subBarMode = 'deafen_cap';
+    subBarRatio = Number.isFinite(boss.deafenedDamageCapRatio)
+      ? Math.max(0, Math.min(1, boss.deafenedDamageCapRatio))
+      : 0;
+  } else if (boss.isParryStaggered) {
+    statusMode = 'parry_staggered';
+    statusLocaleKey = 'boss.blindBell.parryStaggered';
+    subBarMode = 'parry_stagger';
+    subBarRatio = 1;
+  } else if (isDivingOrTelegraph) {
+    statusMode = 'diving';
+    statusLocaleKey = 'boss.blindBell.soundLock';
+  } else {
+    statusMode = 'armored_idle';
+    statusLocaleKey =
+      boss.phase === 2 ? 'boss.blindBell.phase2' : 'boss.blindBell.phase1';
+  }
+
+  let soundTension: BossHudSoundTension = 'quiet';
+  const vulnerableOrLocked =
+    boss.isDeafened ||
+    boss.state === 'deafened' ||
+    boss.isParryStaggered ||
+    boss.isPhaseTransition;
+  if (!vulnerableOrLocked) {
+    const threshold =
+      boss.phase === 2
+        ? BLIND_BELL_PHASE2_DRAW_ALERT_RATIO
+        : BLIND_BELL_PHASE1_DRAW_ALERT_RATIO;
+    const drawRatio = snapshot.charge.isDrawing ? snapshot.charge.drawRatio : 0;
+    if (isDivingOrTelegraph || drawRatio >= threshold) {
+      soundTension = 'triggered';
+    } else if (drawRatio >= threshold - 0.14) {
+      soundTension = 'warning';
+    }
+  }
+
+  return {
+    visible: true,
+    hpRatio,
+    phase: boss.phase,
+    showPhase2Notch: true,
+    phase2NotchBroken: boss.phase === 2,
+    statusMode,
+    statusLocaleKey,
+    subBarMode,
+    subBarRatio,
+    soundTension,
   };
 }
 
@@ -425,11 +550,17 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
 
   const bossHeader = document.createElement('div');
   bossHeader.className = 'ch-boss-header';
+  const bossTitleGroup = document.createElement('span');
+  bossTitleGroup.className = 'ch-boss-title-group';
+  const bossTensionDot = document.createElement('span');
+  bossTensionDot.className = 'ch-boss-tension-dot';
+  bossTensionDot.setAttribute('aria-hidden', 'true');
   const bossName = document.createElement('span');
   bossName.className = 'ch-boss-name';
+  bossTitleGroup.append(bossTensionDot, bossName);
   const bossStatus = document.createElement('span');
   bossStatus.className = 'ch-boss-status';
-  bossHeader.append(bossName, bossStatus);
+  bossHeader.append(bossTitleGroup, bossStatus);
 
   const bossTrack = document.createElement('div');
   bossTrack.className = 'ch-boss-track';
@@ -439,7 +570,14 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   bossPhaseNotch.className = 'ch-boss-phase-notch';
   bossTrack.append(bossFill, bossPhaseNotch);
 
-  bossBar.append(bossHeader, bossTrack);
+  const bossSubTrack = document.createElement('div');
+  bossSubTrack.className = 'ch-boss-subtrack';
+  bossSubTrack.hidden = true;
+  const bossSubFill = document.createElement('div');
+  bossSubFill.className = 'ch-boss-subfill';
+  bossSubTrack.append(bossSubFill);
+
+  bossBar.append(bossHeader, bossTrack, bossSubTrack);
 
   root.append(
     topLeft,
@@ -460,6 +598,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   let lastTwigPct = -1;
   let lastDisruptorDeg = -1;
   let lastBossPct = -1;
+  let lastBossSubPct = -1;
   let lastBossStatusText = '';
   let lastSealsText = '';
   let lastRelicsKey = '';
@@ -712,33 +851,95 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     }
 
     // Boss-only bar (strictly visible only when a Boss is active)
-    if (snapshot.boss && snapshot.boss.active) {
+    const bossReadout = computeBossHudReadoutState(snapshot);
+    if (bossReadout.visible && bossReadout.statusLocaleKey) {
       bossBar.hidden = false;
       bossName.textContent = t('boss.blindBell.name');
-      const bossPct = Math.round(
-        Math.max(0, Math.min(1, snapshot.boss.hpRatio)) * 100,
-      );
+      const bossPct = Math.round(bossReadout.hpRatio * 100);
       if (bossPct !== lastBossPct) {
         lastBossPct = bossPct;
         bossFill.style.width = `${bossPct}%`;
       }
-      bossBar.classList.toggle('ch-boss-bar--deafened', snapshot.boss.isDeafened);
-      bossBar.classList.toggle('ch-boss-bar--phase2', snapshot.boss.phase === 2);
 
-      const statusText = snapshot.boss.isDeafened
-        ? t('boss.blindBell.deafened')
-        : snapshot.boss.state === 'sound_lock'
-          ? t('boss.blindBell.soundLock')
-          : snapshot.boss.phase === 2
-            ? t('boss.blindBell.phase2')
-            : t('boss.blindBell.phase1');
+      bossPhaseNotch.hidden = !bossReadout.showPhase2Notch;
+      bossPhaseNotch.classList.toggle(
+        'ch-boss-phase-notch--broken',
+        bossReadout.phase2NotchBroken,
+      );
+
+      bossBar.classList.toggle('ch-boss-bar--phase2', bossReadout.phase === 2);
+      bossBar.classList.toggle(
+        'ch-boss-bar--phase-transition',
+        bossReadout.statusMode === 'phase_transition',
+      );
+      bossBar.classList.toggle(
+        'ch-boss-bar--double-dive',
+        bossReadout.statusMode === 'double_dive',
+      );
+      bossBar.classList.toggle(
+        'ch-boss-bar--deafened',
+        bossReadout.statusMode === 'deafened',
+      );
+      bossBar.classList.toggle(
+        'ch-boss-bar--parry-staggered',
+        bossReadout.statusMode === 'parry_staggered',
+      );
+      bossBar.classList.toggle(
+        'ch-boss-bar--diving',
+        bossReadout.statusMode === 'diving',
+      );
+      bossBar.classList.toggle(
+        'ch-boss-bar--tension-warning',
+        bossReadout.soundTension === 'warning',
+      );
+      bossBar.classList.toggle(
+        'ch-boss-bar--tension-triggered',
+        bossReadout.soundTension === 'triggered',
+      );
+
+      bossTensionDot.classList.toggle(
+        'ch-boss-tension-dot--warning',
+        bossReadout.soundTension === 'warning',
+      );
+      bossTensionDot.classList.toggle(
+        'ch-boss-tension-dot--triggered',
+        bossReadout.soundTension === 'triggered',
+      );
+
+      const statusText = t(bossReadout.statusLocaleKey);
       if (statusText !== lastBossStatusText) {
         lastBossStatusText = statusText;
         bossStatus.textContent = statusText;
       }
+
+      if (bossReadout.subBarMode === 'none') {
+        bossSubTrack.hidden = true;
+        lastBossSubPct = -1;
+      } else {
+        bossSubTrack.hidden = false;
+        bossSubTrack.classList.toggle(
+          'ch-boss-subtrack--deafen-cap',
+          bossReadout.subBarMode === 'deafen_cap',
+        );
+        bossSubTrack.classList.toggle(
+          'ch-boss-subtrack--parry-stagger',
+          bossReadout.subBarMode === 'parry_stagger',
+        );
+        bossSubTrack.classList.toggle(
+          'ch-boss-subtrack--phase-lock',
+          bossReadout.subBarMode === 'phase_lock',
+        );
+        const subPct = Math.round(bossReadout.subBarRatio * 100);
+        if (subPct !== lastBossSubPct) {
+          lastBossSubPct = subPct;
+          bossSubFill.style.width = `${subPct}%`;
+        }
+      }
     } else if (!bossBar.hidden) {
       bossBar.hidden = true;
+      bossSubTrack.hidden = true;
       lastBossPct = -1;
+      lastBossSubPct = -1;
       lastBossStatusText = '';
     }
 

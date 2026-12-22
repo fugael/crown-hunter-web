@@ -2151,8 +2151,83 @@ body {
   bottom: 0;
   left: 50%;
   width: 2px;
-  background: var(--color-ink-black);
-  box-shadow: 0 0 0 1px rgba(201, 164, 92, 0.65);
+  background: var(--color-old-gold);
+  box-shadow: 0 0 0 1px var(--color-ink-black);
+  transition: opacity 0.2s ease;
+}
+
+.ch-boss-phase-notch--broken {
+  opacity: 0.28;
+  background: var(--color-brush-dark);
+}
+
+.ch-boss-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48rem;
+}
+
+.ch-boss-tension-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-brush-dark);
+  opacity: 0.45;
+  transition: background 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
+}
+
+.ch-boss-tension-dot--warning {
+  background: var(--color-old-gold);
+  opacity: 0.95;
+  box-shadow: 0 0 6px rgba(201, 164, 92, 0.7);
+}
+
+.ch-boss-tension-dot--triggered {
+  background: var(--color-blood-red);
+  opacity: 1;
+  box-shadow: 0 0 9px rgba(184, 29, 36, 0.85);
+  animation: ch-boss-pulse 0.65s ease-in-out infinite;
+}
+
+.ch-boss-subtrack {
+  margin-top: 0.28rem;
+  height: 3px;
+  background: rgba(107, 107, 112, 0.24);
+  overflow: hidden;
+}
+
+.ch-boss-subtrack[hidden] {
+  display: none;
+}
+
+.ch-boss-subfill {
+  height: 100%;
+  width: 0%;
+  background: var(--color-ice-cyan);
+  transition: width 0.08s linear;
+}
+
+.ch-boss-subtrack--deafen-cap .ch-boss-subfill {
+  background: var(--color-ice-cyan);
+}
+
+.ch-boss-subtrack--parry-stagger .ch-boss-subfill {
+  background: var(--color-old-gold);
+}
+
+.ch-boss-subtrack--phase-lock .ch-boss-subfill {
+  background: var(--color-blood-red);
+  animation: ch-boss-pulse 0.72s ease-in-out infinite;
+}
+
+@keyframes ch-boss-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.48;
+  }
 }
 
 .ch-boss-bar--deafened {
@@ -2166,4 +2241,48 @@ body {
 
 .ch-boss-bar--phase2 .ch-boss-name {
   color: var(--color-old-gold);
+}
+
+.ch-boss-bar--parry-staggered {
+  border-color: var(--color-old-gold);
+  box-shadow: 0 0 16px rgba(201, 164, 92, 0.32);
+}
+
+.ch-boss-bar--parry-staggered .ch-boss-status {
+  color: var(--color-old-gold);
+}
+
+.ch-boss-bar--diving {
+  border-color: var(--color-blood-red);
+}
+
+.ch-boss-bar--diving .ch-boss-status {
+  color: var(--color-blood-red);
+}
+
+.ch-boss-bar--double-dive {
+  border-color: var(--color-blood-red);
+  box-shadow: 0 0 18px rgba(184, 29, 36, 0.42);
+  animation: ch-boss-pulse 0.55s ease-in-out infinite;
+}
+
+.ch-boss-bar--double-dive .ch-boss-status {
+  color: var(--color-old-gold);
+}
+
+.ch-boss-bar--phase-transition {
+  border-color: var(--color-blood-red);
+  box-shadow: 0 0 18px rgba(184, 29, 36, 0.38);
+}
+
+.ch-boss-bar--phase-transition .ch-boss-status {
+  color: var(--color-blood-red);
+}
+
+.ch-boss-bar--tension-warning {
+  border-top-color: var(--color-old-gold);
+}
+
+.ch-boss-bar--tension-triggered {
+  border-top-color: var(--color-blood-red);
 }

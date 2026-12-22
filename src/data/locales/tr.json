@@ -213,8 +213,11 @@
   "notebook.camp1.threat": "Kamp I (Yarım-Ses) — \"Eskiden daha hızlıydın\" dedi. Bu kuşu bir yerden tanıyorum.",
   "notebook.camp1.peace": "Kamp I (Yarım-Ses) — Kırık ok ucundaki üç çentiği tanıdı. Perde II için eski damgayı aklımda tutmalıyım.",
   "boss.blindBell.name": "KÖR ÇAN",
-  "boss.blindBell.phase1": "Sesle Avlanıyor · Çana Disruptor Vur",
-  "boss.blindBell.phase2": "Faz II · Çifte Dalış & Çan Çağrısı",
-  "boss.blindBell.soundLock": "SES ALGILANDI!",
-  "boss.blindBell.deafened": "SAĞIRLAŞTI · 2x HASAR!"
+  "boss.blindBell.phase1": "DEMİR TÜY · ÇANA DISRUPTOR",
+  "boss.blindBell.phase2": "FAZ II · ÇANA DISRUPTOR / PARRY",
+  "boss.blindBell.soundLock": "SESE KİLİTLENDİ",
+  "boss.blindBell.deafened": "SAĞIRLAŞTI · 2X HASAR",
+  "boss.blindBell.phaseTransition": "FAZ II · ÇAN UYANIYOR",
+  "boss.blindBell.doubleDive": "ÇİFTE DALIŞ · 2/2",
+  "boss.blindBell.parryStaggered": "SERSEMLEDİ · AÇIK"
 }
