@@ -30,6 +30,7 @@ import {
   createArenaInputController,
 } from './ArenaInputController';
 import { type CrowRig, createCrowRig } from './CrowRig';
+import { type BlindBellRig, createBlindBellRig } from './BlindBellRig';
 import {
   DEFAULT_HUNTER_GROUND_X,
   DEFAULT_PLATFORM_SURFACE_Y,
@@ -230,6 +231,7 @@ export function createArenaController(
   );
 
   let archerRig: ArcherRig | null = null;
+  let blindBellRig: BlindBellRig | null = null;
   let crowHelmTexture: THREE.Texture | null = null;
   let inputController: ArenaInputController | null = null;
   let simulation: ArenaSimulation | null = null;
@@ -477,6 +479,44 @@ export function createArenaController(
         options.onRelicRecovered?.(e.relicId);
       }),
     );
+
+    simUnsubscribes.push(
+      sim.events.on('boss:spawned', (e) => {
+        if (!blindBellRig) {
+          blindBellRig = createBlindBellRig();
+          diorama.playLayer.add(blindBellRig.root);
+        }
+        vfxPool.spawnShockwave(e.x, e.y, 4.2, OLD_GOLD_HEX);
+        shakeIntensity = Math.max(shakeIntensity, 0.24);
+      }),
+    );
+
+    simUnsubscribes.push(
+      sim.events.on('boss:sound_lock', (e) => {
+        vfxPool.spawnShockwave(e.targetX, e.targetY, 1.8, BLOOD_RED_HEX);
+        shakeIntensity = Math.max(shakeIntensity, 0.12);
+      }),
+    );
+
+    simUnsubscribes.push(
+      sim.events.on('boss:deafened', (e) => {
+        blindBellRig?.triggerHitFlash(ICE_CYAN_HEX, 0.14);
+        vfxPool.spawnShockwave(e.x, e.y, 4.5, ICE_CYAN_HEX);
+        vfxPool.spawnSparks(e.x, e.y, 16, OLD_GOLD_HEX);
+        flashFramesRemaining = Math.max(flashFramesRemaining, 2);
+        shakeIntensity = Math.max(shakeIntensity, 0.3);
+      }),
+    );
+
+    simUnsubscribes.push(
+      sim.events.on('boss:died', (e) => {
+        vfxPool.spawnShockwave(e.x, e.y, 5.2, OLD_GOLD_HEX);
+        vfxPool.spawnFeatherBurst(e.x, e.y, 24, BLOOD_RED_HEX);
+        vfxPool.spawnInkPuff(e.x, e.y, 8, INK_BLACK_HEX);
+        flashFramesRemaining = Math.max(flashFramesRemaining, 2);
+        shakeIntensity = Math.max(shakeIntensity, 0.36);
+      }),
+    );
   };
 
   const buildSimulation = (
@@ -524,6 +564,9 @@ export function createArenaController(
 
     clearCrowRigs();
     clearHazardVisuals();
+    if (blindBellRig) {
+      blindBellRig.root.visible = false;
+    }
 
     const sim = createArenaSimulation({
       seed: 1000 + encounter.nodeId * 137,
@@ -815,6 +858,17 @@ export function createArenaController(
       }
     }
 
+    // Sync Boss I (Blind Bell) rig if active
+    if (snapshot.boss) {
+      if (!blindBellRig) {
+        blindBellRig = createBlindBellRig();
+        diorama.playLayer.add(blindBellRig.root);
+      }
+      blindBellRig.syncState(snapshot.boss, safeDt);
+    } else if (blindBellRig) {
+      blindBellRig.root.visible = false;
+    }
+
     // Sync pooled arrows (no heap churn)
     arrowRenderBuffer.length = 0;
     liveArrowIdsSet.clear();
@@ -883,10 +937,18 @@ export function createArenaController(
     inputController?.dispose();
     clearCrowRigs();
     clearHazardVisuals();
+    if (blindBellRig) {
+      blindBellRig.root.visible = false;
+    }
     if (archerRig) {
       diorama.playLayer.remove(archerRig.root);
       archerRig.dispose();
       archerRig = null;
+    }
+    if (blindBellRig) {
+      diorama.playLayer.remove(blindBellRig.root);
+      blindBellRig.dispose();
+      blindBellRig = null;
     }
     vfxPool.dispose();
     atlasLoader.dispose();

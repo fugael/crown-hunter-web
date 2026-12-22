@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "id": "c01_opening",
+  "skippable": true,
+  "commands": [
+    {
+      "type": "playSfx",
+      "id": "twig_craft",
+      "filterPreset": "muffled"
+    },
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/platform-000.png",
+      "zDepth": -8,
+      "opacity": 0.9,
+      "durationSec": 0.8
+    },
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/lore-000.png",
+      "zDepth": -4,
+      "opacity": 0.92,
+      "durationSec": 0.6
+    },
+    {
+      "type": "inkReveal",
+      "maskCenterX": 0.5,
+      "maskCenterY": 0.52,
+      "durationSec": 2.4
+    },
+    {
+      "type": "showSubtitle",
+      "i18nKey": "c01.awakening",
+      "style": "narrator",
+      "durationSec": 5.5
+    },
+    {
+      "type": "showSubtitle",
+      "i18nKey": "c01.decree",
+      "style": "notebook",
+      "durationSec": 6.5
+    },
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/menu-000.png",
+      "zDepth": -10,
+      "opacity": 0.94,
+      "durationSec": 1.2
+    },
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/lore-000.png",
+      "zDepth": -4,
+      "opacity": 0.0,
+      "durationSec": 0.8
+    },
+    {
+      "type": "tweenCamera",
+      "x": 0.04,
+      "y": -0.05,
+      "z": 1.12,
+      "durationSec": 7.0,
+      "easing": "easeInOut"
+    },
+    {
+      "type": "showSubtitle",
+      "i18nKey": "c01.threeShadows",
+      "style": "narrator",
+      "durationSec": 5.5
+    },
+    {
+      "type": "playVoice",
+      "id": "act1_arrived",
+      "dryWet": 1.0,
+      "semitoneShift": 2.2,
+      "syllables": [0.24, 0.3],
+      "i18nKey": "c01.crowWhisper",
+      "durationSec": 4.2
+    },
+    {
+      "type": "showSubtitle",
+      "i18nKey": "c01.drawCliff",
+      "style": "whisper",
+      "durationSec": 4.5
+    },
+    {
+      "type": "playSfx",
+      "id": "bow_release_hunter",
+      "filterPreset": "none"
+    },
+    {
+      "type": "handoffToGameplay",
+      "targetNodeId": 1
+    }
+  ]
+}

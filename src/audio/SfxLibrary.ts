@@ -23,7 +23,10 @@ export type SfxId =
   | 'crow_dive_telegraph'
   | 'hunter_damage'
   | 'hunter_death'
-  | 'victory_toll';
+  | 'victory_toll'
+  | 'boss_bell_toll'
+  | 'boss_bell_deafen'
+  | 'boss_sound_lock';
 
 export interface SfxOverrideManifest {
   readonly overrides: Partial<Record<SfxId, string>>;
@@ -56,6 +59,9 @@ const SFX_POLYPHONY_LIMITS: Readonly<Record<SfxId, PolyphonyOptions>> = {
   hunter_damage: { maxConcurrent: 1, cooldownMs: 120, autoReleaseMs: 480 },
   hunter_death: { maxConcurrent: 1, cooldownMs: 300, autoReleaseMs: 1100 },
   victory_toll: { maxConcurrent: 1, cooldownMs: 300, autoReleaseMs: 1600 },
+  boss_bell_toll: { maxConcurrent: 2, cooldownMs: 250, autoReleaseMs: 1800 },
+  boss_bell_deafen: { maxConcurrent: 1, cooldownMs: 250, autoReleaseMs: 1400 },
+  boss_sound_lock: { maxConcurrent: 2, cooldownMs: 180, autoReleaseMs: 520 },
 };
 
 export interface SfxLibrary {
@@ -773,6 +779,86 @@ export function createSfxLibrary(
           g.connect(dest);
           osc.start(now);
           osc.stop(now + 1.5);
+        }
+        break;
+      }
+      case 'boss_bell_toll': {
+        // Deep cracked bronze cathedral bell (dissonant inharmonic partials + low thump)
+        playBodyThump(ctx, dest, {
+          freqStart: 92,
+          freqEnd: 34,
+          duration: 0.45,
+          gainPeak: 0.48 * vol,
+        });
+        const now = ctx.currentTime;
+        const partials = [110, 223.5, 311.2, 486.4, 712];
+        for (let i = 0; i < partials.length; i++) {
+          const osc = ctx.createOscillator();
+          osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+          osc.frequency.value = partials[i]! * pitch;
+          const g = ctx.createGain();
+          const peak = (0.22 / (i + 1)) * vol;
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(peak, now + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 1.75 - i * 0.22);
+          osc.connect(g);
+          g.connect(dest);
+          osc.start(now);
+          osc.stop(now + 1.8);
+        }
+        break;
+      }
+      case 'boss_bell_deafen': {
+        // Shattering bronze resonance + icy metallic ringing wash
+        playBodyThump(ctx, dest, {
+          freqStart: 180,
+          freqEnd: 30,
+          duration: 0.42,
+          gainPeak: 0.56 * vol,
+        });
+        const now = ctx.currentTime;
+        const partials = [587.3, 830.6, 1244.5, 1760];
+        for (let i = 0; i < partials.length; i++) {
+          const osc = ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(partials[i]! * pitch, now);
+          osc.frequency.exponentialRampToValueAtTime(
+            partials[i]! * pitch * 0.94,
+            now + 1.25,
+          );
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime((0.18 / (i + 1)) * vol, now + 0.006);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 1.3);
+          osc.connect(g);
+          g.connect(dest);
+          osc.start(now);
+          osc.stop(now + 1.35);
+        }
+        if (whiteNoise) {
+          playNoiseBurst(ctx, dest, whiteNoise, {
+            duration: 0.45,
+            filterType: 'bandpass',
+            freqStart: 3200,
+            freqEnd: 1100,
+            q: 2.5,
+            gainPeak: 0.36 * vol,
+            attack: 0.003,
+          });
+        }
+        break;
+      }
+      case 'boss_sound_lock': {
+        if (pinkNoise) {
+          playNoiseBurst(ctx, dest, pinkNoise, {
+            duration: 0.36,
+            filterType: 'bandpass',
+            freqStart: 920 * pitch,
+            freqEnd: 2400 * pitch,
+            q: 4.6,
+            gainPeak: 0.34 * vol,
+            attack: 0.015,
+          });
         }
         break;
       }

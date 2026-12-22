@@ -128,6 +128,11 @@ export interface CampaignState {
   unequipRelic(relicId: string): boolean;
   upgradeRelic(relicId: string, cost?: number): boolean;
   adjustYarimSesAffinity(delta: number): number;
+  resolveCamp1Choice(choice: 'threat' | 'peace'): {
+    choice: 'threat' | 'peace';
+    affinityAfter: number;
+    notebookEntry: string;
+  };
   grantCamp2PeaceRelic(): boolean;
   exportState(): CampaignSerializableState;
 }
@@ -317,6 +322,9 @@ export function createCampaignState(
 
     corruptionLevel = computeCorruptionForProgress(clearedNodes, currentAct);
     addNotebookEntry(`node_cleared:${nodeId}`);
+    if (nodeId === 4) {
+      addNotebookEntry('act1_iron_piece_claimed');
+    }
 
     return {
       nodeId,
@@ -415,6 +423,25 @@ export function createCampaignState(
     return yarimSesAffinity;
   };
 
+  const resolveCamp1Choice = (
+    choice: 'threat' | 'peace',
+  ): {
+    choice: 'threat' | 'peace';
+    affinityAfter: number;
+    notebookEntry: string;
+  } => {
+    if (choice === 'peace') {
+      const affinityAfter = adjustYarimSesAffinity(15);
+      const notebookEntry = 'camp1_peace_three_notches';
+      addNotebookEntry(notebookEntry);
+      return { choice, affinityAfter, notebookEntry };
+    }
+    const affinityAfter = adjustYarimSesAffinity(-10);
+    const notebookEntry = 'camp1_threat_know_bird';
+    addNotebookEntry(notebookEntry);
+    return { choice, affinityAfter, notebookEntry };
+  };
+
   const grantCamp2PeaceRelic = (): boolean => {
     adjustYarimSesAffinity(25);
     addNotebookEntry('camp_2_peace_yarim_ses');
@@ -466,6 +493,7 @@ export function createCampaignState(
     unequipRelic,
     upgradeRelic,
     adjustYarimSesAffinity,
+    resolveCamp1Choice,
     grantCamp2PeaceRelic,
     exportState,
   };

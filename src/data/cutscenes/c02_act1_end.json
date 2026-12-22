@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "id": "c02_act1_end",
+  "skippable": true,
+  "commands": [
+    {
+      "type": "playSfx",
+      "id": "boss_bell_toll",
+      "filterPreset": "muffled"
+    },
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/menu-000.png",
+      "zDepth": -10,
+      "opacity": 0.88,
+      "durationSec": 0.9
+    },
+    {
+      "type": "inkReveal",
+      "maskCenterX": 0.5,
+      "maskCenterY": 0.48,
+      "durationSec": 2.2
+    },
+    {
+      "type": "showSubtitle",
+      "i18nKey": "c02.ironPiece",
+      "style": "notebook",
+      "durationSec": 6.2
+    },
+    {
+      "type": "showLayer",
+      "asset": "/assets/sprites/map-000.png",
+      "zDepth": -6,
+      "opacity": 0.78,
+      "durationSec": 1.0
+    },
+    {
+      "type": "tweenCamera",
+      "x": -0.03,
+      "y": 0.04,
+      "z": 1.1,
+      "durationSec": 6.5,
+      "easing": "easeOut"
+    },
+    {
+      "type": "showSubtitle",
+      "i18nKey": "c02.twelveSeals",
+      "style": "narrator",
+      "durationSec": 6.5
+    },
+    {
+      "type": "showSubtitle",
+      "i18nKey": "c02.yarimPerches",
+      "style": "narrator",
+      "durationSec": 5.2
+    },
+    {
+      "type": "playVoice",
+      "id": "act1_bolted_door",
+      "dryWet": 0.72,
+      "semitoneShift": 1.7,
+      "syllables": [0.28, 0.22, 0.34, 0.26],
+      "i18nKey": "c02.yarimLine",
+      "durationSec": 5.5
+    },
+    {
+      "type": "showSubtitle",
+      "i18nKey": "c02.act1Complete",
+      "style": "boss_clean",
+      "durationSec": 4.8
+    },
+    {
+      "type": "handoffToGameplay"
+    }
+  ]
+}

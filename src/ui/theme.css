@@ -1685,3 +1685,78 @@ body {
   font-size: 1.08rem;
   color: var(--color-old-gold);
 }
+
+/* ---------- F55 Boss I (Blind Bell) Top-Center Gothic Engraving Bar ---------- */
+.ch-boss-bar {
+  position: fixed;
+  top: 1.05rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  width: min(440px, 68vw);
+  padding: 0.45rem 0.9rem 0.55rem;
+  background: rgba(14, 14, 16, 0.8);
+  border-top: 1px solid rgba(201, 164, 92, 0.5);
+  border-bottom: 1px solid rgba(201, 164, 92, 0.35);
+  pointer-events: none;
+}
+
+.ch-boss-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.35rem;
+}
+
+.ch-boss-name {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  letter-spacing: 0.16em;
+  color: var(--color-paper-white);
+}
+
+.ch-boss-status {
+  font-family: var(--font-lore);
+  font-style: italic;
+  font-size: 0.88rem;
+  color: var(--color-old-gold);
+}
+
+.ch-boss-track {
+  position: relative;
+  height: 7px;
+  background: rgba(107, 107, 112, 0.32);
+  border: 1px solid rgba(180, 176, 168, 0.35);
+  overflow: hidden;
+}
+
+.ch-boss-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #7d1318 0%, var(--color-blood-red) 75%, var(--color-old-gold) 100%);
+  transition: width 0.12s ease-out;
+}
+
+.ch-boss-phase-notch {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: var(--color-ink-black);
+  box-shadow: 0 0 0 1px rgba(201, 164, 92, 0.65);
+}
+
+.ch-boss-bar--deafened {
+  border-color: var(--color-ice-cyan);
+  box-shadow: 0 0 18px rgba(41, 182, 201, 0.35);
+}
+
+.ch-boss-bar--deafened .ch-boss-status {
+  color: var(--color-ice-cyan);
+}
+
+.ch-boss-bar--phase2 .ch-boss-name {
+  color: var(--color-old-gold);
+}

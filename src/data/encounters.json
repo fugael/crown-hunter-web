@@ -104,20 +104,13 @@
           "delaySec": 0.4,
           "spawns": [
             { "crowId": "carrion", "count": 2, "intervalSec": 1.2 },
-            { "crowId": "shrieker", "count": 1, "intervalSec": 0.0 }
-          ]
-        },
-        {
-          "delaySec": 1.8,
-          "spawns": [
-            { "crowId": "armored", "count": 2, "intervalSec": 1.5 },
-            { "crowId": "carrion", "count": 2, "intervalSec": 1.2 }
+            { "crowId": "armored", "count": 1, "intervalSec": 0.0 }
           ]
         }
       ],
       "bossId": "blind_bell",
       "unlockDisruptor": false,
-      "rewardRelicId": "cracked-bell-shard"
+      "rewardRelicId": "cracked_bell_shard"
     }
   ]
 }

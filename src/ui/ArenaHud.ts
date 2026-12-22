@@ -219,8 +219,32 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   whisperEl.className = 'ch-whisper-subtitle';
   whisperEl.setAttribute('aria-live', 'polite');
 
+  // Boss-only top-center gothic engraving bar (NEVER shown for regular crows)
+  const bossBar = document.createElement('section');
+  bossBar.className = 'ch-boss-bar';
+  bossBar.hidden = true;
+
+  const bossHeader = document.createElement('div');
+  bossHeader.className = 'ch-boss-header';
+  const bossName = document.createElement('span');
+  bossName.className = 'ch-boss-name';
+  const bossStatus = document.createElement('span');
+  bossStatus.className = 'ch-boss-status';
+  bossHeader.append(bossName, bossStatus);
+
+  const bossTrack = document.createElement('div');
+  bossTrack.className = 'ch-boss-track';
+  const bossFill = document.createElement('div');
+  bossFill.className = 'ch-boss-fill';
+  const bossPhaseNotch = document.createElement('span');
+  bossPhaseNotch.className = 'ch-boss-phase-notch';
+  bossTrack.append(bossFill, bossPhaseNotch);
+
+  bossBar.append(bossHeader, bossTrack);
+
   root.append(
     topLeft,
+    bossBar,
     muteButton,
     whisperEl,
     bottomLeft,
@@ -235,6 +259,8 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   let lastFocusPct = -1;
   let lastTwigPct = -1;
   let lastDisruptorDeg = -1;
+  let lastBossPct = -1;
+  let lastBossStatusText = '';
   let lastOutcome: ArenaSnapshot['outcome'] | null = null;
   let lastSnapshot: ArenaSnapshot | null = null;
 
@@ -252,6 +278,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     // Force localized dynamic strings to refresh on next/current snapshot
     lastWaveText = '';
     lastWindText = '';
+    lastBossStatusText = '';
     lastOutcome = null;
     if (lastSnapshot) {
       update(lastSnapshot);
@@ -395,6 +422,37 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       'ch-disruptor-ring--ready',
       snapshot.disruptor.unlocked && snapshot.disruptor.ready,
     );
+
+    // Boss-only bar (strictly visible only when a Boss is active)
+    if (snapshot.boss && snapshot.boss.active) {
+      bossBar.hidden = false;
+      bossName.textContent = t('boss.blindBell.name');
+      const bossPct = Math.round(
+        Math.max(0, Math.min(1, snapshot.boss.hpRatio)) * 100,
+      );
+      if (bossPct !== lastBossPct) {
+        lastBossPct = bossPct;
+        bossFill.style.width = `${bossPct}%`;
+      }
+      bossBar.classList.toggle('ch-boss-bar--deafened', snapshot.boss.isDeafened);
+      bossBar.classList.toggle('ch-boss-bar--phase2', snapshot.boss.phase === 2);
+
+      const statusText = snapshot.boss.isDeafened
+        ? t('boss.blindBell.deafened')
+        : snapshot.boss.state === 'sound_lock'
+          ? t('boss.blindBell.soundLock')
+          : snapshot.boss.phase === 2
+            ? t('boss.blindBell.phase2')
+            : t('boss.blindBell.phase1');
+      if (statusText !== lastBossStatusText) {
+        lastBossStatusText = statusText;
+        bossStatus.textContent = statusText;
+      }
+    } else if (!bossBar.hidden) {
+      bossBar.hidden = true;
+      lastBossPct = -1;
+      lastBossStatusText = '';
+    }
 
     // Outcome overlay (dirty-checked)
     if (snapshot.outcome !== lastOutcome) {

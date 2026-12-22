@@ -184,6 +184,44 @@ export function createArenaAudioBridge(
       }),
     );
 
+    activeUnsubs.push(
+      sim.events.on('boss:spawned', () => {
+        sfx.play('boss_bell_toll', 1.15);
+        triggerWhisper('last_crow_death', true);
+      }),
+    );
+
+    activeUnsubs.push(
+      sim.events.on('boss:bell_toll', () => {
+        sfx.play('boss_bell_toll', 1.0);
+      }),
+    );
+
+    activeUnsubs.push(
+      sim.events.on('boss:sound_lock', () => {
+        sfx.play('boss_sound_lock', 1.0);
+      }),
+    );
+
+    activeUnsubs.push(
+      sim.events.on('boss:deafened', () => {
+        sfx.play('boss_bell_deafen', 1.15);
+      }),
+    );
+
+    activeUnsubs.push(
+      sim.events.on('boss:phase_changed', () => {
+        sfx.play('boss_bell_toll', 1.25);
+        triggerWhisper('last_crow_death', true);
+      }),
+    );
+
+    activeUnsubs.push(
+      sim.events.on('boss:died', () => {
+        sfx.play('boss_bell_deafen', 1.2);
+      }),
+    );
+
     return () => {
       detachSimulation();
     };

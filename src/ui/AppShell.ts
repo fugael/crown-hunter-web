@@ -40,6 +40,7 @@ export interface AppShell {
   equipRelic(relicId: string): boolean;
   unequipRelic(relicId: string): boolean;
   upgradeRelic(relicId: string): boolean;
+  resolveCamp1Choice(choice: 'threat' | 'peace'): CampaignSnapshot;
   resolveYarimSesChoice(choice: 'peace' | 'hostile'): CampaignSnapshot;
   persist(): boolean;
 }
@@ -158,6 +159,14 @@ export function createAppShell(adapter: StorageAdapter): AppShell {
     return ok;
   };
 
+  const resolveCamp1Choice = (
+    choice: 'threat' | 'peace',
+  ): CampaignSnapshot => {
+    campaign.resolveCamp1Choice(choice);
+    persist();
+    return campaign.getSnapshot();
+  };
+
   const resolveYarimSesChoice = (
     choice: 'peace' | 'hostile',
   ): CampaignSnapshot => {
@@ -195,6 +204,7 @@ export function createAppShell(adapter: StorageAdapter): AppShell {
     equipRelic,
     unequipRelic,
     upgradeRelic,
+    resolveCamp1Choice,
     resolveYarimSesChoice,
     persist,
   };

@@ -8,6 +8,13 @@ export interface FieldNotebookUI {
 }
 
 function formatNotebookEntry(entryId: string): string {
+  if (entryId === 'node_cleared:1') return t('notebook.act1.node1');
+  if (entryId === 'node_cleared:2') return t('notebook.act1.node2');
+  if (entryId === 'node_cleared:3') return t('notebook.act1.node3');
+  if (entryId === 'node_cleared:4') return t('notebook.act1.node4');
+  if (entryId === 'act1_iron_piece_claimed') return t('c02.act1Complete');
+  if (entryId === 'camp1_threat_know_bird') return t('notebook.camp1.threat');
+  if (entryId === 'camp1_peace_three_notches') return t('notebook.camp1.peace');
   if (entryId.startsWith('node_cleared:')) {
     const node = entryId.slice('node_cleared:'.length);
     return t('notebook.entryCleared', { node });

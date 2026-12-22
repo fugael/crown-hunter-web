@@ -8,7 +8,8 @@ import {
 import type { AudioChannel } from './audio/AudioEngine';
 import type { SfxId } from './audio/SfxLibrary';
 import type { AudioAndDisplaySettings } from './core/save/SaveManager';
-import preludeCutsceneRaw from './data/cutscenes/c00_prelude_preview.json';
+import openingCutsceneRaw from './data/cutscenes/c01_opening.json';
+import act1EndCutsceneRaw from './data/cutscenes/c02_act1_end.json';
 import {
   type ArenaController,
   type ArenaLaunchContext,
@@ -213,12 +214,15 @@ if (app) {
       controller?.setPaused(false);
     };
 
-    const playPreludeCutscene = (onCompleteNodeId = 1): void => {
+    const playCutsceneScript = (
+      rawScript: unknown,
+      onFinishCallback: (handoffNodeId: number | null) => void,
+    ): void => {
       setArenaPaused(false);
       hideAllPrimaryScreens();
       controller?.setPaused(true);
       shell.setScreen('cutscene');
-      cutsceneDirector?.play(preludeCutsceneRaw, {
+      cutsceneDirector?.play(rawScript, {
         onPlaySfx: (id) => {
           activeAudio.engine.unlock();
           activeAudio.sfx.play(id as SfxId);
@@ -232,8 +236,14 @@ if (app) {
           });
         },
         onFinish: (result) => {
-          enterArenaNode(result.handoffNodeId ?? onCompleteNodeId);
+          onFinishCallback(result.handoffNodeId);
         },
+      });
+    };
+
+    const playPreludeCutscene = (onCompleteNodeId = 1): void => {
+      playCutsceneScript(openingCutsceneRaw, (handoffNodeId) => {
+        enterArenaNode(handoffNodeId ?? onCompleteNodeId);
       });
     };
 
@@ -261,7 +271,15 @@ if (app) {
           const result = shell.recordArenaVictory(nodeId);
           controller?.setPaused(true);
           reticle?.setEnabled(false);
-          loreCardUI?.showVictory(result);
+          if (nodeId === 4) {
+            // F56: Act I Boss I defeated -> seamless Sinematik 2 -> Act I Victory Card & Act II Map
+            playCutsceneScript(act1EndCutsceneRaw, () => {
+              shell.setScreen('lore_card');
+              loreCardUI?.showVictory(result);
+            });
+          } else {
+            loreCardUI?.showVictory(result);
+          }
         } else {
           const defeat = shell.recordArenaDefeat(nodeId);
           if (defeat.stolenRelicId) {
@@ -333,6 +351,10 @@ if (app) {
       },
       onUpgradeRelic: (relicId) => {
         shell.upgradeRelic(relicId);
+        campUI?.show(shell.getCampaignSnapshot());
+      },
+      onCamp1Choice: (choice) => {
+        shell.resolveCamp1Choice(choice);
         campUI?.show(shell.getCampaignSnapshot());
       },
       onYarimSesChoice: (choice) => {

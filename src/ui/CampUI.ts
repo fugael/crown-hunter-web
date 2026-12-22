@@ -6,6 +6,7 @@ export interface CampCallbacks {
   onEquipRelic: (relicId: string) => void;
   onUnequipRelic: (relicId: string) => void;
   onUpgradeRelic: (relicId: string) => void;
+  onCamp1Choice: (choice: 'threat' | 'peace') => void;
   onYarimSesChoice: (choice: 'peace' | 'hostile') => void;
   onBackToMap: () => void;
 }
@@ -87,14 +88,22 @@ export function createCampUI(
   peaceBtn.type = 'button';
   peaceBtn.className = 'ch-btn ch-btn--gold';
   peaceBtn.addEventListener('click', () => {
-    callbacks.onYarimSesChoice('peace');
+    if (isCamp1Active()) {
+      callbacks.onCamp1Choice('peace');
+    } else {
+      callbacks.onYarimSesChoice('peace');
+    }
   });
 
   const hostileBtn = document.createElement('button');
   hostileBtn.type = 'button';
   hostileBtn.className = 'ch-btn ch-btn--danger';
   hostileBtn.addEventListener('click', () => {
-    callbacks.onYarimSesChoice('hostile');
+    if (isCamp1Active()) {
+      callbacks.onCamp1Choice('threat');
+    } else {
+      callbacks.onYarimSesChoice('hostile');
+    }
   });
 
   const yarimResult = document.createElement('p');
@@ -110,6 +119,9 @@ export function createCampUI(
 
   let currentSnapshot: CampaignSnapshot | null = null;
   let disposed = false;
+
+  const isCamp1Active = (): boolean =>
+    currentSnapshot !== null && !currentSnapshot.unlockedCampIds.includes(2);
 
   const render = (): void => {
     if (!currentSnapshot) return;
@@ -228,28 +240,52 @@ export function createCampUI(
       }
     }
 
-    // Half-Voice (Yarım-Ses) section
+    // Half-Voice (Yarım-Ses) section — Camp 1 (Act I) vs Camp 2 (Act II)
     yarimTitle.textContent = t('camp.yarimSesTitle');
-    yarimQuote.textContent = t('camp.yarimSesQuote');
-    peaceBtn.textContent = t('camp.choiceOfferFeather');
-    hostileBtn.textContent = t('camp.choiceAimBow');
+    if (isCamp1Active()) {
+      yarimQuote.textContent = t('camp.camp1.quote');
+      hostileBtn.textContent = t('camp.camp1.choiceA');
+      peaceBtn.textContent = t('camp.camp1.choiceB');
 
-    const didPeace = snap.discoveredNotebookEntries.includes(
-      'camp_2_peace_yarim_ses',
-    );
-    const didHostile = snap.discoveredNotebookEntries.includes(
-      'camp_hostile_yarim_ses',
-    );
+      const didCamp1Threat = snap.discoveredNotebookEntries.includes(
+        'camp1_threat_know_bird',
+      );
+      const didCamp1Peace = snap.discoveredNotebookEntries.includes(
+        'camp1_peace_three_notches',
+      );
 
-    if (didPeace || didHostile) {
-      yarimActions.hidden = true;
-      yarimResult.hidden = false;
-      yarimResult.textContent = didPeace
-        ? t('camp.yarimSesDonePeace', { affinity: snap.yarimSesAffinity })
-        : t('camp.yarimSesDoneHostile', { affinity: snap.yarimSesAffinity });
+      if (didCamp1Threat || didCamp1Peace) {
+        yarimActions.hidden = true;
+        yarimResult.hidden = false;
+        yarimResult.textContent = didCamp1Peace
+          ? `${t('camp.camp1.replyB')} (${snap.yarimSesAffinity})`
+          : `${t('camp.camp1.replyA')} (${snap.yarimSesAffinity})`;
+      } else {
+        yarimActions.hidden = false;
+        yarimResult.hidden = true;
+      }
     } else {
-      yarimActions.hidden = false;
-      yarimResult.hidden = true;
+      yarimQuote.textContent = t('camp.yarimSesQuote');
+      peaceBtn.textContent = t('camp.choiceOfferFeather');
+      hostileBtn.textContent = t('camp.choiceAimBow');
+
+      const didPeace = snap.discoveredNotebookEntries.includes(
+        'camp_2_peace_yarim_ses',
+      );
+      const didHostile = snap.discoveredNotebookEntries.includes(
+        'camp_hostile_yarim_ses',
+      );
+
+      if (didPeace || didHostile) {
+        yarimActions.hidden = true;
+        yarimResult.hidden = false;
+        yarimResult.textContent = didPeace
+          ? t('camp.yarimSesDonePeace', { affinity: snap.yarimSesAffinity })
+          : t('camp.yarimSesDoneHostile', { affinity: snap.yarimSesAffinity });
+      } else {
+        yarimActions.hidden = false;
+        yarimResult.hidden = true;
+      }
     }
   };
 

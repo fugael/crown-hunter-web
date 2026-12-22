@@ -30,6 +30,13 @@ import {
 } from './ai/FlockMemorySystem';
 import { createSpecialCrowBehaviors } from './ai/SpecialCrowBehaviors';
 import {
+  BLIND_BELL_SOUND_DRAW_THRESHOLD,
+  type BlindBellBoss,
+  type BlindBellSnapshot,
+  type BlindBellSoundSource,
+  createBlindBellBoss,
+} from './ai/bosses/BlindBellBoss';
+import {
   type BallisticBodyState,
   type Vec2,
   createBallisticBody,
@@ -39,6 +46,7 @@ import {
   type CrowHitboxTarget,
   type HitZone,
   findSweptArrowHits,
+  intersectSegmentCircle,
 } from './ballistics/CollisionSystem';
 import {
   type BowChargeState,
@@ -166,6 +174,38 @@ export type ArenaEventMap = {
     relicId: string;
     crowId: number;
   };
+  'boss:spawned': {
+    bossId: 'blind_bell';
+    maxHp: number;
+    x: number;
+    y: number;
+  };
+  'boss:bell_toll': {
+    bossId: 'blind_bell';
+    phase: 1 | 2;
+    summonedMinions: number;
+  };
+  'boss:sound_lock': {
+    bossId: 'blind_bell';
+    source: BlindBellSoundSource;
+    targetX: number;
+    targetY: number;
+  };
+  'boss:deafened': {
+    bossId: 'blind_bell';
+    durationSec: number;
+    x: number;
+    y: number;
+  };
+  'boss:phase_changed': {
+    bossId: 'blind_bell';
+    phase: 2;
+  };
+  'boss:died': {
+    bossId: 'blind_bell';
+    x: number;
+    y: number;
+  };
 };
 
 export interface ArenaSnapshot {
@@ -192,6 +232,7 @@ export interface ArenaSnapshot {
   readonly activeRelicModifiers: RelicModifiers;
   readonly stolenRelicId: string | null;
   readonly relicCarrierCrowId: number | null;
+  readonly boss: BlindBellSnapshot | null;
 }
 
 export interface ArenaSimulationOptions {
@@ -212,6 +253,7 @@ export interface ArenaSimulationOptions {
   relicsConfig?: RelicsConfig;
   stolenRelicId?: string | null;
   initialArmorCharges?: number;
+  spawnBossImmediately?: boolean;
 }
 
 export interface ArenaSimulation {
@@ -386,6 +428,34 @@ export function createArenaSimulation(
   });
   const flockMemory = createFlockMemorySystem();
   const waveManager = createWaveEncounterManager(encounter);
+  const blindBellBoss: BlindBellBoss | null =
+    encounter.bossId === 'blind_bell'
+      ? createBlindBellBoss({
+          anchorX: encounter.mirrorHorizontal ? -5.6 : 5.6,
+          anchorY: 4.5,
+          facingX: encounter.mirrorHorizontal ? 1 : -1,
+        })
+      : null;
+  let bossHasSpawned = false;
+  let notifiedDrawSoundThisDraw = false;
+  const BOSS_PARRY_THREAT_ID = -999;
+
+  const notifyBossSound = (source: BlindBellSoundSource): void => {
+    if (!blindBellBoss || !bossHasSpawned) return;
+    const locked = blindBellBoss.notifySoundEvent(
+      hunterOrigin.x,
+      hunterOrigin.y,
+      source,
+    );
+    if (locked) {
+      events.emit('boss:sound_lock', {
+        bossId: 'blind_bell',
+        source,
+        targetX: hunterOrigin.x,
+        targetY: hunterOrigin.y,
+      });
+    }
+  };
 
   const applyRelicModifiersLive = (mods: RelicModifiers): void => {
     activeRelicModifiers = mods;
@@ -554,11 +624,13 @@ export function createArenaSimulation(
   const beginDraw = (): boolean => {
     if (outcome !== 'ongoing' || hunterHealth.getState().isDead) return false;
     if (!quiver.canShootNow()) return false;
+    notifiedDrawSoundThisDraw = false;
     bowCharge.beginDraw(bowInventory.getActiveBow().fullDrawTimeSec);
     return true;
   };
 
   const cancelDraw = (): void => {
+    notifiedDrawSoundThisDraw = false;
     bowCharge.cancelDraw();
   };
 
@@ -588,16 +660,36 @@ export function createArenaSimulation(
         threatId: c.id,
         timeToImpactSec: c.timeToImpactSec,
       }));
+    if (blindBellBoss && bossHasSpawned) {
+      const bSnap = blindBellBoss.getSnapshot();
+      if (bSnap.state === 'lightning_dive' && bSnap.timeToImpactSec > 0) {
+        const dx = bSnap.x - shotOrigin.x;
+        const dy = bSnap.y - shotOrigin.y;
+        const dist = Math.hypot(dx, dy);
+        const dot =
+          dist <= 1e-4 ? 1 : (dx / dist) * aimDirX + (dy / dist) * aimDirY;
+        if (dot >= PARRY_MAX_AIM_COS) {
+          parryThreats.push({
+            threatId: BOSS_PARRY_THREAT_ID,
+            timeToImpactSec: bSnap.timeToImpactSec,
+          });
+        }
+      }
+    }
     const parryResult = parryAndFocus.evaluateParryShot(parryThreats);
 
     if (parryResult.triggered && parryResult.threatId !== null) {
       disruptor.reduceCooldown(parryResult.disruptorCooldownReductionSec);
       quiver.onParryHit();
-      tokenCoordinator.forceBreakToken(parryResult.threatId);
-      diveCurves.delete(parryResult.threatId);
-      crowFeintFlags.delete(parryResult.threatId);
-      retreatingCrowIds.add(parryResult.threatId);
-      crowSystem.applyStun(parryResult.threatId, 0.9);
+      if (parryResult.threatId === BOSS_PARRY_THREAT_ID) {
+        blindBellBoss?.onParried();
+      } else {
+        tokenCoordinator.forceBreakToken(parryResult.threatId);
+        diveCurves.delete(parryResult.threatId);
+        crowFeintFlags.delete(parryResult.threatId);
+        retreatingCrowIds.add(parryResult.threatId);
+        crowSystem.applyStun(parryResult.threatId, 0.9);
+      }
       events.emit('parry:triggered', {
         threatId: parryResult.threatId,
         arrowRefundCount: parryResult.arrowRefundCount,
@@ -680,6 +772,8 @@ export function createArenaSimulation(
       isParryShot: parryResult.isParryShot,
       quality: releaseResult.quality,
     });
+    notifiedDrawSoundThisDraw = false;
+    notifyBossSound('shot');
     return true;
   };
 
@@ -728,6 +822,7 @@ export function createArenaSimulation(
       isParryShot: false,
       quality: 'normal',
     });
+    notifyBossSound('shot');
     return true;
   };
 
@@ -754,7 +849,15 @@ export function createArenaSimulation(
     }
 
     const wind = hazardSystem.step(dt);
-    bowCharge.step(dt);
+    const chargeState = bowCharge.step(dt);
+    if (
+      chargeState.isDrawing &&
+      chargeState.drawRatio >= BLIND_BELL_SOUND_DRAW_THRESHOLD &&
+      !notifiedDrawSoundThisDraw
+    ) {
+      notifiedDrawSoundThisDraw = true;
+      notifyBossSound('draw_creak');
+    }
     quiver.step(dt);
     disruptor.step(dt);
     funeralSystem.step(dt);
@@ -780,6 +883,64 @@ export function createArenaSimulation(
       spawnCrowAt('thief', carrierX, 4.0);
     }
 
+    // Boss I (Blind Bell) spawn & AI step
+    if (blindBellBoss) {
+      const waveStateBeforeBoss = waveManager.getState(
+        crowSystem.getActiveCrows().length,
+      );
+      if (
+        !bossHasSpawned &&
+        (options.spawnBossImmediately || waveStateBeforeBoss.isVictory)
+      ) {
+        bossHasSpawned = true;
+        const spawnedBoss = blindBellBoss.spawn();
+        events.emit('boss:spawned', {
+          bossId: 'blind_bell',
+          maxHp: spawnedBoss.maxHp,
+          x: spawnedBoss.x,
+          y: spawnedBoss.y,
+        });
+      }
+
+      if (bossHasSpawned && blindBellBoss.getSnapshot().active) {
+        const bossEvents = blindBellBoss.step(dt, hunterOrigin);
+        if (bossEvents.tolledBell) {
+          const bSnap = blindBellBoss.getSnapshot();
+          events.emit('boss:bell_toll', {
+            bossId: 'blind_bell',
+            phase: bSnap.phase,
+            summonedMinions: bossEvents.summonMinionCount,
+          });
+          for (let m = 0; m < bossEvents.summonMinionCount; m++) {
+            const offset = m === 0 ? -1.4 : 1.4;
+            spawnCrowAt('carrion', bSnap.x + offset, bSnap.y + 0.6);
+          }
+        }
+        if (bossEvents.triggeredChainLock) {
+          events.emit('boss:sound_lock', {
+            bossId: 'blind_bell',
+            source: 'chain_dive',
+            targetX: hunterOrigin.x,
+            targetY: hunterOrigin.y,
+          });
+        }
+        if (bossEvents.struckHunter && bossEvents.damageToHunter > 0) {
+          const dmg = hunterHealth.takeDamage(bossEvents.damageToHunter);
+          if (dmg.applied) {
+            events.emit('hunter:damaged', {
+              damageTaken: dmg.damageTaken,
+              absorbedByArmor: dmg.absorbedByArmor,
+              hpAfter: dmg.hpAfter,
+              died: dmg.died,
+            });
+            if (dmg.died) {
+              setOutcome('defeat');
+              return;
+            }
+          }
+        }
+      }
+    }
     // Update shriekers & thieves
     const currentActive = crowSystem.getActiveCrows();
     const unsilencedShriekers = new Set<number>();
@@ -1054,6 +1215,86 @@ export function createArenaSimulation(
           arrow.body.active = false;
         }
 
+        // Check Boss I (Blind Bell) — Cracked Bronze Bell weak spot & main body
+        if (arrow.body.active && blindBellBoss && bossHasSpawned) {
+          const bSnap = blindBellBoss.getSnapshot();
+          if (bSnap.active) {
+            const bellHit = intersectSegmentCircle(start, end, {
+              x: bSnap.bellX,
+              y: bSnap.bellY,
+              radius: bSnap.bellRadius,
+            });
+            if (bellHit && arrow.isDisruptor) {
+              if (blindBellBoss.triggerBellDeafen()) {
+                parryAndFocus.triggerMicroHitStop(PIN_SHATTER_HIT_STOP_SEC);
+                const afterDeafen = blindBellBoss.getSnapshot();
+                events.emit('boss:deafened', {
+                  bossId: 'blind_bell',
+                  durationSec: afterDeafen.deafenedRemainingSec,
+                  x: afterDeafen.bellX,
+                  y: afterDeafen.bellY,
+                });
+                events.emit('disruptor:impact', {
+                  primaryTargetId: BOSS_PARRY_THREAT_ID,
+                  triggeredPinShatter: true,
+                  primaryDamage: 0,
+                  splashCount: 0,
+                });
+              }
+              arrow.body.active = false;
+            } else {
+              const bodyHit =
+                bellHit ??
+                intersectSegmentCircle(start, end, {
+                  x: bSnap.x,
+                  y: bSnap.y,
+                  radius: bSnap.bodyRadius,
+                });
+              if (bodyHit) {
+                const rawDmg = arrow.isDisruptor
+                  ? 10
+                  : arrow.damage * (bellHit ? 1.25 : 1.0);
+                const dmgRes = blindBellBoss.applyDamage(rawDmg);
+                if (dmgRes.applied) {
+                  if (!arrow.recordedShotOutcome) {
+                    arrow.recordedShotOutcome = true;
+                  }
+                  if (dmgRes.wasDeafened || bellHit) {
+                    parryAndFocus.triggerMicroHitStop(MICRO_HIT_STOP_SEC);
+                  }
+                  events.emit('arrow:hit', {
+                    arrowId: arrow.body.id,
+                    targetId: BOSS_PARRY_THREAT_ID,
+                    zone: bellHit ? 'head' : 'body',
+                    damage: dmgRes.effectiveDamage,
+                    isCrit: arrow.isCrit || dmgRes.wasDeafened,
+                    ricocheted: false,
+                    knockbackApplied: 0.4,
+                    died: dmgRes.died,
+                    armorBroken: false,
+                    embeddedCount: 0,
+                  });
+                  if (dmgRes.enteredPhase2) {
+                    events.emit('boss:phase_changed', {
+                      bossId: 'blind_bell',
+                      phase: 2,
+                    });
+                  }
+                  if (dmgRes.died) {
+                    quiver.onNormalKill();
+                    events.emit('boss:died', {
+                      bossId: 'blind_bell',
+                      x: bSnap.x,
+                      y: bSnap.y,
+                    });
+                  }
+                }
+                arrow.body.active = false;
+              }
+            }
+          }
+        }
+
         if (arrow.body.active) {
           const hits = findSweptArrowHits(start, end, hitboxTargets, {
             alreadyHitIds: arrow.alreadyHitIds,
@@ -1298,7 +1539,13 @@ export function createArenaSimulation(
     }
 
     const remainingActiveCount = crowSystem.getActiveCrows().length;
-    if (waveManager.getState(remainingActiveCount).isVictory) {
+    const bossStillAlive =
+      blindBellBoss !== null &&
+      (!bossHasSpawned || blindBellBoss.getSnapshot().state !== 'dead');
+    if (
+      waveManager.getState(remainingActiveCount).isVictory &&
+      !bossStillAlive
+    ) {
       hunterHealth.onNodeVictory();
       setOutcome('victory');
     } else if (hunterHealth.getState().isDead) {
@@ -1347,6 +1594,9 @@ export function createArenaSimulation(
     crowFeintFlags.clear();
     relicCarrierCrowId = null;
     spawnedDedicatedRelicCarrier = false;
+    blindBellBoss?.reset();
+    bossHasSpawned = false;
+    notifiedDrawSoundThisDraw = false;
   };
 
   const getSnapshot = (): ArenaSnapshot => {
@@ -1388,6 +1638,8 @@ export function createArenaSimulation(
       activeRelicModifiers,
       stolenRelicId: pendingStolenRelicId,
       relicCarrierCrowId,
+      boss:
+        blindBellBoss && bossHasSpawned ? blindBellBoss.getSnapshot() : null,
     };
   };
 

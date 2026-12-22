@@ -39,6 +39,10 @@ export function createLoreCardUI(
   const nodeTitleEl = document.createElement('h2');
   nodeTitleEl.className = 'ch-modal-title';
 
+  const storyEl = document.createElement('p');
+  storyEl.className = 'ch-outcome-detail';
+  storyEl.style.margin = '0 auto 0.65rem';
+
   const rewardsList = document.createElement('ul');
   rewardsList.className = 'ch-lore-rewards';
 
@@ -64,7 +68,7 @@ export function createLoreCardUI(
   });
 
   actions.append(mapBtn, nextBtn);
-  card.append(bannerEl, artImg, nodeTitleEl, rewardsList, actions);
+  card.append(bannerEl, artImg, nodeTitleEl, storyEl, rewardsList, actions);
   backdrop.append(card);
   container.appendChild(backdrop);
 
@@ -81,12 +85,26 @@ export function createLoreCardUI(
       `node.${res.nodeId}.name` as TranslationKey,
     )}`;
 
-    // Show Disruptor engraving artwork on milestone nodes
-    artImg.hidden = !(
-      res.nodeId === 2 ||
-      res.unlockedRelicId !== null ||
-      spec?.bossId !== undefined
-    );
+    // Select thematic engraving art for Act I milestones
+    if (res.nodeId === 2) {
+      artImg.src = `${baseUrl}assets/sprites/lore-001.png`;
+      artImg.hidden = false;
+    } else if (res.nodeId === 3) {
+      artImg.src = `${baseUrl}assets/sprites/map-000.png`;
+      artImg.hidden = false;
+    } else if (res.nodeId === 4) {
+      artImg.src = `${baseUrl}assets/sprites/menu-000.png`;
+      artImg.hidden = false;
+    } else {
+      artImg.hidden = true;
+    }
+
+    if (res.nodeId >= 1 && res.nodeId <= 4) {
+      storyEl.hidden = false;
+      storyEl.textContent = t(`lore.node${res.nodeId}.story` as TranslationKey);
+    } else {
+      storyEl.hidden = true;
+    }
 
     rewardsList.replaceChildren();
     const addReward = (text: string, gold = false): void => {
