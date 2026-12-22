@@ -25,9 +25,9 @@ describe('WaveEncounterManager & encounters.json', () => {
     const encounter = config.encounters[0]!;
     const mgr = createWaveEncounterManager(encounter);
 
-    // Wave 1 spawns 3 carrion crows (0.4s initial delay + 1.4s intervals)
+    // Wave 1 spawns 3 carrion crows (0.35s initial delay + 0.55s intervals)
     const wave1Spawned: string[] = [];
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 30; i++) {
       const next = mgr.step(0.1, wave1Spawned.length);
       for (const cmd of next) {
         wave1Spawned.push(cmd.crowId);
@@ -46,18 +46,35 @@ describe('WaveEncounterManager & encounters.json', () => {
     }
     expect(gatedSpawns).toEqual([]);
 
-    // Once activeCrowCount drops to 1, Wave 2 waits its 1.5s breather delay then spawns
+    // Once activeCrowCount drops to 1, Wave 2 waits its 1.1s breather delay then spawns
     const earlyBreather = mgr.step(0.5, 1);
     expect(earlyBreather).toEqual([]);
 
     const wave2Spawned: string[] = [];
-    for (let i = 0; i < 80; i++) {
-      const next = mgr.step(0.1, 1);
+    for (let i = 0; i < 50; i++) {
+      const next = mgr.step(0.1, 1 + wave2Spawned.length);
       for (const cmd of next) {
         wave2Spawned.push(cmd.crowId);
       }
     }
-    expect(wave2Spawned).toEqual(['carrion', 'carrion', 'scout', 'scout']);
+    expect(wave2Spawned).toEqual(['carrion', 'carrion', 'carrion', 'scout']);
+    expect(mgr.getState(2).allWavesSpawned).toBe(false);
+
+    // Wave 3 spawns after 1.2s breather when <= 1 crow remains
+    const wave3Spawned: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      const next = mgr.step(0.1, 1 + wave3Spawned.length);
+      for (const cmd of next) {
+        wave3Spawned.push(cmd.crowId);
+      }
+    }
+    expect(wave3Spawned).toEqual([
+      'carrion',
+      'carrion',
+      'carrion',
+      'scout',
+      'scout',
+    ]);
     expect(mgr.getState(1).allWavesSpawned).toBe(true);
     expect(mgr.getState(1).isVictory).toBe(false);
     expect(mgr.getState(0).isVictory).toBe(true);

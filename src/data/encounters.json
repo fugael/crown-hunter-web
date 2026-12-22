@@ -12,16 +12,23 @@
       "interactiveHazards": [],
       "waves": [
         {
-          "delaySec": 0.4,
+          "delaySec": 0.35,
           "spawns": [
-            { "crowId": "carrion", "count": 3, "intervalSec": 1.4 }
+            { "crowId": "carrion", "count": 3, "intervalSec": 0.55 }
           ]
         },
         {
-          "delaySec": 1.5,
+          "delaySec": 1.1,
           "spawns": [
-            { "crowId": "carrion", "count": 2, "intervalSec": 1.3 },
-            { "crowId": "scout", "count": 2, "intervalSec": 1.2 }
+            { "crowId": "carrion", "count": 3, "intervalSec": 0.55 },
+            { "crowId": "scout", "count": 1, "intervalSec": 0.5 }
+          ]
+        },
+        {
+          "delaySec": 1.2,
+          "spawns": [
+            { "crowId": "carrion", "count": 3, "intervalSec": 0.5 },
+            { "crowId": "scout", "count": 2, "intervalSec": 0.5 }
           ]
         }
       ],
@@ -39,17 +46,26 @@
       "interactiveHazards": ["lantern"],
       "waves": [
         {
-          "delaySec": 0.4,
+          "delaySec": 0.35,
           "spawns": [
-            { "crowId": "carrion", "count": 2, "intervalSec": 1.3 },
-            { "crowId": "shrieker", "count": 1, "intervalSec": 0.0 }
+            { "crowId": "carrion", "count": 3, "intervalSec": 0.55 },
+            { "crowId": "shrieker", "count": 1, "intervalSec": 0.5 }
           ]
         },
         {
-          "delaySec": 1.5,
+          "delaySec": 1.1,
           "spawns": [
-            { "crowId": "scout", "count": 2, "intervalSec": 1.2 },
-            { "crowId": "carrion", "count": 2, "intervalSec": 1.2 }
+            { "crowId": "carrion", "count": 3, "intervalSec": 0.55 },
+            { "crowId": "scout", "count": 2, "intervalSec": 0.5 },
+            { "crowId": "shrieker", "count": 1, "intervalSec": 0.5 }
+          ]
+        },
+        {
+          "delaySec": 1.2,
+          "spawns": [
+            { "crowId": "carrion", "count": 4, "intervalSec": 0.48 },
+            { "crowId": "scout", "count": 1, "intervalSec": 0.5 },
+            { "crowId": "shrieker", "count": 2, "intervalSec": 0.55 }
           ]
         }
       ],
@@ -66,24 +82,27 @@
       "interactiveHazards": ["cracked_rock"],
       "waves": [
         {
-          "delaySec": 0.4,
+          "delaySec": 0.35,
           "spawns": [
-            { "crowId": "carrion", "count": 2, "intervalSec": 1.3 },
-            { "crowId": "armored", "count": 1, "intervalSec": 0.0 }
+            { "crowId": "armored", "count": 1, "intervalSec": 0.5 },
+            { "crowId": "carrion", "count": 3, "intervalSec": 0.55 }
           ]
         },
         {
-          "delaySec": 1.5,
+          "delaySec": 1.1,
           "spawns": [
-            { "crowId": "thief", "count": 1, "intervalSec": 0.0 },
-            { "crowId": "carrion", "count": 2, "intervalSec": 1.2 }
+            { "crowId": "armored", "count": 2, "intervalSec": 0.6 },
+            { "crowId": "scout", "count": 2, "intervalSec": 0.5 },
+            { "crowId": "shrieker", "count": 1, "intervalSec": 0.5 }
           ]
         },
         {
-          "delaySec": 1.8,
+          "delaySec": 1.25,
           "spawns": [
-            { "crowId": "armored", "count": 1, "intervalSec": 0.0 },
-            { "crowId": "carrier", "count": 1, "intervalSec": 0.0 }
+            { "crowId": "armored", "count": 2, "intervalSec": 0.6 },
+            { "crowId": "carrion", "count": 3, "intervalSec": 0.48 },
+            { "crowId": "scout", "count": 2, "intervalSec": 0.5 },
+            { "crowId": "shrieker", "count": 1, "intervalSec": 0.5 }
           ]
         }
       ],

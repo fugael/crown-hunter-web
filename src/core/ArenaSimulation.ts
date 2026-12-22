@@ -309,7 +309,7 @@ interface CrowOrbitState {
 const DEFAULT_HUNTER_ORIGIN: Vec2 = { x: 0, y: 1.5 };
 const DEFAULT_DIVE_TELEGRAPH_SEC = 0.82;
 const DEFAULT_DIVE_DURATION_SEC = 2.6;
-const DEFAULT_INITIAL_ORBIT_GRACE_SEC = 1.45;
+const DEFAULT_INITIAL_ORBIT_GRACE_SEC = 0.85;
 const MICRO_HIT_STOP_SEC = 0.022;
 const PIN_SHATTER_HIT_STOP_SEC = 0.055;
 const PARRY_MAX_AIM_COS = Math.cos(Math.PI / 4); // <= 45 deg
@@ -929,7 +929,21 @@ export function createArenaSimulation(
     quiver.step(dt);
     disruptor.step(dt);
     funeralSystem.step(dt);
-    tokenCoordinator.step(dt);
+    const hasEligibleDivingCrow = crowSystem
+      .getActiveCrows()
+      .some(
+        (c) =>
+          c.aiState === 'orbit' &&
+          !retreatingCrowIds.has(c.id) &&
+          !funeralSystem.isCrowAtFuneral(c.id) &&
+          (crowOrbitGraceRemaining.get(c.id) ?? 0) <= 0,
+      );
+    const tokenSpeedMult =
+      specialBehaviors.getSnapshot().swarmBuffRemainingSec > 0 ? 2.0 : 1.0;
+    tokenCoordinator.step(dt, {
+      hasEligibleDivingCrow,
+      speedMultiplier: tokenSpeedMult,
+    });
 
     const activeBeforeSpawn = crowSystem.getActiveCrows();
     const spawnCommands = waveManager.step(dt, activeBeforeSpawn.length);
