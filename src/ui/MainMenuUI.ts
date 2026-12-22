@@ -82,7 +82,7 @@ export function createMainMenuUI(
   newGameBtn.className = 'ch-btn';
   newGameBtn.addEventListener('click', () => {
     if (currentState.hasSave) {
-      confirmBox.hidden = false;
+      confirmBackdrop.hidden = false;
     } else {
       callbacks.onNewGame();
     }
@@ -111,40 +111,54 @@ export function createMainMenuUI(
 
   nav.append(continueBtn, newGameBtn, preludeBtn, settingsBtn, localeBtn);
 
-  // Inline overwrite confirmation card for New Expedition
-  const confirmBox = document.createElement('div');
-  confirmBox.className = 'ch-menu-confirm';
-  confirmBox.hidden = true;
+  // Centered high-z gothic overwrite confirmation modal for New Expedition
+  const confirmBackdrop = document.createElement('div');
+  confirmBackdrop.className = 'ch-modal-backdrop ch-menu-confirm-backdrop';
+  confirmBackdrop.hidden = true;
+  confirmBackdrop.setAttribute('role', 'dialog');
+  confirmBackdrop.setAttribute('aria-modal', 'true');
+  confirmBackdrop.addEventListener('click', (event) => {
+    if (event.target === confirmBackdrop) {
+      confirmBackdrop.hidden = true;
+    }
+  });
+
+  const confirmCard = document.createElement('div');
+  confirmCard.className = 'ch-modal-card ch-menu-confirm-card';
+
+  const confirmTitle = document.createElement('h2');
+  confirmTitle.className = 'ch-modal-title';
 
   const confirmText = document.createElement('p');
   confirmText.className = 'ch-menu-confirm-text';
 
   const confirmActions = document.createElement('div');
-  confirmActions.className = 'ch-menu-confirm-actions';
-
-  const confirmYesBtn = document.createElement('button');
-  confirmYesBtn.type = 'button';
-  confirmYesBtn.className = 'ch-btn ch-btn--danger';
-  confirmYesBtn.addEventListener('click', () => {
-    confirmBox.hidden = true;
-    callbacks.onNewGame();
-  });
+  confirmActions.className = 'ch-modal-footer ch-menu-confirm-actions';
 
   const confirmCancelBtn = document.createElement('button');
   confirmCancelBtn.type = 'button';
   confirmCancelBtn.className = 'ch-btn';
   confirmCancelBtn.addEventListener('click', () => {
-    confirmBox.hidden = true;
+    confirmBackdrop.hidden = true;
   });
 
-  confirmActions.append(confirmYesBtn, confirmCancelBtn);
-  confirmBox.append(confirmText, confirmActions);
+  const confirmYesBtn = document.createElement('button');
+  confirmYesBtn.type = 'button';
+  confirmYesBtn.className = 'ch-btn ch-btn--danger';
+  confirmYesBtn.addEventListener('click', () => {
+    confirmBackdrop.hidden = true;
+    callbacks.onNewGame();
+  });
+
+  confirmActions.append(confirmCancelBtn, confirmYesBtn);
+  confirmCard.append(confirmTitle, confirmText, confirmActions);
+  confirmBackdrop.appendChild(confirmCard);
 
   const versionEl = document.createElement('footer');
   versionEl.className = 'ch-menu-version';
 
-  content.append(header, nav, confirmBox, versionEl);
-  root.append(backdrop, mistLayer, ashLayer, content);
+  content.append(header, nav, versionEl);
+  root.append(backdrop, mistLayer, ashLayer, content, confirmBackdrop);
   container.appendChild(root);
 
   let currentState: MainMenuState = {
@@ -162,7 +176,14 @@ export function createMainMenuUI(
     backdrop.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(1.05)`;
     mistLayer.style.transform = `translate3d(${(-nx * 24).toFixed(1)}px, ${(-ny * 12).toFixed(1)}px, 0)`;
   };
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (!root.hidden && !confirmBackdrop.hidden && event.code === 'Escape') {
+      event.preventDefault();
+      confirmBackdrop.hidden = true;
+    }
+  };
   window.addEventListener('pointermove', onPointerMove, { passive: true });
+  window.addEventListener('keydown', onKeyDown);
 
   const renderLabels = (): void => {
     titleEl.textContent = t('app.title');
@@ -172,6 +193,7 @@ export function createMainMenuUI(
     preludeBtn.textContent = t('menu.playPrelude');
     settingsBtn.textContent = t('menu.settings');
     localeBtn.textContent = `${t('menu.language')}: ${getLocale().toUpperCase()}`;
+    confirmTitle.textContent = t('menu.newGame');
     confirmText.textContent = t('menu.newGameConfirm');
     confirmYesBtn.textContent = t('menu.confirmYes');
     confirmCancelBtn.textContent = t('menu.confirmCancel');
@@ -193,14 +215,14 @@ export function createMainMenuUI(
   const show = (state: MainMenuState): void => {
     if (disposed) return;
     currentState = state;
-    confirmBox.hidden = true;
+    confirmBackdrop.hidden = true;
     renderLabels();
     root.hidden = false;
   };
 
   const hide = (): void => {
     root.hidden = true;
-    confirmBox.hidden = true;
+    confirmBackdrop.hidden = true;
   };
 
   const dispose = (): void => {
@@ -208,6 +230,7 @@ export function createMainMenuUI(
     disposed = true;
     unsubLocale();
     window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('keydown', onKeyDown);
     root.remove();
   };
 

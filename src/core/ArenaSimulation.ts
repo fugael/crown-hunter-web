@@ -111,6 +111,7 @@ import type {
 
 export const BOSS_PARRY_THREAT_ID = -999;
 export const QUICK_SWAP_RECOVERY_CAP_SEC = 0.15;
+export const TWIG_MAX_DRAW_TIME_SEC = 0.5;
 
 export type ArenaOutcome = 'ongoing' | 'victory' | 'defeat';
 
@@ -648,6 +649,13 @@ export function createArenaSimulation(
     shotOrigin.y = originY;
   };
 
+  const getEffectiveFullDrawTimeSec = (): number => {
+    const baseDrawSec = bowInventory.getActiveBow().fullDrawTimeSec;
+    return quiver.getState().steelArrows === 0
+      ? Math.min(baseDrawSec, TWIG_MAX_DRAW_TIME_SEC)
+      : baseDrawSec;
+  };
+
   const beginDraw = (): boolean => {
     if (outcome !== 'ongoing' || hunterHealth.getState().isDead) return false;
     if (!quiver.canShootNow()) return false;
@@ -657,7 +665,7 @@ export function createArenaSimulation(
     }
     queuedDraw = false;
     notifiedDrawSoundThisDraw = false;
-    bowCharge.beginDraw(bowInventory.getActiveBow().fullDrawTimeSec);
+    bowCharge.beginDraw(getEffectiveFullDrawTimeSec());
     return true;
   };
 
@@ -809,7 +817,7 @@ export function createArenaSimulation(
       isParryShot: parryResult.isParryShot,
       quality: releaseResult.quality,
     });
-    if (bow.recoveryLockSec > 0) {
+    if (!isTwig && bow.recoveryLockSec > 0) {
       globalRecoveryRemainingSec = bow.recoveryLockSec;
       bowSpecificLockSec[bow.id] = bow.recoveryLockSec;
       recoveryLockTotalSec = bow.recoveryLockSec;
@@ -914,7 +922,7 @@ export function createArenaSimulation(
       queuedDraw = false;
       if (!bowCharge.getState().isDrawing && quiver.canShootNow()) {
         notifiedDrawSoundThisDraw = false;
-        bowCharge.beginDraw(bowInventory.getActiveBow().fullDrawTimeSec);
+        bowCharge.beginDraw(getEffectiveFullDrawTimeSec());
       }
     }
     const chargeState = bowCharge.step(dt);

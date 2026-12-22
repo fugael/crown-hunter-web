@@ -399,12 +399,27 @@ export function createCampaignMapUI(
         isEquipped ? ' ch-map-relic-pill--equipped' : ''
       }${isStolen ? ' ch-map-relic-pill--stolen' : ''}`;
       const baseName = t(`relic.${relicId}.name` as TranslationKey);
-      pill.textContent = isStolen
+      const bonusText = t(`relic.${relicId}.bonus` as TranslationKey);
+      const drawbackText = t(`relic.${relicId}.drawback` as TranslationKey);
+
+      const pillHeader = document.createElement('span');
+      pillHeader.className = 'ch-map-relic-name';
+      pillHeader.textContent = isStolen
         ? `${baseName} · ${t('map.relicStolenShort')}`
         : isUp
           ? `${baseName} (+1)`
           : baseName;
-      pill.title = `${t(`relic.${relicId}.bonus` as TranslationKey)} — ${t(`relic.${relicId}.drawback` as TranslationKey)}`;
+
+      const pillBonus = document.createElement('span');
+      pillBonus.className = 'ch-map-relic-bonus';
+      pillBonus.textContent = bonusText;
+
+      const pillDrawback = document.createElement('span');
+      pillDrawback.className = 'ch-map-relic-drawback';
+      pillDrawback.textContent = drawbackText;
+
+      pill.append(pillHeader, pillBonus, pillDrawback);
+      pill.title = `${bonusText} — ${drawbackText}`;
       pill.disabled =
         isStolen ||
         (!isEquipped && snap.equippedRelicIds.length >= MAX_EQUIPPED_RELICS);
