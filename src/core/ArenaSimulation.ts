@@ -206,6 +206,11 @@ export type ArenaEventMap = {
     bossId: 'blind_bell';
     phase: 2;
   };
+  'boss:stun_break': {
+    bossId: 'blind_bell';
+    x: number;
+    y: number;
+  };
   'boss:died': {
     bossId: 'blind_bell';
     x: number;
@@ -1352,7 +1357,9 @@ export function createArenaSimulation(
                 const rawDmg = arrow.isDisruptor
                   ? 10
                   : arrow.damage * (bellHit ? 1.25 : 1.0);
-                const dmgRes = blindBellBoss.applyDamage(rawDmg);
+                const dmgRes = blindBellBoss.applyDamage(rawDmg, {
+                  isParry: arrow.isParryShot,
+                });
                 if (dmgRes.applied) {
                   if (!arrow.recordedShotOutcome) {
                     arrow.recordedShotOutcome = true;
@@ -1385,6 +1392,13 @@ export function createArenaSimulation(
                     events.emit('boss:phase_changed', {
                       bossId: 'blind_bell',
                       phase: 2,
+                    });
+                  }
+                  if (dmgRes.stunBreakTriggered) {
+                    events.emit('boss:stun_break', {
+                      bossId: 'blind_bell',
+                      x: bSnap.x,
+                      y: bSnap.y,
                     });
                   }
                   if (dmgRes.died) {
