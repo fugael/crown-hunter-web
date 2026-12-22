@@ -15,7 +15,12 @@ import {
   createAudioEngine,
 } from './AudioEngine';
 import { type CrowVoiceDsp, createCrowVoiceDsp } from './CrowVoiceDsp';
-import { type SfxLibrary, createSfxLibrary } from './SfxLibrary';
+import {
+  SFX_ASSET_PATHS,
+  type SfxId,
+  type SfxLibrary,
+  createSfxLibrary,
+} from './SfxLibrary';
 import {
   type VoiceTrigger,
   type VoicesCatalog,
@@ -24,6 +29,18 @@ import {
 } from './VoiceCatalog';
 
 export type WhisperCallback = (localeKey: string, durationSec: number) => void;
+
+export type BossHitAudioCue = 'resistant' | 'exposed';
+
+export function resolveBossHitAudioCue(
+  isDeafened: boolean,
+  isParryStaggered: boolean,
+  isCritOrDeafenBreak = false,
+): BossHitAudioCue {
+  return isDeafened || isParryStaggered || isCritOrDeafenBreak
+    ? 'exposed'
+    : 'resistant';
+}
 
 export function worldXToStereoPan(worldX: number): number {
   if (!Number.isFinite(worldX)) return 0;
@@ -107,6 +124,37 @@ export function createArenaAudioBridge(
       unsub();
     }
     activeUnsubs = [];
+  };
+
+  const playPitchedBossSfx = (
+    id: SfxId,
+    playbackRate: number,
+    volumeScale: number,
+    pan: number,
+    reverbSend = 0.26,
+  ): boolean => {
+    if (disposed) return false;
+    const buffer = engine.getCachedBuffer(SFX_ASSET_PATHS[id]);
+    if (buffer) {
+      if (
+        !engine.tryAcquireVoice(`boss_pitched:${id}`, {
+          maxConcurrent: 2,
+          cooldownMs: 45,
+          autoReleaseMs: 1200,
+        })
+      ) {
+        return false;
+      }
+      engine.playBuffer(buffer, {
+        bus: 'sfx',
+        volume: volumeScale,
+        playbackRate,
+        pan,
+        reverbSend,
+      });
+      return true;
+    }
+    return sfx.play(id, { volumeScale, pan, reverbSend });
   };
 
   const triggerWhisper = (
@@ -251,6 +299,24 @@ export function createArenaAudioBridge(
             ? lastBossX
             : (lastCrowX.get(e.targetId) ?? 2.0);
         const pan = worldXToStereoPan(targetX);
+        if (e.targetId === BOSS_PARRY_THREAT_ID) {
+          const bossSnap = sim.getSnapshot().boss;
+          const cue = resolveBossHitAudioCue(
+            Boolean(bossSnap?.isDeafened),
+            Boolean(bossSnap?.isParryStaggered),
+            e.isCrit,
+          );
+          if (cue === 'resistant') {
+            sfx.play('arrow_ricochet', {
+              volumeScale: 0.9,
+              pan,
+              reverbSend: 0.24,
+            });
+          } else {
+            playPitchedBossSfx('arrow_hit_head', 0.92, 1.05, pan, 0.24);
+          }
+          return;
+        }
         if (e.ricocheted) {
           sfx.play('arrow_ricochet', { pan });
           return;
@@ -345,9 +411,35 @@ export function createArenaAudioBridge(
     );
 
     activeUnsubs.push(
+      sim.events.on('boss:stun_break', (e) => {
+        lastBossX = e.x;
+        playPitchedBossSfx(
+          'boss_bell_deafen',
+          1.18,
+          1.05,
+          worldXToStereoPan(e.x),
+          0.28,
+        );
+      }),
+    );
+
+    activeUnsubs.push(
+      sim.events.on('boss:double_dive_chain', (e) => {
+        lastBossX = e.x;
+        playPitchedBossSfx(
+          'boss_sound_lock',
+          1.12,
+          1.08,
+          worldXToStereoPan(e.x),
+          0.26,
+        );
+      }),
+    );
+
+    activeUnsubs.push(
       sim.events.on('boss:phase_changed', () => {
         const pan = worldXToStereoPan(lastBossX);
-        sfx.play('boss_bell_toll', { volumeScale: 1.25, pan });
+        playPitchedBossSfx('boss_bell_toll', 0.88, 1.25, pan, 0.34);
         triggerWhisper('last_crow_death', true, undefined, undefined, pan);
       }),
     );

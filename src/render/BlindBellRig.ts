@@ -5,10 +5,37 @@ import {
   type BlindBellSnapshot,
 } from '../core/ai/bosses/BlindBellBoss';
 
+export type BlindBellRigPoseMode =
+  | 'normal'
+  | 'phase_transition'
+  | 'stun_break'
+  | 'double_dive'
+  | 'parry_staggered';
+
+export interface BlindBellRigFeedback {
+  readonly mode: BlindBellRigPoseMode;
+  readonly offsetX: number;
+  readonly offsetY: number;
+  readonly bodyRotationZ: number;
+  readonly scaleX: number;
+  readonly scaleY: number;
+  readonly flapSpeed: number;
+  readonly flapAmp: number;
+  readonly bellExtraSwayRad: number;
+  readonly glintColorHex: number;
+  readonly glintOpacity: number;
+  readonly soundRingColorHex: number;
+  readonly soundRingOpacity: number;
+  readonly bodyFlashColorHex: number;
+  readonly bodyFlashActive: boolean;
+}
+
 export interface BlindBellRig {
   readonly root: THREE.Group;
   syncState(snapshot: BlindBellSnapshot, dt: number): void;
   triggerHitFlash(colorHex?: number, durationSec?: number): void;
+  triggerStunBreakFeedback(): void;
+  triggerResistantHitShudder(): void;
   dispose(): void;
 }
 
@@ -18,6 +45,135 @@ const BLOOD_RED_HEX = 0xb81d24;
 const ICE_CYAN_HEX = 0x29b6c9;
 const OLD_GOLD_HEX = 0xc9a45c;
 const BRONZE_HEX = 0x8d6e3f;
+
+export function computeBlindBellRigFeedback(
+  snapshot: BlindBellSnapshot,
+  timeSec: number,
+  stunBreakFlashRemaining: number,
+): BlindBellRigFeedback {
+  const t = Number.isFinite(timeSec) ? timeSec : 0;
+  const stunRem = Math.max(
+    0,
+    Number.isFinite(stunBreakFlashRemaining) ? stunBreakFlashRemaining : 0,
+  );
+
+  if (snapshot.isPhaseTransition) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 22);
+    return {
+      mode: 'phase_transition',
+      offsetX: Math.sin(t * 48) * 0.14,
+      offsetY: 0.42 + Math.sin(t * 7) * 0.08,
+      bodyRotationZ: Math.sin(t * 28) * 0.07,
+      scaleX: 1.0 + pulse * 0.06,
+      scaleY: 1.04 + pulse * 0.08,
+      flapSpeed: 10.5,
+      flapAmp: 0.78,
+      bellExtraSwayRad: Math.sin(t * 18) * 0.34,
+      glintColorHex: pulse > 0.5 ? BLOOD_RED_HEX : OLD_GOLD_HEX,
+      glintOpacity: 0.72 + pulse * 0.28,
+      soundRingColorHex: BLOOD_RED_HEX,
+      soundRingOpacity: 0.5 + pulse * 0.45,
+      bodyFlashColorHex: pulse > 0.5 ? BLOOD_RED_HEX : OLD_GOLD_HEX,
+      bodyFlashActive: pulse > 0.65,
+    };
+  }
+
+  if (stunRem > 0) {
+    const recoil = Math.min(1, stunRem / 0.45);
+    return {
+      mode: 'stun_break',
+      offsetX: Math.sin(t * 62) * 0.18 * recoil,
+      offsetY: 0.2 * recoil,
+      bodyRotationZ: -0.18 * recoil,
+      scaleX: 1.0 + 0.1 * recoil,
+      scaleY: 1.0 - 0.07 * recoil,
+      flapSpeed: 18,
+      flapAmp: 0.85,
+      bellExtraSwayRad: Math.sin(t * 28) * 0.42 * recoil,
+      glintColorHex: ICE_CYAN_HEX,
+      glintOpacity: 0.9,
+      soundRingColorHex: ICE_CYAN_HEX,
+      soundRingOpacity: 0.75 * recoil,
+      bodyFlashColorHex: recoil > 0.5 ? PAPER_WHITE_HEX : ICE_CYAN_HEX,
+      bodyFlashActive: true,
+    };
+  }
+
+  if (snapshot.isDoubleDiveChain) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 30);
+    return {
+      mode: 'double_dive',
+      offsetX: 0,
+      offsetY: 0.1,
+      bodyRotationZ: -0.12,
+      scaleX: 1.03,
+      scaleY: 0.98,
+      flapSpeed: 3.4,
+      flapAmp: 0.28,
+      bellExtraSwayRad: Math.sin(t * 14) * 0.18,
+      glintColorHex: pulse > 0.5 ? BLOOD_RED_HEX : OLD_GOLD_HEX,
+      glintOpacity: 0.82 + pulse * 0.18,
+      soundRingColorHex: pulse > 0.5 ? BLOOD_RED_HEX : OLD_GOLD_HEX,
+      soundRingOpacity: 0.68 + pulse * 0.28,
+      bodyFlashColorHex: BLOOD_RED_HEX,
+      bodyFlashActive: false,
+    };
+  }
+
+  if (snapshot.isParryStaggered) {
+    const slump = Math.sin(t * 4.5) * 0.05;
+    return {
+      mode: 'parry_staggered',
+      offsetX: 0,
+      offsetY: -0.42 + slump,
+      bodyRotationZ: 0.2,
+      scaleX: 0.96,
+      scaleY: 0.94,
+      flapSpeed: 2.2,
+      flapAmp: 0.22,
+      bellExtraSwayRad: Math.sin(t * 6) * 0.16,
+      glintColorHex: OLD_GOLD_HEX,
+      glintOpacity: 0.78 + Math.sin(t * 9) * 0.16,
+      soundRingColorHex: OLD_GOLD_HEX,
+      soundRingOpacity: 0.42,
+      bodyFlashColorHex: OLD_GOLD_HEX,
+      bodyFlashActive: false,
+    };
+  }
+
+  return {
+    mode: 'normal',
+    offsetX: 0,
+    offsetY: 0,
+    bodyRotationZ: 0,
+    scaleX: 1,
+    scaleY: 1,
+    flapSpeed:
+      snapshot.state === 'deafened'
+        ? 15
+        : snapshot.state === 'lightning_dive'
+          ? 2.5
+          : snapshot.phase === 2
+            ? 7.2
+            : 5.4,
+    flapAmp: snapshot.state === 'lightning_dive' ? 0.18 : 0.62,
+    bellExtraSwayRad: 0,
+    glintColorHex:
+      snapshot.state === 'bell_tolling' ? OLD_GOLD_HEX : ICE_CYAN_HEX,
+    glintOpacity:
+      snapshot.state === 'deafened'
+        ? 0.92
+        : 0.34 + Math.sin(t * 4.5) * 0.18,
+    soundRingColorHex:
+      snapshot.state === 'sound_lock' ? BLOOD_RED_HEX : OLD_GOLD_HEX,
+    soundRingOpacity:
+      snapshot.state === 'sound_lock' || snapshot.state === 'bell_tolling'
+        ? (1 - ((t * 2.8) % 1)) * 0.78
+        : 0,
+    bodyFlashColorHex: PAPER_WHITE_HEX,
+    bodyFlashActive: false,
+  };
+}
 
 function buildWingGeometry(direction: 1 | -1): THREE.ShapeGeometry {
   const s = new THREE.Shape();
@@ -247,6 +403,8 @@ export function createBlindBellRig(): BlindBellRig {
 
   let flapTime = 0;
   let flashRemaining = 0;
+  let stunBreakFlashRemaining = 0;
+  let shudderRemaining = 0;
 
   const syncState = (snapshot: BlindBellSnapshot, dt: number): void => {
     const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
@@ -255,42 +413,52 @@ export function createBlindBellRig(): BlindBellRig {
     root.visible = snapshot.active;
     if (!snapshot.active) return;
 
-    root.position.set(snapshot.x, snapshot.y, 0.05);
-    root.scale.x = snapshot.facingX;
+    if (stunBreakFlashRemaining > 0) {
+      stunBreakFlashRemaining = Math.max(0, stunBreakFlashRemaining - safeDt);
+    }
+    if (shudderRemaining > 0) {
+      shudderRemaining = Math.max(0, shudderRemaining - safeDt);
+    }
 
-    // Wing flap cadence adapts to state (heavy majestic sweep -> frantic deafened flutter)
-    const flapSpeed =
-      snapshot.state === 'deafened'
-        ? 15
-        : snapshot.state === 'lightning_dive'
-          ? 2.5
-          : snapshot.phase === 2
-            ? 7.2
-            : 5.4;
-    const flapAmp = snapshot.state === 'lightning_dive' ? 0.18 : 0.62;
-    const wingAngle = Math.sin(flapTime * flapSpeed) * flapAmp;
+    const fb = computeBlindBellRigFeedback(
+      snapshot,
+      flapTime,
+      stunBreakFlashRemaining,
+    );
+    const shudderX =
+      shudderRemaining > 0 ? Math.sin(flapTime * 88) * 0.11 : 0;
+
+    root.position.set(
+      snapshot.x + fb.offsetX + shudderX,
+      snapshot.y + fb.offsetY,
+      0.05,
+    );
+    root.scale.set(snapshot.facingX * fb.scaleX, fb.scaleY, 1);
+    root.rotation.z = fb.bodyRotationZ * snapshot.facingX;
+
+    // Wing flap cadence adapts cleanly to state (normal, transition, stun-break, double-dive, slump)
+    const wingAngle = Math.sin(flapTime * fb.flapSpeed) * fb.flapAmp;
     leftWingPivot.rotation.z = wingAngle;
     rightWingPivot.rotation.z = -wingAngle;
 
     // Swinging cracked bronze bell (compensate root.scale.x mirror so world X matches hitbox)
-    bellPivot.rotation.z = snapshot.bellSwayRad * snapshot.facingX;
-    bellGlintMat.opacity =
-      snapshot.state === 'deafened'
-        ? 0.92
-        : 0.34 + Math.sin(flapTime * 4.5) * 0.18;
-    bellGlintMat.color.setHex(
-      snapshot.state === 'bell_tolling' ? OLD_GOLD_HEX : ICE_CYAN_HEX,
-    );
+    bellPivot.rotation.z =
+      (snapshot.bellSwayRad + fb.bellExtraSwayRad) * snapshot.facingX;
+    bellGlintMat.opacity = fb.glintOpacity;
+    bellGlintMat.color.setHex(fb.glintColorHex);
 
-    // Parry window glint (sharp gold-white flash during final 0.30s of lightning dive)
+    // Parry window glint (sharp gold-white flash; intensifies with crimson-gold pulse on Double-Dive 2/2)
     const inParryWindow =
       snapshot.state === 'lightning_dive' &&
       snapshot.timeToImpactSec > 0 &&
       snapshot.timeToImpactSec <= 0.3;
-    if (inParryWindow) {
+    if (inParryWindow || fb.mode === 'double_dive') {
       const pulse = 0.8 + Math.sin(flapTime * 36) * 0.2;
-      parryGlintMat.opacity = 0.95;
-      parryCoreMat.opacity = 0.98;
+      parryGlintMat.color.setHex(
+        fb.mode === 'double_dive' ? fb.glintColorHex : OLD_GOLD_HEX,
+      );
+      parryGlintMat.opacity = inParryWindow ? 0.95 : 0.72;
+      parryCoreMat.opacity = inParryWindow ? 0.98 : 0.55;
       parryRing.scale.setScalar(1.0 + pulse * 0.45);
       parryStarH.scale.setScalar(0.85 + pulse * 0.4);
       parryStarV.scale.setScalar(0.85 + pulse * 0.4);
@@ -299,14 +467,12 @@ export function createBlindBellRig(): BlindBellRig {
       parryCoreMat.opacity = 0;
     }
 
-    // Crimson acoustic wave when locked onto hunter sound
-    if (snapshot.state === 'sound_lock' || snapshot.state === 'bell_tolling') {
+    // Acoustic wave ring
+    if (fb.soundRingOpacity > 0) {
       const pulse = (flapTime * 2.8) % 1;
       soundRing.scale.setScalar(0.8 + pulse * 2.3);
-      soundRingMat.color.setHex(
-        snapshot.state === 'sound_lock' ? BLOOD_RED_HEX : OLD_GOLD_HEX,
-      );
-      soundRingMat.opacity = (1 - pulse) * 0.78;
+      soundRingMat.color.setHex(fb.soundRingColorHex);
+      soundRingMat.opacity = fb.soundRingOpacity;
     } else {
       soundRingMat.opacity = 0;
     }
@@ -316,15 +482,23 @@ export function createBlindBellRig(): BlindBellRig {
       const pulse = (flapTime * 4.2) % 1;
       deafenRing.scale.setScalar(0.95 + pulse * 1.4);
       deafenRingMat.opacity = (1 - pulse) * 0.85;
+    } else if (fb.mode === 'parry_staggered') {
+      const pulse = (flapTime * 2.4) % 1;
+      deafenRing.scale.setScalar(0.85 + pulse * 0.85);
+      deafenRingMat.opacity = (1 - pulse) * 0.5;
     } else {
       deafenRingMat.opacity = 0;
     }
 
-    if (flashRemaining > 0) {
+    if (fb.bodyFlashActive) {
+      bodyMat.color.setHex(fb.bodyFlashColorHex);
+    } else if (flashRemaining > 0) {
       flashRemaining = Math.max(0, flashRemaining - safeDt);
       if (flashRemaining === 0) {
         bodyMat.color.setHex(INK_BLACK_HEX);
       }
+    } else {
+      bodyMat.color.setHex(INK_BLACK_HEX);
     }
   };
 
@@ -336,6 +510,16 @@ export function createBlindBellRig(): BlindBellRig {
     flashRemaining = Math.max(flashRemaining, durationSec);
   };
 
+  const triggerStunBreakFeedback = (): void => {
+    stunBreakFlashRemaining = 0.45;
+    triggerHitFlash(ICE_CYAN_HEX, 0.22);
+  };
+
+  const triggerResistantHitShudder = (): void => {
+    shudderRemaining = 0.09;
+    triggerHitFlash(OLD_GOLD_HEX, 0.05);
+  };
+
   const dispose = (): void => {
     for (const geo of geometries) geo.dispose();
     for (const mat of materials) mat.dispose();
@@ -345,6 +529,8 @@ export function createBlindBellRig(): BlindBellRig {
     root,
     syncState,
     triggerHitFlash,
+    triggerStunBreakFeedback,
+    triggerResistantHitShudder,
     dispose,
   };
 }

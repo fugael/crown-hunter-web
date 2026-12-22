@@ -410,6 +410,25 @@ export function createArenaController(
           return;
         }
 
+        if (e.targetId === BOSS_PARRY_THREAT_ID) {
+          const bSnap = sim.getSnapshot().boss;
+          const isBossExposed = Boolean(
+            bSnap?.isDeafened || bSnap?.isParryStaggered || e.isCrit,
+          );
+          if (!isBossExposed) {
+            vfxPool.spawnSparks(pos.x, pos.y, 7, PAPER_WHITE_HEX);
+            vfxPool.spawnSparks(pos.x, pos.y, 3, OLD_GOLD_HEX);
+            blindBellRig?.triggerResistantHitShudder();
+            shakeIntensity = Math.max(shakeIntensity, 0.045);
+          } else {
+            vfxPool.spawnFeatherBurst(pos.x, pos.y, 16, BLOOD_RED_HEX);
+            vfxPool.spawnInkPuff(pos.x, pos.y, 5, INK_BLACK_HEX);
+            blindBellRig?.triggerHitFlash(PAPER_WHITE_HEX, 0.08);
+            shakeIntensity = Math.max(shakeIntensity, 0.18);
+          }
+          return;
+        }
+
         const color =
           e.zone === 'head' || e.isCrit
             ? BLOOD_RED_HEX
@@ -426,12 +445,8 @@ export function createArenaController(
           vfxPool.spawnSparks(pos.x, pos.y, 7, PAPER_WHITE_HEX);
         }
 
-        if (e.targetId === BOSS_PARRY_THREAT_ID) {
-          blindBellRig?.triggerHitFlash(PAPER_WHITE_HEX, 0.06);
-        } else {
-          crowRig?.triggerHitFlash(PAPER_WHITE_HEX, 0.055);
-          crowRig?.triggerHitFlinch(Math.max(0.45, e.knockbackApplied));
-        }
+        crowRig?.triggerHitFlash(PAPER_WHITE_HEX, 0.055);
+        crowRig?.triggerHitFlinch(Math.max(0.45, e.knockbackApplied));
 
         if (e.armorBroken || e.isCrit || e.zone === 'head') {
           shakeIntensity = Math.max(shakeIntensity, 0.14);
@@ -566,6 +581,34 @@ export function createArenaController(
         vfxPool.spawnSparks(e.x, e.y, 16, OLD_GOLD_HEX);
         flashFramesRemaining = Math.max(flashFramesRemaining, 2);
         shakeIntensity = Math.max(shakeIntensity, 0.3);
+      }),
+    );
+
+    simUnsubscribes.push(
+      sim.events.on('boss:stun_break', (e) => {
+        blindBellRig?.triggerStunBreakFeedback();
+        vfxPool.spawnShockwave(e.x, e.y, 4.0, ICE_CYAN_HEX);
+        vfxPool.spawnShockwave(e.x, e.y, 2.8, OLD_GOLD_HEX);
+        shakeIntensity = Math.max(shakeIntensity, 0.24);
+      }),
+    );
+
+    simUnsubscribes.push(
+      sim.events.on('boss:double_dive_chain', (e) => {
+        vfxPool.spawnShockwave(e.x, e.y, 3.0, BLOOD_RED_HEX);
+        vfxPool.spawnShockwave(e.x, e.y, 2.0, OLD_GOLD_HEX);
+        shakeIntensity = Math.max(shakeIntensity, 0.14);
+      }),
+    );
+
+    simUnsubscribes.push(
+      sim.events.on('boss:phase_changed', () => {
+        const bPos = resolveHitPosition(BOSS_PARRY_THREAT_ID, 5.6, 4.6);
+        vfxPool.spawnShockwave(bPos.x, bPos.y, 5.0, BLOOD_RED_HEX);
+        vfxPool.spawnShockwave(bPos.x, bPos.y, 3.6, OLD_GOLD_HEX);
+        vfxPool.spawnFeatherBurst(bPos.x, bPos.y, 20, BLOOD_RED_HEX);
+        vfxPool.spawnInkPuff(bPos.x, bPos.y, 6, INK_BLACK_HEX);
+        shakeIntensity = Math.max(shakeIntensity, 0.32);
       }),
     );
 
