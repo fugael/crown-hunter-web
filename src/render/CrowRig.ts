@@ -1,8 +1,32 @@
 import * as THREE from 'three';
 import type { CrowId } from '../core/schemas/gameDataSchemas';
 import type { SpriteAtlasLoader } from './SpriteAtlasLoader';
+import { RENDER_ORDER } from './dioramaConstants';
 
 export const CROW_EMBEDDED_ARROW_SLOTS = 6;
+
+const HELM_TEXTURE_WIDTH = 184;
+const HELM_TEXTURE_HEIGHT = 257;
+const HELM_UV_BOTTOM_V = 0.44;
+
+export interface CrowHelmTransform {
+  readonly offsetX: number;
+  readonly offsetY: number;
+  readonly rotationZ: number;
+  readonly scaleX: number;
+  readonly scaleY: number;
+}
+
+export function computeCrowHelmTransform(facingX: number): CrowHelmTransform {
+  const sign: 1 | -1 = facingX >= 0 ? 1 : -1;
+  return {
+    offsetX: sign * 1.24,
+    offsetY: 1.18,
+    rotationZ: sign * 0.16,
+    scaleX: sign * 1.0,
+    scaleY: 1.0,
+  };
+}
 
 export const CROW_ARCHETYPE_SCALES: Readonly<Record<CrowId, number>> =
   Object.freeze({
@@ -117,16 +141,26 @@ export async function createCrowRig(
   }
 
   wingMesh.position.set(0.06 * baseScale, 0.25 * baseScale, 0.02);
+  bodyMesh.renderOrder = RENDER_ORDER.ACTORS;
+  wingMesh.renderOrder = RENDER_ORDER.ACTORS + 1;
   bodyPivot.add(bodyMesh, wingMesh);
 
-  // 1. Armored Crow: authentic hand-drawn Unity Crow helm.png (or carved bone crescent fallback)
+  // 1. Armored Crow: authentic hand-drawn Unity Crow helm.png (skull cap + plumes cropped above wireframe)
+  //    positioned on the crow's upper forehead/crown via computeCrowHelmTransform(-1) (bodyPivot faces left).
+  const helmTransform = computeCrowHelmTransform(-1);
   let armorHelmGeo: THREE.BufferGeometry;
   let armorHelmMat: THREE.MeshBasicMaterial;
   if (helmTexture) {
-    // Crow helm.png is 184x257 (aspect ~0.716)
-    const helmH = 1.48 * baseScale;
-    const helmW = helmH * (184 / 257);
+    const visibleHeightPx = HELM_TEXTURE_HEIGHT * (1 - HELM_UV_BOTTOM_V);
+    const helmW = 1.48 * baseScale;
+    const helmH = helmW * (visibleHeightPx / HELM_TEXTURE_WIDTH);
     armorHelmGeo = new THREE.PlaneGeometry(helmW, helmH);
+    const uvAttr = armorHelmGeo.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < uvAttr.count; i++) {
+      const rawV = uvAttr.getY(i);
+      uvAttr.setY(i, rawV < 0.5 ? HELM_UV_BOTTOM_V : 1.0);
+    }
+    uvAttr.needsUpdate = true;
     armorHelmMat = new THREE.MeshBasicMaterial({
       map: helmTexture,
       transparent: true,
@@ -152,7 +186,18 @@ export async function createCrowRig(
     });
   }
   const armorHelmMesh = new THREE.Mesh(armorHelmGeo, armorHelmMat);
-  armorHelmMesh.position.set(-0.76 * baseScale, 0.22 * baseScale, 0.045);
+  armorHelmMesh.position.set(
+    helmTransform.offsetX * baseScale,
+    (helmTexture ? helmTransform.offsetY : 0.78) * baseScale,
+    0.045,
+  );
+  armorHelmMesh.rotation.z = helmTransform.rotationZ;
+  armorHelmMesh.scale.set(
+    Math.abs(helmTransform.scaleX),
+    helmTransform.scaleY,
+    1,
+  );
+  armorHelmMesh.renderOrder = RENDER_ORDER.ACTORS + 2;
   armorHelmMesh.visible = archetypeId === 'armored';
   bodyPivot.add(armorHelmMesh);
 
@@ -183,6 +228,7 @@ export async function createCrowRig(
     depthWrite: false,
   });
   const eyeGlintMesh = new THREE.Mesh(eyeGlintGeo, eyeGlintMat);
+  eyeGlintMesh.renderOrder = RENDER_ORDER.ACTORS + 3;
 
   const telegraphArcGeo = new THREE.RingGeometry(
     0.42 * baseScale,
@@ -200,6 +246,7 @@ export async function createCrowRig(
     depthWrite: false,
   });
   const telegraphArcMesh = new THREE.Mesh(telegraphArcGeo, telegraphArcMat);
+  telegraphArcMesh.renderOrder = RENDER_ORDER.ACTORS + 3;
   telegraphGroup.add(eyeGlintMesh, telegraphArcMesh);
   bodyPivot.add(telegraphGroup);
 
@@ -219,6 +266,7 @@ export async function createCrowRig(
   const stunSlashes: THREE.Mesh[] = [];
   for (let i = 0; i < 3; i++) {
     const slash = new THREE.Mesh(stunSlashGeo, stunSlashMat);
+    slash.renderOrder = RENDER_ORDER.ACTORS + 3;
     stunGroup.add(slash);
     stunSlashes.push(slash);
   }
@@ -253,6 +301,8 @@ export async function createCrowRig(
   });
   const shriekInner = new THREE.Mesh(shriekInnerGeo, shriekMat);
   const shriekOuter = new THREE.Mesh(shriekOuterGeo, shriekMat);
+  shriekInner.renderOrder = RENDER_ORDER.ACTORS + 2;
+  shriekOuter.renderOrder = RENDER_ORDER.ACTORS + 2;
   shriekGroup.add(shriekInner, shriekOuter);
   bodyPivot.add(shriekGroup);
 
@@ -266,6 +316,7 @@ export async function createCrowRig(
   });
   const thiefGlintMesh = new THREE.Mesh(glintGeo, glintMat);
   thiefGlintMesh.position.set(-0.08 * baseScale, -0.45 * baseScale, 0.04);
+  thiefGlintMesh.renderOrder = RENDER_ORDER.ACTORS + 2;
   thiefGlintMesh.visible = archetypeId === 'thief';
   bodyPivot.add(thiefGlintMesh);
 
@@ -284,6 +335,7 @@ export async function createCrowRig(
     const mesh = new THREE.Mesh(embeddedArrowGeometry, mat);
     mesh.visible = false;
     mesh.position.z = 0.042;
+    mesh.renderOrder = RENDER_ORDER.ACTORS + 2;
     bodyPivot.add(mesh);
     embeddedArrowMeshes.push(mesh);
   }

@@ -36,6 +36,7 @@ import {
   DEFAULT_HUNTER_GROUND_X,
   DEFAULT_PLATFORM_SURFACE_Y,
   type DioramaScene,
+  computePlatformMirrorLayout,
 } from './DioramaScene';
 import {
   type PooledArrowRenderState,
@@ -343,7 +344,7 @@ export function createArenaController(
       'defaultCliffPlatformGroup',
     );
     if (platformGroup) {
-      platformGroup.scale.x = mirrorHorizontal ? -1 : 1;
+      platformGroup.scale.x = computePlatformMirrorLayout(mirrorHorizontal).groupScaleX;
     }
   };
 

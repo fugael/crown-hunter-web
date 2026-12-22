@@ -3,17 +3,59 @@ import {
   type PostProcessPipeline,
   createPostProcessPipeline,
 } from './PostProcessPipeline';
+import {
+  MAX_DEVICE_PIXEL_RATIO,
+  RENDER_ORDER,
+  clampDevicePixelRatio,
+} from './dioramaConstants';
 
 export const DIORAMA_Z_SKY = -20;
 export const DIORAMA_Z_MID = -10;
 export const DIORAMA_Z_PLAY = 0;
 export const DIORAMA_Z_FORE = 4;
 
-export const MAX_RENDER_PIXEL_RATIO = 2;
+export const MAX_RENDER_PIXEL_RATIO = MAX_DEVICE_PIXEL_RATIO;
 export const PARALLAX_MAX_OFFSET_X = 0.65;
 export const PARALLAX_MAX_OFFSET_Y = 0.35;
 export const DEFAULT_PLATFORM_SURFACE_Y = -2.2;
 export const DEFAULT_HUNTER_GROUND_X = -7.0;
+
+export interface PlatformMirrorLayout {
+  readonly mirrorHorizontal: boolean;
+  readonly groupScaleX: 1 | -1;
+  readonly platformX: number;
+  readonly rocksPrimaryX: number;
+  readonly rocksButtressX: number;
+  readonly abyssBaseX: number;
+  readonly abyssBaseY: number;
+  readonly abyssBaseWidth: number;
+  readonly abyssBaseHeight: number;
+}
+
+const BASE_PLATFORM_X = -6.2;
+const BASE_ROCKS_PRIMARY_X = -6.35;
+const BASE_ROCKS_BUTTRESS_X = -4.85;
+const BASE_ABYSS_SKIRT_X = -7.8;
+const BASE_ABYSS_SKIRT_Y = DEFAULT_PLATFORM_SURFACE_Y - 5.1;
+const BASE_ABYSS_SKIRT_WIDTH = 9.2;
+const BASE_ABYSS_SKIRT_HEIGHT = 7.4;
+
+export function computePlatformMirrorLayout(
+  mirrorHorizontal: boolean,
+): PlatformMirrorLayout {
+  const groupScaleX: 1 | -1 = mirrorHorizontal ? -1 : 1;
+  return {
+    mirrorHorizontal,
+    groupScaleX,
+    platformX: BASE_PLATFORM_X * groupScaleX,
+    rocksPrimaryX: BASE_ROCKS_PRIMARY_X * groupScaleX,
+    rocksButtressX: BASE_ROCKS_BUTTRESS_X * groupScaleX,
+    abyssBaseX: BASE_ABYSS_SKIRT_X * groupScaleX,
+    abyssBaseY: BASE_ABYSS_SKIRT_Y,
+    abyssBaseWidth: BASE_ABYSS_SKIRT_WIDTH,
+    abyssBaseHeight: BASE_ABYSS_SKIRT_HEIGHT,
+  };
+}
 
 const CAMERA_BASE_X = 0;
 const CAMERA_BASE_Y = 1.5;
@@ -95,9 +137,7 @@ export function createDioramaScene(
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
-  renderer.setPixelRatio(
-    Math.min(window.devicePixelRatio || 1, MAX_RENDER_PIXEL_RATIO),
-  );
+  renderer.setPixelRatio(clampDevicePixelRatio(window.devicePixelRatio || 1));
   renderer.setClearColor(INK_BLACK_HEX, 1);
   renderer.setSize(initialWidth, initialHeight);
   renderer.domElement.className = 'ch-diorama-canvas';
@@ -475,6 +515,57 @@ export function createDioramaScene(
     return texture;
   };
 
+  const createAbyssCliffSkirtTexture = (): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Organic dark cliff under-skirt sloping down from the outer wall into the chasm
+      ctx.fillStyle = '#0E0E10';
+      ctx.beginPath();
+      ctx.moveTo(0, 256);
+      ctx.lineTo(0, 48);
+      ctx.quadraticCurveTo(54, 44, 96, 68);
+      ctx.quadraticCurveTo(138, 96, 166, 152);
+      ctx.quadraticCurveTo(192, 206, 232, 256);
+      ctx.closePath();
+      ctx.fill();
+
+      // Feather top edge so the skirt merges seamlessly behind platform rocks
+      ctx.globalCompositeOperation = 'destination-in';
+      const topFade = ctx.createLinearGradient(0, 0, 0, 128);
+      topFade.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      topFade.addColorStop(0.55, 'rgba(255, 255, 255, 0.72)');
+      topFade.addColorStop(1, 'rgba(255, 255, 255, 1)');
+      ctx.fillStyle = topFade;
+      ctx.fillRect(0, 0, canvas.width, 128);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 128, canvas.width, canvas.height - 128);
+
+      // Feather inner chasm edge so no sharp rectangular seam appears when mirrored
+      const sideFade = ctx.createLinearGradient(112, 0, 244, 0);
+      sideFade.addColorStop(0, 'rgba(255, 255, 255, 1)');
+      sideFade.addColorStop(0.58, 'rgba(255, 255, 255, 0.55)');
+      sideFade.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, 112, canvas.height);
+      ctx.fillStyle = sideFade;
+      ctx.fillRect(112, 0, canvas.width - 112, canvas.height);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    managedTextures.add(texture);
+    return texture;
+  };
+
   const mountDefaultArenaBackdrop = async (): Promise<void> => {
     if (backdropMounted || disposed) return;
     backdropMounted = true;
@@ -488,6 +579,8 @@ export function createDioramaScene(
       ]);
     if (disposed) return;
 
+    const baseLayout = computePlatformMirrorLayout(false);
+
     // 1. skyLayer (Z=-20): deep engraving night sky + soft moonlit mist haze
     const skyTexture = createGothicSkyTexture();
     const skyHeight = 31;
@@ -500,6 +593,7 @@ export function createDioramaScene(
     const skyMesh = new THREE.Mesh(skyGeometry, skyMaterial);
     skyMesh.name = 'defaultGothicSkyBackdrop';
     skyMesh.position.set(0, CAMERA_BASE_Y, 0);
+    skyMesh.renderOrder = RENDER_ORDER.SKY;
     skyLayer.add(skyMesh);
     managedGeometries.add(skyGeometry);
     managedMaterials.add(skyMaterial);
@@ -515,6 +609,7 @@ export function createDioramaScene(
     const valleyMesh = new THREE.Mesh(valleyGeometry, valleyMaterial);
     valleyMesh.name = 'ashvalleyBlackTowerSilhouette';
     valleyMesh.position.set(0, -0.35, -0.4);
+    valleyMesh.renderOrder = RENDER_ORDER.TOWER_AND_LANDMARKS;
     midLayer.add(valleyMesh);
     managedGeometries.add(valleyGeometry);
     managedMaterials.add(valleyMaterial);
@@ -537,6 +632,7 @@ export function createDioramaScene(
       });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(cfg.x, cfg.y, 0.2);
+      mesh.renderOrder = RENDER_ORDER.MID_MIST;
       midLayer.add(mesh);
       managedGeometries.add(geo);
       managedMaterials.add(mat);
@@ -560,13 +656,14 @@ export function createDioramaScene(
       });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(cfg.x, cfg.y, 0.5);
+      mesh.renderOrder = RENDER_ORDER.NEAR_MIST;
       midLayer.add(mesh);
       managedGeometries.add(geo);
       managedMaterials.add(mat);
       driftingLayers.push({ mesh, speedX: cfg.speedX, wrapX: 27 });
     }
 
-    // 3. playLayer (Z=0): Heavy grounded cliff ledge (platform-000 + dual platform-rocks + deep base)
+    // 3. playLayer (Z=0): Heavy grounded cliff ledge (platform-000 + dual platform-rocks + soft skirt)
     // Subdivided vertical mesh allows upper gnarled branches (uv.y > 0.28) to sway gently
     // in the wind while keeping the standing rock ledge (uv.y <= 0.28) 100% LOCKED!
     const platformGroup = new THREE.Group();
@@ -578,7 +675,7 @@ export function createDioramaScene(
       map: platformTexture,
       transparent: true,
       alphaTest: 0.02,
-      depthWrite: true,
+      depthWrite: false,
     });
     platformMaterial.onBeforeCompile = (shader) => {
       shader.uniforms.uSwayTime = treeSwayUniforms.uSwayTime;
@@ -599,7 +696,12 @@ transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
     };
     const platformMesh = new THREE.Mesh(platformGeometry, platformMaterial);
     platformMesh.name = 'defaultCliffPlatform';
-    platformMesh.position.set(-6.2, DEFAULT_PLATFORM_SURFACE_Y + 3.25, -0.04);
+    platformMesh.position.set(
+      baseLayout.platformX,
+      DEFAULT_PLATFORM_SURFACE_Y + 3.25,
+      -0.04,
+    );
+    platformMesh.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 3;
     platformGroup.add(platformMesh);
     managedGeometries.add(platformGeometry);
     managedMaterials.add(platformMaterial);
@@ -609,30 +711,51 @@ transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
       map: platformRocksTexture,
       transparent: true,
       alphaTest: 0.02,
-      depthWrite: true,
+      depthWrite: false,
     });
     const rocksPrimary = new THREE.Mesh(rocksGeometry, rocksMaterial);
     rocksPrimary.name = 'defaultCliffPlatformRocks';
-    rocksPrimary.position.set(-6.35, DEFAULT_PLATFORM_SURFACE_Y - 6.2, -0.05);
+    rocksPrimary.position.set(
+      baseLayout.rocksPrimaryX,
+      DEFAULT_PLATFORM_SURFACE_Y - 6.2,
+      -0.05,
+    );
+    rocksPrimary.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 2;
     platformGroup.add(rocksPrimary);
 
     // Secondary overlapping rock buttress eliminates any floating overhang cut-off
     const rocksButtress = new THREE.Mesh(rocksGeometry, rocksMaterial);
     rocksButtress.name = 'defaultCliffPlatformButtress';
     rocksButtress.scale.set(0.92, 0.96, 1);
-    rocksButtress.position.set(-4.85, DEFAULT_PLATFORM_SURFACE_Y - 5.9, -0.06);
+    rocksButtress.position.set(
+      baseLayout.rocksButtressX,
+      DEFAULT_PLATFORM_SURFACE_Y - 5.9,
+      -0.06,
+    );
+    rocksButtress.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 1;
     platformGroup.add(rocksButtress);
     managedGeometries.add(rocksGeometry);
     managedMaterials.add(rocksMaterial);
 
-    // Deep abyss rock base anchoring cliff solid past the bottom edge
-    const abyssBaseGeo = new THREE.PlaneGeometry(7.6, 6.2);
+    // Soft-feathered abyss cliff skirt anchoring the ledge seamlessly across both facings
+    const abyssSkirtTexture = createAbyssCliffSkirtTexture();
+    const abyssBaseGeo = new THREE.PlaneGeometry(
+      baseLayout.abyssBaseWidth,
+      baseLayout.abyssBaseHeight,
+    );
     const abyssBaseMat = new THREE.MeshBasicMaterial({
-      color: 0x111114,
+      map: abyssSkirtTexture,
+      transparent: true,
       depthWrite: false,
     });
     const abyssBaseMesh = new THREE.Mesh(abyssBaseGeo, abyssBaseMat);
-    abyssBaseMesh.position.set(-9.0, DEFAULT_PLATFORM_SURFACE_Y - 4.8, -0.08);
+    abyssBaseMesh.name = 'defaultCliffAbyssSkirt';
+    abyssBaseMesh.position.set(
+      baseLayout.abyssBaseX,
+      baseLayout.abyssBaseY,
+      -0.08,
+    );
+    abyssBaseMesh.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS;
     platformGroup.add(abyssBaseMesh);
     managedGeometries.add(abyssBaseGeo);
     managedMaterials.add(abyssBaseMat);
@@ -652,6 +775,7 @@ transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
     const foreMesh = new THREE.Mesh(foreGeometry, foreMaterial);
     foreMesh.name = 'foregroundBranchFrame';
     foreMesh.position.set(0, CAMERA_BASE_Y, 0);
+    foreMesh.renderOrder = RENDER_ORDER.FOREGROUND_FRAME;
     foreLayer.add(foreMesh);
     managedGeometries.add(foreGeometry);
     managedMaterials.add(foreMaterial);
@@ -671,6 +795,7 @@ transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
       const startX = -10 + ((i * 3.7) % 20);
       const startY = -3.2 + ((i * 2.3) % 9.2);
       mesh.position.set(startX, startY, 0.1);
+      mesh.renderOrder = RENDER_ORDER.FOREGROUND_FRAME + 1;
       foreLayer.add(mesh);
       ashMotes.push({
         mesh,
@@ -793,9 +918,7 @@ transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
     const safeHeight = Math.max(1, Math.floor(height));
     camera.aspect = safeWidth / safeHeight;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, MAX_RENDER_PIXEL_RATIO),
-    );
+    renderer.setPixelRatio(clampDevicePixelRatio(window.devicePixelRatio || 1));
     renderer.setSize(safeWidth, safeHeight);
     postProcess.resize(safeWidth, safeHeight);
   };
