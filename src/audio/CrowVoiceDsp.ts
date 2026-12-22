@@ -104,6 +104,7 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
   let preloaded = false;
   let disposed = false;
   const cleanupTimers = new Set<ReturnType<typeof setTimeout>>();
+  const activeCleanups = new Set<() => void>();
 
   const preload = async (): Promise<void> => {
     if (disposed || preloaded) return;
@@ -135,6 +136,7 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
     const disconnectAll = (): void => {
       if (cleaned) return;
       cleaned = true;
+      activeCleanups.delete(disconnectAll);
       if (cleanupTimer !== null) {
         clearTimeout(cleanupTimer);
         cleanupTimers.delete(cleanupTimer);
@@ -284,6 +286,7 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
     if (pendingSources === 0) {
       disconnectAll();
     } else {
+      activeCleanups.add(disconnectAll);
       // Safety fallback in case a browser/mock never fires onended
       const maxDurationSec =
         Number.isFinite(buffer.duration) && buffer.duration > 0
@@ -335,6 +338,10 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
 
   const dispose = (): void => {
     disposed = true;
+    for (const cleanup of [...activeCleanups]) {
+      cleanup();
+    }
+    activeCleanups.clear();
     for (const timer of cleanupTimers) {
       clearTimeout(timer);
     }

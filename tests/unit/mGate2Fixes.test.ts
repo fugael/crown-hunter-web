@@ -6,7 +6,10 @@ import {
 import { createArenaAudioBridge } from '../../src/audio/ArenaAudioBridge';
 import type { AudioEngine } from '../../src/audio/AudioEngine';
 import { createCrowVoiceDsp } from '../../src/audio/CrowVoiceDsp';
-import { createArenaSimulation } from '../../src/core/ArenaSimulation';
+import {
+  BOSS_PARRY_THREAT_ID,
+  createArenaSimulation,
+} from '../../src/core/ArenaSimulation';
 import { createCampaignState } from '../../src/core/campaign/CampaignState';
 import { createMemoryStorageAdapter } from '../../src/core/save/SaveManager';
 import {
@@ -19,7 +22,10 @@ import bowsRaw from '../../src/data/bows.json';
 import crowsRaw from '../../src/data/crows.json';
 import encountersRaw from '../../src/data/encounters.json';
 import relicsRaw from '../../src/data/relics.json';
-import { canTriggerRetryKey } from '../../src/render/ArenaController';
+import {
+  canTriggerRetryKey,
+  shouldPersistArenaOutcome,
+} from '../../src/render/ArenaController';
 import { createAppShell } from '../../src/ui/AppShell';
 import { isHudNodeUnlocked } from '../../src/ui/ArenaHud';
 import { canOpenCamp } from '../../src/ui/CampaignMapUI';
@@ -226,5 +232,125 @@ describe('M-GATE 2 Red-Team Regression Guards (P0-1, P0-2, P1-3, P1-4, P1-5, P2)
     expect(phraseNodes.every((n) => n.disconnected)).toBe(true);
 
     dsp.dispose();
+  });
+
+  it('P1-1: shouldPersistArenaOutcome blocks persistence in sandbox preview or dev unlock-all mode', () => {
+    expect(shouldPersistArenaOutcome(false, false)).toBe(true);
+    expect(shouldPersistArenaOutcome(true, false)).toBe(false);
+    expect(shouldPersistArenaOutcome(false, true)).toBe(false);
+    expect(shouldPersistArenaOutcome(true, true)).toBe(false);
+  });
+
+  it('P1-2: CrowVoiceDsp.dispose() immediately disconnects active nodes even before onended fires', () => {
+    vi.useFakeTimers();
+
+    const createdNodes: { kind: string; disconnected: boolean }[] = [];
+    const makeParam = (initial = 0) => {
+      const p = {
+        value: initial,
+        setValueAtTime: vi.fn((v: number) => {
+          p.value = v;
+        }),
+      };
+      return p;
+    };
+    const makeNode = (kind: string) => {
+      const node = {
+        kind,
+        disconnected: false,
+        onended: null as (() => void) | null,
+        connect: vi.fn(),
+        disconnect: vi.fn(() => {
+          node.disconnected = true;
+        }),
+        start: vi.fn(),
+        type: '',
+        curve: null,
+        oversample: 'none',
+        buffer: null,
+        frequency: makeParam(1000),
+        Q: makeParam(1),
+        gain: makeParam(1),
+        pan: makeParam(0),
+        playbackRate: makeParam(1),
+        delayTime: makeParam(0.24),
+      };
+      createdNodes.push(node);
+      return node;
+    };
+
+    const fakeCtx = {
+      currentTime: 0,
+      createBiquadFilter: () => makeNode('biquad'),
+      createStereoPanner: () => makeNode('panner'),
+      createGain: () => makeNode('gain'),
+      createBufferSource: () => makeNode('source'),
+      createWaveShaper: () => makeNode('shaper'),
+      createDelay: () => makeNode('delay'),
+    } as unknown as AudioContext;
+
+    const fakeBuffer = { duration: 1.2 } as unknown as AudioBuffer;
+    const fakeEngine = {
+      context: fakeCtx,
+      voiceBus: makeNode('voiceBus'),
+      reverbSendBus: makeNode('reverbSendBus'),
+      tryAcquireVoice: () => true,
+      getCachedBuffer: () => fakeBuffer,
+      loadBuffer: async () => fakeBuffer,
+      preloadBuffers: async () => {},
+    } as unknown as AudioEngine;
+
+    const busNodesCount = createdNodes.length;
+    const dsp = createCrowVoiceDsp(fakeEngine);
+    dsp.playPhrase({ dryWet: 1.0, semitoneShift: 2.0 });
+
+    const phraseNodes = createdNodes.slice(busNodesCount);
+    expect(phraseNodes.every((n) => !n.disconnected)).toBe(true);
+
+    // Dispose mid-playback without firing onended -> must disconnect ALL nodes immediately
+    dsp.dispose();
+    expect(phraseNodes.every((n) => n.disconnected)).toBe(true);
+  });
+
+  it('P2-B: Disruptor hitting Blind Bell body (missing bell) emits disruptor:impact instead of arrow:hit', () => {
+    const node4 = encountersConfig.encounters.find((e) => e.nodeId === 4)!;
+    const sim = createArenaSimulation({
+      seed: 909,
+      bowsConfig,
+      crowsConfig,
+      encounter: {
+        ...node4,
+        windEnabled: false,
+        interactiveHazards: [],
+        waves: [{ delaySec: 999, spawns: [{ crowId: 'carrion', count: 1, intervalSec: 0 }] }],
+      },
+      hunterOrigin: { x: 0, y: 4.5 },
+      initiallyUnlockDisruptor: true,
+      spawnBossImmediately: true,
+    });
+
+    const disruptorHits: number[] = [];
+    let bossArrowHits = 0;
+    sim.events.on('disruptor:impact', (e) => {
+      if (e.primaryTargetId === BOSS_PARRY_THREAT_ID) {
+        disruptorHits.push(e.primaryDamage);
+      }
+    });
+    sim.events.on('arrow:hit', (e) => {
+      if (e.targetId === BOSS_PARRY_THREAT_ID) bossArrowHits += 1;
+    });
+
+    sim.stepFixedTick();
+    const boss = sim.getSnapshot().boss!;
+    // Aim at upper torso (well above hanging bell)
+    expect(sim.fireDisruptor(Math.atan2(boss.y + 0.5 - 4.5, boss.x - 0))).toBe(true);
+    for (let i = 0; i < 30; i++) {
+      sim.stepFixedTick();
+      if (disruptorHits.length > 0) break;
+    }
+
+    expect(disruptorHits.length).toBe(1);
+    expect(disruptorHits[0]).toBeGreaterThan(0);
+    expect(bossArrowHits).toBe(0);
   });
 });

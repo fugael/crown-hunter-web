@@ -1271,18 +1271,27 @@ export function createArenaSimulation(
                   if (dmgRes.wasDeafened || bellHit) {
                     parryAndFocus.triggerMicroHitStop(MICRO_HIT_STOP_SEC);
                   }
-                  events.emit('arrow:hit', {
-                    arrowId: arrow.body.id,
-                    targetId: BOSS_PARRY_THREAT_ID,
-                    zone: bellHit ? 'head' : 'body',
-                    damage: dmgRes.effectiveDamage,
-                    isCrit: arrow.isCrit || dmgRes.wasDeafened,
-                    ricocheted: false,
-                    knockbackApplied: 0.4,
-                    died: dmgRes.died,
-                    armorBroken: false,
-                    embeddedCount: 0,
-                  });
+                  if (arrow.isDisruptor) {
+                    events.emit('disruptor:impact', {
+                      primaryTargetId: BOSS_PARRY_THREAT_ID,
+                      triggeredPinShatter: false,
+                      primaryDamage: dmgRes.effectiveDamage,
+                      splashCount: 0,
+                    });
+                  } else {
+                    events.emit('arrow:hit', {
+                      arrowId: arrow.body.id,
+                      targetId: BOSS_PARRY_THREAT_ID,
+                      zone: bellHit ? 'head' : 'body',
+                      damage: dmgRes.effectiveDamage,
+                      isCrit: arrow.isCrit || dmgRes.wasDeafened,
+                      ricocheted: false,
+                      knockbackApplied: 0.4,
+                      died: dmgRes.died,
+                      armorBroken: false,
+                      embeddedCount: 0,
+                    });
+                  }
                   if (dmgRes.enteredPhase2) {
                     events.emit('boss:phase_changed', {
                       bossId: 'blind_bell',

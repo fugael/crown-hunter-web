@@ -81,6 +81,13 @@ export function canTriggerRetryKey(outcome: string, paused: boolean): boolean {
   return !paused && outcome === 'defeat';
 }
 
+export function shouldPersistArenaOutcome(
+  isSandboxPreview: boolean,
+  unlockAllForPlaytest: boolean,
+): boolean {
+  return !isSandboxPreview && !unlockAllForPlaytest;
+}
+
 export interface ArenaController {
   start(): Promise<void>;
   update(rawDt: number): void;
@@ -434,7 +441,11 @@ export function createArenaController(
           1.5,
           e.primaryTargetId === BOSS_PARRY_THREAT_ID,
         );
-        crowRigs.get(e.primaryTargetId)?.triggerHitFlash(ICE_CYAN_HEX, 0.11);
+        if (e.primaryTargetId === BOSS_PARRY_THREAT_ID) {
+          blindBellRig?.triggerHitFlash(ICE_CYAN_HEX, 0.11);
+        } else {
+          crowRigs.get(e.primaryTargetId)?.triggerHitFlash(ICE_CYAN_HEX, 0.11);
+        }
         if (e.triggeredPinShatter) {
           vfxPool.spawnShockwave(pos.x, pos.y, 3.5, ICE_CYAN_HEX);
           flashFramesRemaining = Math.max(flashFramesRemaining, 2);

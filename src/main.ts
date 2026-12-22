@@ -14,6 +14,7 @@ import {
   type ArenaController,
   type ArenaLaunchContext,
   createArenaController,
+  shouldPersistArenaOutcome,
 } from './render/ArenaController';
 import {
   type CutsceneDirector,
@@ -183,7 +184,7 @@ if (app) {
       campUI?.hide();
       loreCardUI?.hide();
       pauseMenuUI?.close();
-      notebookUI?.close();
+      notebookUI?.close(true);
       settingsModal?.close();
       hud?.setVisible(false);
       reticle?.setEnabled(false);
@@ -229,29 +230,31 @@ if (app) {
     };
 
     const enterArenaNode = (nodeId: number, sandboxMode = false): void => {
-      if (!sandboxMode) {
+      const effectiveSandbox =
+        sandboxMode || Boolean(controller?.isUnlockAllForPlaytest());
+      if (!effectiveSandbox) {
         const unlocked = shell.getCampaignSnapshot().unlockedNodeIds;
         if (!unlocked.includes(nodeId)) {
           return;
         }
       }
       setArenaPaused(false);
-      isSandboxPreview = sandboxMode;
+      isSandboxPreview = effectiveSandbox;
       cutsceneDirector?.cancel();
       hideAllPrimaryScreens();
       shell.setScreen('arena');
       activeAudio.enterScene('arena');
       hud?.setDefeatDetails(null);
-      hud?.setUseExternalVictoryCard(!sandboxMode);
-      hud?.setNodeSelectorVisible(sandboxMode);
+      hud?.setUseExternalVictoryCard(!effectiveSandbox);
+      hud?.setNodeSelectorVisible(effectiveSandbox);
       hud?.setUnlockedNodeIds(
-        sandboxMode ? null : shell.getCampaignSnapshot().unlockedNodeIds,
+        effectiveSandbox ? null : shell.getCampaignSnapshot().unlockedNodeIds,
       );
       hud?.setVisible(true);
       reticle?.setEnabled(true);
       controller?.switchNode(
         nodeId,
-        sandboxMode
+        effectiveSandbox
           ? buildPreviewLaunchContext(nodeId)
           : buildLaunchContext(nodeId),
       );
@@ -318,8 +321,15 @@ if (app) {
       },
       onOutcome: ({ nodeId, outcome }) => {
         if (shell.getScreen() !== 'arena') return;
-        if (isSandboxPreview) {
-          if (outcome === 'defeat') {
+        const canPersist = shouldPersistArenaOutcome(
+          isSandboxPreview,
+          Boolean(controller?.isUnlockAllForPlaytest()),
+        );
+        if (!canPersist) {
+          if (outcome === 'victory') {
+            controller?.setPaused(true);
+            reticle?.setEnabled(false);
+          } else {
             hud?.setDefeatDetails(t('lore.defeatRetryHint'));
           }
           return;
@@ -336,12 +346,13 @@ if (app) {
                 hasInfested: shell.getCampaignSnapshot().infestedNodeIds.length > 0,
               });
               activeAudio.setOverlayDucking(true);
-              activeAudio.playPageTurn();
               loreCardUI?.showVictory(result);
             });
           } else {
+            activeAudio.enterScene('campaign_map', {
+              hasInfested: shell.getCampaignSnapshot().infestedNodeIds.length > 0,
+            });
             activeAudio.setOverlayDucking(true);
-            activeAudio.playPageTurn();
             loreCardUI?.showVictory(result);
           }
         } else {
@@ -363,7 +374,14 @@ if (app) {
         }
       },
       onRelicRecovered: (relicId) => {
-        if (isSandboxPreview) return;
+        if (
+          !shouldPersistArenaOutcome(
+            isSandboxPreview,
+            Boolean(controller?.isUnlockAllForPlaytest()),
+          )
+        ) {
+          return;
+        }
         shell.recordMidCombatRelicRecovery();
         const relicName = t(`relic.${relicId}.name` as TranslationKey);
         hud?.showWhisper(t('lore.recoveredRelic', { relic: relicName }), 3.4);
@@ -666,6 +684,12 @@ if (app) {
     };
     devUnlockBtn.addEventListener('click', () => {
       const next = !(controller?.isUnlockAllForPlaytest() ?? false);
+      if (next && shell.getScreen() === 'arena') {
+        isSandboxPreview = true;
+        hud?.setUseExternalVictoryCard(false);
+        hud?.setNodeSelectorVisible(true);
+        hud?.setUnlockedNodeIds(null);
+      }
       controller?.setUnlockAllForPlaytest(next);
       updateDevUnlockLabel();
     });

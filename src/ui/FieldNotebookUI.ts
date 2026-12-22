@@ -2,7 +2,7 @@ import { subscribeLocale, t } from './i18n';
 
 export interface FieldNotebookUI {
   open(entries: readonly string[], seenCount?: number): void;
-  close(): void;
+  close(silent?: boolean): void;
   isOpen(): boolean;
   dispose(): void;
 }
@@ -132,10 +132,12 @@ export function createFieldNotebookUI(
     backdrop.hidden = false;
   };
 
-  const close = (): void => {
+  const close = (silent = false): void => {
     if (backdrop.hidden) return;
     backdrop.hidden = true;
-    onClose?.();
+    if (!silent) {
+      onClose?.();
+    }
   };
 
   const dispose = (): void => {
