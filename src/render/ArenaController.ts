@@ -52,6 +52,7 @@ import {
   type SpriteAtlasLoader,
   createSpriteAtlasLoader,
 } from './SpriteAtlasLoader';
+import { RENDER_ORDER } from './dioramaConstants';
 
 const BOW_ORDER: readonly BowId[] = ['hunter', 'willow', 'bone'];
 const PAPER_WHITE_HEX = 0xf2efe9;
@@ -67,6 +68,7 @@ export interface ArenaHudMeta {
   readonly unlockedBowIds: readonly BowId[];
   readonly disruptorUnlocked: boolean;
   readonly equippedRelicIds: readonly string[];
+  readonly upgradedRelicIds?: readonly string[];
   readonly ironSealCount: number;
   readonly maxIronSeals: number;
   readonly recoveryLockRatio: number;
@@ -148,6 +150,9 @@ function resolveEncounterForNode(nodeId: number): EncounterProfile {
     mirrorHorizontal: nodeId % 3 === 0,
     maxActiveTokens: act >= 2 ? 2 : template.maxActiveTokens,
     windEnabled: nodeId >= 2,
+    bossId: undefined,
+    unlockBowId: undefined,
+    rewardRelicId: undefined,
   };
 }
 
@@ -169,18 +174,24 @@ function buildHazardVisual(hazard: ArenaHazard): HazardVisualEntry {
     const chainGeo = new THREE.PlaneGeometry(0.05, chainLen);
     const chainMat = new THREE.MeshBasicMaterial({
       color: BRUSH_DARK_HEX,
+      transparent: true,
+      opacity: 1,
       depthWrite: false,
     });
     const chain = new THREE.Mesh(chainGeo, chainMat);
     chain.position.set(0, -chainLen * 0.5, -0.01);
+    chain.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 4;
 
     const frameGeo = new THREE.PlaneGeometry(0.46, 0.62);
     const frameMat = new THREE.MeshBasicMaterial({
       color: INK_BLACK_HEX,
+      transparent: true,
+      opacity: 1,
       depthWrite: false,
     });
     const frame = new THREE.Mesh(frameGeo, frameMat);
     frame.position.set(0, -chainLen, 0);
+    frame.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 4;
 
     const flameGeo = new THREE.CircleGeometry(0.22, 12);
     const flameMat = new THREE.MeshBasicMaterial({
@@ -191,6 +202,7 @@ function buildHazardVisual(hazard: ArenaHazard): HazardVisualEntry {
     });
     const flame = new THREE.Mesh(flameGeo, flameMat);
     flame.position.set(0, -chainLen, 0.01);
+    flame.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 5;
 
     const haloGeo = new THREE.RingGeometry(0.32, 0.62, 22);
     const haloMat = new THREE.MeshBasicMaterial({
@@ -202,6 +214,7 @@ function buildHazardVisual(hazard: ArenaHazard): HazardVisualEntry {
     });
     const halo = new THREE.Mesh(haloGeo, haloMat);
     halo.position.set(0, -chainLen, 0.005);
+    halo.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 5;
 
     pendulumPivot.add(chain, frame, flame, halo);
     geometries.push(chainGeo, frameGeo, flameGeo, haloGeo);
@@ -221,22 +234,29 @@ function buildHazardVisual(hazard: ArenaHazard): HazardVisualEntry {
     const rockGeo = new THREE.CircleGeometry(0.68, 7);
     const rockMat = new THREE.MeshBasicMaterial({
       color: BRUSH_DARK_HEX,
+      transparent: true,
+      opacity: 1,
       depthWrite: false,
     });
     const rock = new THREE.Mesh(rockGeo, rockMat);
+    rock.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 4;
 
     const crackGeo = new THREE.PlaneGeometry(0.88, 0.07);
     const crackMat = new THREE.MeshBasicMaterial({
       color: PAPER_WHITE_HEX,
+      transparent: true,
+      opacity: 1,
       depthWrite: false,
     });
     const crackA = new THREE.Mesh(crackGeo, crackMat);
     crackA.rotation.z = 0.45;
     crackA.position.z = 0.01;
+    crackA.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 5;
 
     const crackB = new THREE.Mesh(crackGeo, crackMat);
     crackB.rotation.z = -0.58;
     crackB.position.set(0.12, -0.1, 0.01);
+    crackB.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 5;
 
     group.add(rock, crackA, crackB);
     geometries.push(rockGeo, crackGeo);
@@ -266,6 +286,8 @@ export function createArenaController(
   let blindBellRig: BlindBellRig | null = null;
   let blindBellBodyTexture: THREE.Texture | null = null;
   let blindBellBellTexture: THREE.Texture | null = null;
+  let blindBellTexturesLoading = false;
+  let blindBellRigHasTextures = false;
   let crowHelmTexture: THREE.Texture | null = null;
   let inputController: ArenaInputController | null = null;
   let simulation: ArenaSimulation | null = null;
@@ -353,6 +375,48 @@ export function createArenaController(
     if (platformGroup) {
       platformGroup.scale.x = computePlatformMirrorLayout(mirrorHorizontal).groupScaleX;
     }
+    diorama.setMirrorHorizontal(mirrorHorizontal);
+  };
+
+  const ensureBlindBellTextures = (): void => {
+    if (
+      disposed ||
+      blindBellTexturesLoading ||
+      (blindBellBodyTexture && blindBellBellTexture)
+    ) {
+      return;
+    }
+    blindBellTexturesLoading = true;
+    void Promise.all([
+      blindBellBodyTexture
+        ? Promise.resolve(blindBellBodyTexture)
+        : diorama.loadTexture4K(BLIND_BELL_BODY_TEXTURE_PATH).catch(() => null),
+      blindBellBellTexture
+        ? Promise.resolve(blindBellBellTexture)
+        : diorama.loadTexture4K(BLIND_BELL_BELL_TEXTURE_PATH).catch(() => null),
+    ]).then(([bodyTex, bellTex]) => {
+      blindBellTexturesLoading = false;
+      if (disposed) return;
+      if (bodyTex) blindBellBodyTexture = bodyTex;
+      if (bellTex) blindBellBellTexture = bellTex;
+      if (
+        blindBellRig &&
+        !blindBellRigHasTextures &&
+        blindBellBodyTexture &&
+        blindBellBellTexture
+      ) {
+        const wasVisible = blindBellRig.root.visible;
+        diorama.playLayer.remove(blindBellRig.root);
+        blindBellRig.dispose();
+        blindBellRig = createBlindBellRig({
+          bodyTexture: blindBellBodyTexture,
+          bellTexture: blindBellBellTexture,
+        });
+        blindBellRig.root.visible = wasVisible;
+        blindBellRigHasTextures = true;
+        diorama.playLayer.add(blindBellRig.root);
+      }
+    });
   };
 
   const syncShotOriginFromMuzzle = (): void => {
@@ -566,11 +630,15 @@ export function createArenaController(
 
     simUnsubscribes.push(
       sim.events.on('boss:spawned', (e) => {
+        ensureBlindBellTextures();
         if (!blindBellRig) {
           blindBellRig = createBlindBellRig({
             bodyTexture: blindBellBodyTexture,
             bellTexture: blindBellBellTexture,
           });
+          blindBellRigHasTextures = Boolean(
+            blindBellBodyTexture && blindBellBellTexture,
+          );
           diorama.playLayer.add(blindBellRig.root);
         }
         vfxPool.spawnShockwave(e.x, e.y, 4.2, OLD_GOLD_HEX);
@@ -679,8 +747,14 @@ export function createArenaController(
 
     clearCrowRigs();
     clearHazardVisuals();
+    vfxPool.syncArrows([]);
+    vfxPool.clearParticles();
     if (blindBellRig) {
+      blindBellRig.resetFeedback();
       blindBellRig.root.visible = false;
+    }
+    if (encounter.bossId === 'blind_bell') {
+      ensureBlindBellTextures();
     }
 
     const resolvedUnlockedBows: readonly BowId[] = unlockAllForPlaytest
@@ -720,6 +794,9 @@ export function createArenaController(
     sim.setAimAngle(worldAimAngleRad);
     syncShotOriginFromMuzzle();
     syncHazardVisuals(sim.getSnapshot().hazards);
+    if (encounter.bossId === 'blind_bell') {
+      ensureBlindBellTextures();
+    }
   };
 
   const ensureCrowRig = (crowId: number, archetypeId: CrowId): void => {
@@ -733,11 +810,11 @@ export function createArenaController(
       helmTexture: archetypeId === 'armored' ? crowHelmTexture : null,
     })
       .then((rig) => {
-        pendingCrowRigs.delete(crowId);
         if (disposed || !simulation || generationAtRequest !== simGeneration) {
           rig.dispose();
           return;
         }
+        pendingCrowRigs.delete(crowId);
         const alive = simulation.getSnapshot().crows.some((c) => c.id === crowId);
         if (!alive) {
           rig.dispose();
@@ -747,7 +824,9 @@ export function createArenaController(
         crowRigs.set(crowId, rig);
       })
       .catch(() => {
-        pendingCrowRigs.delete(crowId);
+        if (generationAtRequest === simGeneration) {
+          pendingCrowRigs.delete(crowId);
+        }
       });
   };
 
@@ -766,6 +845,13 @@ export function createArenaController(
 
   const retry = (context?: ArenaLaunchContext): void => {
     if (!simulation) return;
+    options.audio?.resetForRetry();
+    vfxPool.syncArrows([]);
+    vfxPool.clearParticles();
+    if (blindBellRig) {
+      blindBellRig.resetFeedback();
+      blindBellRig.root.visible = false;
+    }
     if (context) {
       buildSimulation(currentNodeId, context);
       return;
@@ -774,8 +860,6 @@ export function createArenaController(
     clearCrowRigs();
     firedArrowMeta.clear();
     simulation.resetForRetry();
-    options.audio?.resetForRetry();
-    vfxPool.syncArrows([]);
     corruptionSpike = 0;
     flashFramesRemaining = 0;
     shakeIntensity = 0;
@@ -793,26 +877,17 @@ export function createArenaController(
   };
 
   const start = async (): Promise<void> => {
-    const [, loadedHelm, loadedBossBody, loadedBossBell, loadedArcher] =
-      await Promise.all([
-        diorama.mountDefaultArenaBackdrop(),
-        diorama.loadTexture4K('/assets/sprites/crow-helm.png').catch(() => null),
-        diorama
-          .loadTexture4K(BLIND_BELL_BODY_TEXTURE_PATH)
-          .catch(() => null),
-        diorama
-          .loadTexture4K(BLIND_BELL_BELL_TEXTURE_PATH)
-          .catch(() => null),
-        createArcherRig(atlasLoader),
-      ]);
+    const [, loadedHelm, loadedArcher] = await Promise.all([
+      diorama.mountDefaultArenaBackdrop(),
+      diorama.loadTexture4K('/assets/sprites/crow-helm.png').catch(() => null),
+      createArcherRig(atlasLoader),
+    ]);
     if (disposed) {
       loadedArcher.dispose();
       return;
     }
 
     crowHelmTexture = loadedHelm;
-    blindBellBodyTexture = loadedBossBody;
-    blindBellBellTexture = loadedBossBell;
     archerRig = loadedArcher;
 
     diorama.playLayer.add(archerRig.root);
@@ -823,6 +898,7 @@ export function createArenaController(
       diorama.camera,
       {
         onAimWorldPoint: (worldX, worldY) => {
+          if (paused) return;
           let pivotX = hunterOriginX;
           let pivotY = hunterOriginY;
           if (archerRig) {
@@ -845,6 +921,7 @@ export function createArenaController(
           diorama.setAimLookAhead(normAimX, normAimY);
         },
         onParallax: (normX, normY) => {
+          if (paused) return;
           diorama.setParallaxTarget(normX, normY);
         },
         onDrawStart: () => {
@@ -947,7 +1024,12 @@ export function createArenaController(
       const prevPos = lastCrowPositions.get(crow.id);
       const vx = prevPos && safeDt > 1e-4 ? (crow.x - prevPos.x) / safeDt : 0;
       const vy = prevPos && safeDt > 1e-4 ? (crow.y - prevPos.y) / safeDt : 0;
-      lastCrowPositions.set(crow.id, { x: crow.x, y: crow.y });
+      if (prevPos) {
+        prevPos.x = crow.x;
+        prevPos.y = crow.y;
+      } else {
+        lastCrowPositions.set(crow.id, { x: crow.x, y: crow.y });
+      }
       crowFacingMap.set(crow.id, crow.facingX);
 
       const rig = crowRigs.get(crow.id);
@@ -997,16 +1079,22 @@ export function createArenaController(
         rig.dispose();
         crowRigs.delete(crowId);
         crowSlipstreamTimers.delete(crowId);
+        lastCrowPositions.delete(crowId);
+        crowFacingMap.delete(crowId);
       }
     }
 
     // Sync Boss I (Blind Bell) rig if active
     if (snapshot.boss) {
+      ensureBlindBellTextures();
       if (!blindBellRig) {
         blindBellRig = createBlindBellRig({
           bodyTexture: blindBellBodyTexture,
           bellTexture: blindBellBellTexture,
         });
+        blindBellRigHasTextures = Boolean(
+          blindBellBodyTexture && blindBellBellTexture,
+        );
         diorama.playLayer.add(blindBellRig.root);
       }
       blindBellRig.syncState(snapshot.boss, safeDt);
@@ -1040,7 +1128,7 @@ export function createArenaController(
     if (flashFramesRemaining > 0) {
       diorama.postProcess.setUniforms({ uNegativeFlash: 1.0 });
       flashFramesRemaining -= 1;
-    } else if (diorama.postProcess.getUniforms().uNegativeFlash !== 0) {
+    } else if (diorama.postProcess.getUniformValue('uNegativeFlash') !== 0) {
       diorama.postProcess.setUniforms({ uNegativeFlash: 0.0 });
     }
 
@@ -1075,6 +1163,7 @@ export function createArenaController(
       unlockedBowIds: currentUnlockedBowIds,
       disruptorUnlocked: snapshot.disruptor.unlocked,
       equippedRelicIds: currentLaunchContext.equippedRelicIds ?? [],
+      upgradedRelicIds: currentLaunchContext.upgradedRelicIds ?? [],
       ironSealCount: currentIronSealCount,
       maxIronSeals: 3,
       recoveryLockRatio: snapshot.recoveryLockRatio,
@@ -1089,7 +1178,10 @@ export function createArenaController(
     inputController?.dispose();
     clearCrowRigs();
     clearHazardVisuals();
+    vfxPool.syncArrows([]);
+    vfxPool.clearParticles();
     if (blindBellRig) {
+      blindBellRig.resetFeedback();
       blindBellRig.root.visible = false;
     }
     if (archerRig) {
@@ -1117,6 +1209,8 @@ export function createArenaController(
       if (paused) {
         simulation?.cancelDraw();
         simulation?.setFocusActive(false);
+        flashFramesRemaining = 0;
+        diorama.postProcess.setUniforms({ uNegativeFlash: 0.0 });
       }
     },
     setScreenShakeIntensity: (scale: number) => {

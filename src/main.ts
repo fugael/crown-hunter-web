@@ -6,7 +6,7 @@ import {
   createArenaAudioBridge,
 } from './audio/ArenaAudioBridge';
 import type { AudioChannel } from './audio/AudioEngine';
-import type { SfxId } from './audio/SfxLibrary';
+import { isValidSfxId } from './audio/SfxLibrary';
 import type { AudioAndDisplaySettings } from './core/save/SaveManager';
 import openingCutsceneRaw from './data/cutscenes/c01_opening.json';
 import act1EndCutsceneRaw from './data/cutscenes/c02_act1_end.json';
@@ -52,6 +52,16 @@ import {
 const app = document.querySelector<HTMLDivElement>('#app');
 
 if (app) {
+  const baseUrl = import.meta.env.BASE_URL || '/';
+  document.documentElement.style.setProperty(
+    '--ch-url-border',
+    `url('${baseUrl}assets/sprites/border.png')`,
+  );
+  document.documentElement.style.setProperty(
+    '--ch-url-button-border',
+    `url('${baseUrl}assets/sprites/button-border.png')`,
+  );
+
   const stage = document.createElement('div');
   stage.className = 'ch-stage';
   app.replaceChildren(stage);
@@ -107,8 +117,8 @@ if (app) {
     reticle.setEnabled(false);
 
     const showLocalizedWhisper = (localeKey: string, durationSec: number): void => {
-      const translated = t(localeKey as TranslationKey);
-      hud?.showWhisper(translated, durationSec);
+      const key = localeKey as TranslationKey;
+      hud?.showWhisper(t(key), durationSec, { key });
     };
 
     const buildLaunchContext = (nodeId: number): ArenaLaunchContext => {
@@ -146,6 +156,7 @@ if (app) {
 
     let isArenaPaused = false;
     let isSandboxPreview = false;
+    let launchedAsPreviewOnly = false;
 
     const buildPreviewLaunchContext = (nodeId: number): ArenaLaunchContext => ({
       unlockedBows: nodeId >= 3 ? ['hunter', 'bone'] : ['hunter'],
@@ -154,16 +165,22 @@ if (app) {
       upgradedRelicIds: [],
       stolenRelicId: null,
       corruptionLevel: 0,
+      ironSealCount: shell.getCampaignSnapshot().ironSealCount,
     });
 
     const retryActiveArena = (nodeId?: number): void => {
       const targetNodeId = nodeId ?? controller?.getCurrentNodeId() ?? 1;
+      isArenaPaused = false;
+      pauseMenuUI?.close();
       hud?.setDefeatDetails(null);
       controller?.retry(
         isSandboxPreview
           ? buildPreviewLaunchContext(targetNodeId)
           : buildLaunchContext(targetNodeId),
       );
+      controller?.setPaused(false);
+      activeAudio.setPaused(false);
+      reticle?.setEnabled(shell.getScreen() === 'arena');
     };
 
     const setArenaPaused = (paused: boolean): void => {
@@ -234,12 +251,16 @@ if (app) {
       const effectiveSandbox =
         sandboxMode || Boolean(controller?.isUnlockAllForPlaytest());
       if (!effectiveSandbox) {
+        if (nodeId > 4) {
+          return;
+        }
         const unlocked = shell.getCampaignSnapshot().unlockedNodeIds;
         if (!unlocked.includes(nodeId)) {
           return;
         }
       }
       setArenaPaused(false);
+      launchedAsPreviewOnly = sandboxMode;
       isSandboxPreview = effectiveSandbox;
       cutsceneDirector?.cancel();
       hideAllPrimaryScreens();
@@ -273,9 +294,18 @@ if (app) {
       activeAudio.enterScene('cutscene');
       activeAudio.playCharcoalDraw();
       cutsceneDirector?.play(rawScript, {
-        onPlaySfx: (id) => {
+        onPlaySfx: (id, filterPreset) => {
           activeAudio.engine.unlock();
-          activeAudio.sfx.play(id as SfxId);
+          if (!isValidSfxId(id)) return;
+          if (filterPreset === 'muffled') {
+            activeAudio.sfx.play(id, {
+              volumeScale: 0.58,
+              playbackRate: 0.9,
+              reverbSend: 0.34,
+            });
+          } else {
+            activeAudio.sfx.play(id);
+          }
         },
         onPlayVoice: (params) => {
           activeAudio.engine.unlock();
@@ -334,7 +364,9 @@ if (app) {
             controller?.setPaused(true);
             reticle?.setEnabled(false);
           } else {
-            hud?.setDefeatDetails(t('lore.defeatRetryHint'));
+            hud?.setDefeatDetails(t('lore.defeatRetryHint'), {
+              key: 'lore.defeatRetryHint',
+            });
           }
           return;
         }
@@ -377,13 +409,20 @@ if (app) {
             );
             hud?.setDefeatDetails(
               t('lore.defeatRelicStolen', { relic: relicName }),
+              { key: 'lore.defeatRelicStolen', params: { relic: relicName } },
             );
           } else if (defeat.infestedNodeId !== null) {
             hud?.setDefeatDetails(
               t('lore.defeatNodeInfested', { node: defeat.infestedNodeId }),
+              {
+                key: 'lore.defeatNodeInfested',
+                params: { node: defeat.infestedNodeId },
+              },
             );
           } else {
-            hud?.setDefeatDetails(t('lore.defeatRetryHint'));
+            hud?.setDefeatDetails(t('lore.defeatRetryHint'), {
+              key: 'lore.defeatRetryHint',
+            });
           }
         }
       },
@@ -416,6 +455,9 @@ if (app) {
       },
       onPlayPrelude: () => {
         playPreludeCutscene(1, true);
+      },
+      onToggleLocale: (nextLocale) => {
+        shell.applySettings({ ...shell.getSettings(), locale: nextLocale });
       },
       onOpenSettings: () => {
         settingsModal?.open(shell.getSettings());
@@ -647,7 +689,11 @@ if (app) {
       ) {
         event.preventDefault();
         const nextMuted = activeAudio.engine.toggleMuted();
-        shell.applySettings({ ...shell.getSettings(), muted: nextMuted });
+        const saved = shell.applySettings({
+          ...shell.getSettings(),
+          muted: nextMuted,
+        });
+        settingsModal?.syncSettings(saved);
       }
     };
     window.addEventListener('keydown', onGlobalKeyDown);
@@ -665,13 +711,13 @@ if (app) {
     fpsValue.textContent = '0';
 
     const frameLabel = document.createElement('span');
-    frameLabel.textContent = 'Frame (ms)';
+    frameLabel.textContent = t('debug.frameMs');
     const frameValue = document.createElement('span');
     frameValue.className = 'ch-debug-value';
     frameValue.textContent = '0.0';
 
     const callsLabel = document.createElement('span');
-    callsLabel.textContent = 'Draw Calls';
+    callsLabel.textContent = t('debug.drawCalls');
     const callsValue = document.createElement('span');
     callsValue.className = 'ch-debug-value';
     callsValue.textContent = '0';
@@ -714,13 +760,20 @@ if (app) {
     };
     devUnlockBtn.addEventListener('click', () => {
       const next = !(controller?.isUnlockAllForPlaytest() ?? false);
-      if (next && shell.getScreen() === 'arena') {
-        isSandboxPreview = true;
-        hud?.setUseExternalVictoryCard(false);
-        hud?.setNodeSelectorVisible(true);
-        hud?.setUnlockedNodeIds(null);
+      if (shell.getScreen() === 'arena') {
+        const effectiveSandbox = next || launchedAsPreviewOnly;
+        isSandboxPreview = effectiveSandbox;
+        hud?.setUseExternalVictoryCard(!effectiveSandbox);
+        hud?.setNodeSelectorVisible(effectiveSandbox);
+        hud?.setUnlockedNodeIds(
+          effectiveSandbox ? null : shell.getCampaignSnapshot().unlockedNodeIds,
+        );
       }
       controller?.setUnlockAllForPlaytest(next);
+      if (!next && shell.getScreen() === 'arena' && !launchedAsPreviewOnly) {
+        const activeNode = controller?.getCurrentNodeId() ?? 1;
+        controller?.switchNode(activeNode, buildLaunchContext(activeNode));
+      }
       updateDevUnlockLabel();
     });
 
@@ -764,7 +817,18 @@ if (app) {
       ).toString();
       slider.className = 'ch-debug-slider';
       slider.addEventListener('input', () => {
-        activeAudio.engine.setChannelVolume(def.channel, Number(slider.value) / 100);
+        const val = Number(slider.value) / 100;
+        const settingKey =
+          def.channel === 'master'
+            ? 'masterVolume'
+            : def.channel === 'sfx'
+              ? 'sfxVolume'
+              : def.channel === 'ambience'
+                ? 'ambienceVolume'
+                : 'voiceVolume';
+        const nextSettings = { ...shell.getSettings(), [settingKey]: val };
+        applyAudioAndDisplaySettings(nextSettings);
+        settingsModal?.syncSettings(nextSettings);
       });
 
       row.append(textEl, slider);
@@ -806,6 +870,8 @@ if (app) {
     const updateLocalizedDebugLabels = (): void => {
       document.documentElement.lang = getLocale();
       stripToggle.textContent = t('debug.panelToggle');
+      frameLabel.textContent = t('debug.frameMs');
+      callsLabel.textContent = t('debug.drawCalls');
       localeBtn.textContent = `${t('menu.language')}: ${getLocale().toUpperCase()}`;
       dspCrowBtn.textContent = t('debug.dspTestCrow');
       dspCleanBtn.textContent = t('debug.dspTestClean');

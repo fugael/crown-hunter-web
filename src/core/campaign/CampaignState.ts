@@ -222,14 +222,20 @@ export function createCampaignState(
   const upgradedRelics = new Set<string>(
     merged.upgradedRelicIds.filter((id) => unlockedRelics.has(id)),
   );
-  let blackFeathers = Math.max(0, Math.floor(merged.blackFeathers));
+  let blackFeathers = Number.isFinite(merged.blackFeathers)
+    ? Math.max(0, Math.floor(merged.blackFeathers))
+    : 0;
   const notebookEntries: string[] = [];
   for (const entry of merged.discoveredNotebookEntries) {
     if (!notebookEntries.includes(entry)) notebookEntries.push(entry);
   }
-  let yarimSesAffinity = Math.max(-100, Math.min(100, merged.yarimSesAffinity));
+  let yarimSesAffinity = Number.isFinite(merged.yarimSesAffinity)
+    ? Math.max(-100, Math.min(100, merged.yarimSesAffinity))
+    : 0;
   let currentAct: CampaignAct = merged.currentAct;
-  let corruptionLevel = Math.max(0, Math.min(1, merged.corruptionLevel));
+  let corruptionLevel = Number.isFinite(merged.corruptionLevel)
+    ? Math.max(0, Math.min(1, merged.corruptionLevel))
+    : 0;
   let unlockedIronQuiverMode = Boolean(merged.unlockedIronQuiverMode);
 
   const addNotebookEntry = (entryId: string): boolean => {
@@ -453,6 +459,9 @@ export function createCampaignState(
     if (!unlockedRelics.has(relicId) || upgradedRelics.has(relicId)) {
       return false;
     }
+    if (!Number.isFinite(cost)) {
+      return false;
+    }
     const safeCost = Math.max(1, Math.floor(cost));
     if (blackFeathers < safeCost) return false;
     blackFeathers -= safeCost;
@@ -473,19 +482,31 @@ export function createCampaignState(
     affinityAfter: number;
     notebookEntry: string;
   } => {
+    const alreadyResolved =
+      notebookEntries.includes('camp1_peace_three_notches') ||
+      notebookEntries.includes('camp1_threat_know_bird');
     if (choice === 'peace') {
-      const affinityAfter = adjustYarimSesAffinity(15);
       const notebookEntry = 'camp1_peace_three_notches';
+      if (alreadyResolved) {
+        return { choice, affinityAfter: yarimSesAffinity, notebookEntry };
+      }
+      const affinityAfter = adjustYarimSesAffinity(15);
       addNotebookEntry(notebookEntry);
       return { choice, affinityAfter, notebookEntry };
     }
-    const affinityAfter = adjustYarimSesAffinity(-10);
     const notebookEntry = 'camp1_threat_know_bird';
+    if (alreadyResolved) {
+      return { choice, affinityAfter: yarimSesAffinity, notebookEntry };
+    }
+    const affinityAfter = adjustYarimSesAffinity(-10);
     addNotebookEntry(notebookEntry);
     return { choice, affinityAfter, notebookEntry };
   };
 
   const grantCamp2PeaceRelic = (): boolean => {
+    if (notebookEntries.includes('camp_2_peace_yarim_ses')) {
+      return false;
+    }
     adjustYarimSesAffinity(25);
     addNotebookEntry('camp_2_peace_yarim_ses');
     return unlockRelic('yarim_ses_feather');

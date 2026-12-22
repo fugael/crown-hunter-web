@@ -43,7 +43,10 @@ export interface QuiverSystem {
   getState(): QuiverState;
   canShootNow(): boolean;
   step(dt: number): QuiverState;
-  consumeArrowForShot(ammoCost?: number): ArrowShotSpec | null;
+  consumeArrowForShot(
+    ammoCost?: number,
+    forceTwig?: boolean,
+  ): ArrowShotSpec | null;
   stealSteelArrow(count?: number): number;
   refundArrows(amount: number): number;
   onNormalKill(): number;
@@ -167,7 +170,20 @@ export function createQuiverSystem(options: QuiverOptions = {}): QuiverSystem {
     return getState();
   };
 
-  const consumeArrowForShot = (ammoCost: number = 1): ArrowShotSpec | null => {
+  const consumeArrowForShot = (
+    ammoCost: number = 1,
+    forceTwig: boolean = false,
+  ): ArrowShotSpec | null => {
+    if (forceTwig) {
+      if (twigReady) {
+        startTwigCrafting();
+        return TWIG_SHOT_SPEC;
+      }
+      // If a steel arrow arrived mid-draw while twig was not ready, consume twig only if ready;
+      // otherwise allow standard steel fallback only when caller didn't start with twig ready.
+      if (steelArrows === 0) return null;
+      return TWIG_SHOT_SPEC;
+    }
     const cost = Math.max(
       1,
       Math.floor(Number.isFinite(ammoCost) ? ammoCost : 1),

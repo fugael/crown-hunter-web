@@ -8,6 +8,7 @@ export interface SettingsModalCallbacks {
 
 export interface SettingsModal {
   open(settings: AudioAndDisplaySettings): void;
+  syncSettings(settings: AudioAndDisplaySettings): void;
   close(): void;
   isOpen(): boolean;
   dispose(): void;
@@ -208,6 +209,14 @@ export function createSettingsModal(
     backdrop.hidden = false;
   };
 
+  const syncSettings = (settings: AudioAndDisplaySettings): void => {
+    if (disposed) return;
+    current = { ...settings, locale: getLocale() };
+    if (!backdrop.hidden) {
+      renderValues();
+    }
+  };
+
   const close = (): void => {
     if (backdrop.hidden) return;
     backdrop.hidden = true;
@@ -223,6 +232,7 @@ export function createSettingsModal(
 
   return {
     open,
+    syncSettings,
     close,
     isOpen: () => !backdrop.hidden,
     dispose,

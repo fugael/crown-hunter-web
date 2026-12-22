@@ -7,10 +7,26 @@ const CORE_DIR = path.resolve(process.cwd(), 'src/core');
 const FORBIDDEN_GLOBALS = [
   'window',
   'document',
+  'globalThis',
+  'self',
   'localStorage',
   'sessionStorage',
+  'indexedDB',
+  'navigator',
+  'fetch',
+  'XMLHttpRequest',
+  'WebSocket',
+  'HTMLElement',
+  'HTMLCanvasElement',
   'requestAnimationFrame',
+  'cancelAnimationFrame',
   'AudioContext',
+  'webkitAudioContext',
+  'performance',
+  'setTimeout',
+  'setInterval',
+  'clearTimeout',
+  'clearInterval',
   'process',
   'Buffer',
   '__dirname',
@@ -23,6 +39,17 @@ const FORBIDDEN_NODE_MODULES = new Set([
   'crypto',
   'os',
   'url',
+  'child_process',
+  'http',
+  'https',
+  'net',
+  'worker_threads',
+  'dgram',
+  'tls',
+  'dns',
+  'cluster',
+  'vm',
+  'module',
 ]);
 
 function collectTsFiles(dir: string): string[] {
@@ -49,11 +76,15 @@ function extractModuleSpecifiers(code: string): string[] {
   const staticImportExport =
     /\b(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g;
   const dynamicImport = /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+  const commonJsRequire = /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
 
   for (const match of code.matchAll(staticImportExport)) {
     if (match[1]) specifiers.push(match[1]);
   }
   for (const match of code.matchAll(dynamicImport)) {
+    if (match[1]) specifiers.push(match[1]);
+  }
+  for (const match of code.matchAll(commonJsRequire)) {
     if (match[1]) specifiers.push(match[1]);
   }
   return specifiers;
@@ -105,6 +136,14 @@ describe('src/core architectural boundary', () => {
         if (pattern.test(code)) {
           violations.push(`${relative}: forbidden global "${globalName}"`);
         }
+      }
+
+      if (/\brequire\s*\(/.test(code)) {
+        violations.push(`${relative}: forbidden CommonJS require()`);
+      }
+
+      if (/\bMath\s*\.\s*random\s*\(/.test(code)) {
+        violations.push(`${relative}: forbidden non-deterministic Math.random()`);
       }
     }
 

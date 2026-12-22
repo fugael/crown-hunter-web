@@ -28,12 +28,11 @@ export function createBrowserStorageAdapter(): StorageAdapter {
     },
     write(key: string, value: string): void {
       const storage = getStorage();
-      if (!storage) return;
-      try {
-        storage.setItem(key, value);
-      } catch {
-        // Quota exceeded or restricted mode — safe no-op
+      if (!storage) {
+        throw new Error('Browser localStorage unavailable.');
       }
+      // Let QuotaExceededError / SecurityError propagate so SaveManager.save() accurately returns false
+      storage.setItem(key, value);
     },
     remove(key: string): void {
       const storage = getStorage();

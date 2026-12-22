@@ -96,6 +96,7 @@ export interface DioramaScene {
   setFocusZoom(active: boolean, drawRatio?: number): void;
   addCameraRecoil(kickX: number, kickY: number): void;
   setWindForce(windForce: number): void;
+  setMirrorHorizontal(mirror: boolean): void;
   update(dt: number): void;
   renderFrame(elapsedSec: number): void;
   resize(width: number, height: number): void;
@@ -187,6 +188,8 @@ export function createDioramaScene(
   const ashMotes: AshMote[] = [];
 
   let backdropMounted = false;
+  let backdropMountInFlight = false;
+  let contextLost = false;
   let targetNormX = 0;
   let targetNormY = 0;
   let lookAheadNormX = 0;
@@ -206,7 +209,23 @@ export function createDioramaScene(
   const treeSwayUniforms = {
     uSwayTime: { value: 0 },
     uWindForce: { value: 0 },
+    uMirrorSign: { value: 1 },
   };
+
+  const onContextLost = (event: Event): void => {
+    event.preventDefault();
+    contextLost = true;
+  };
+  const onContextRestored = (): void => {
+    contextLost = false;
+    renderer.setPixelRatio(clampDevicePixelRatio(window.devicePixelRatio || 1));
+  };
+  renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+  renderer.domElement.addEventListener(
+    'webglcontextrestored',
+    onContextRestored,
+    false,
+  );
 
   const resolveAssetUrl = (path: string): string => {
     const base = import.meta.env.BASE_URL || '/';
@@ -567,27 +586,40 @@ export function createDioramaScene(
   };
 
   const mountDefaultArenaBackdrop = async (): Promise<void> => {
-    if (backdropMounted || disposed) return;
-    backdropMounted = true;
+    if (backdropMounted || backdropMountInFlight || disposed) return;
+    backdropMountInFlight = true;
 
-    const [platformTexture, platformRocksTexture, cloudTexture, fogTexture] =
-      await Promise.all([
-        loadTexture4K('/assets/sprites/platform-000.png'),
-        loadTexture4K('/assets/sprites/platform-rocks.png'),
-        loadTexture4K('/assets/sprites/cloud.png'),
-        loadTexture4K('/assets/sprites/fog-1.png'),
-      ]);
+    let platformTexture: THREE.Texture;
+    let platformRocksTexture: THREE.Texture;
+    let cloudTexture: THREE.Texture;
+    let fogTexture: THREE.Texture;
+    try {
+      [platformTexture, platformRocksTexture, cloudTexture, fogTexture] =
+        await Promise.all([
+          loadTexture4K('/assets/sprites/platform-000.png'),
+          loadTexture4K('/assets/sprites/platform-rocks.png'),
+          loadTexture4K('/assets/sprites/cloud.png'),
+          loadTexture4K('/assets/sprites/fog-1.png'),
+        ]);
+    } catch (err) {
+      backdropMountInFlight = false;
+      throw err;
+    }
+    backdropMountInFlight = false;
     if (disposed) return;
+    backdropMounted = true;
 
     const baseLayout = computePlatformMirrorLayout(false);
 
     // 1. skyLayer (Z=-20): deep engraving night sky + soft moonlit mist haze
+    // transparent: true keeps sky inside the single deterministic RENDER_ORDER sorted pass.
     const skyTexture = createGothicSkyTexture();
     const skyHeight = 31;
     const skyWidth = skyHeight * (16 / 9);
     const skyGeometry = new THREE.PlaneGeometry(skyWidth, skyHeight);
     const skyMaterial = new THREE.MeshBasicMaterial({
       map: skyTexture,
+      transparent: true,
       depthWrite: false,
     });
     const skyMesh = new THREE.Mesh(skyGeometry, skyMaterial);
@@ -631,12 +663,12 @@ export function createDioramaScene(
         depthWrite: false,
       });
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(cfg.x, cfg.y, 0.2);
+      mesh.position.set(cfg.x, cfg.y, -0.6);
       mesh.renderOrder = RENDER_ORDER.MID_MIST;
       midLayer.add(mesh);
       managedGeometries.add(geo);
       managedMaterials.add(mat);
-      driftingLayers.push({ mesh, speedX: cfg.speedX, wrapX: 25 });
+      driftingLayers.push({ mesh, speedX: cfg.speedX, wrapX: 29 });
     }
 
     const fogConfigs = [
@@ -660,7 +692,7 @@ export function createDioramaScene(
       midLayer.add(mesh);
       managedGeometries.add(geo);
       managedMaterials.add(mat);
-      driftingLayers.push({ mesh, speedX: cfg.speedX, wrapX: 27 });
+      driftingLayers.push({ mesh, speedX: cfg.speedX, wrapX: 33 });
     }
 
     // 3. playLayer (Z=0): Heavy grounded cliff ledge (platform-000 + dual platform-rocks + soft skirt)
@@ -680,18 +712,20 @@ export function createDioramaScene(
     platformMaterial.onBeforeCompile = (shader) => {
       shader.uniforms.uSwayTime = treeSwayUniforms.uSwayTime;
       shader.uniforms.uWindForce = treeSwayUniforms.uWindForce;
+      shader.uniforms.uMirrorSign = treeSwayUniforms.uMirrorSign;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <common>',
         `#include <common>
 uniform float uSwayTime;
-uniform float uWindForce;`,
+uniform float uWindForce;
+uniform float uMirrorSign;`,
       );
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
 float chSwayMask = smoothstep(0.28, 0.88, uv.y);
 float chWave = sin(uSwayTime * 1.55 + position.y * 0.65) * 0.085 + sin(uSwayTime * 2.9) * 0.025;
-transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
+transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
       );
     };
     const platformMesh = new THREE.Mesh(platformGeometry, platformMaterial);
@@ -835,13 +869,18 @@ transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
     currentWindForce = Number.isFinite(windForce) ? windForce : 0;
   };
 
+  const setMirrorHorizontal = (mirror: boolean): void => {
+    treeSwayUniforms.uMirrorSign.value = mirror ? -1 : 1;
+  };
+
   const update = (dt: number): void => {
     if (disposed || !Number.isFinite(dt) || dt <= 0) return;
-    swayElapsedSec += dt;
+    const safeDt = Math.min(dt, 0.1);
+    swayElapsedSec += safeDt;
     treeSwayUniforms.uSwayTime.value = swayElapsedSec;
     treeSwayUniforms.uWindForce.value = currentWindForce;
 
-    const factor = 1 - Math.exp(-PARALLAX_DAMPING * dt);
+    const factor = 1 - Math.exp(-PARALLAX_DAMPING * safeDt);
     const desiredX =
       targetNormX * PARALLAX_MAX_OFFSET_X + lookAheadNormX * LOOK_AHEAD_MAX_X;
     const desiredY =
@@ -851,14 +890,14 @@ transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
     currentOffsetY += (desiredY - currentOffsetY) * factor;
 
     // Spring-decay camera recoil kick cleanly back to zero
-    const recoilDecay = Math.exp(-12.0 * dt);
+    const recoilDecay = Math.exp(-12.0 * safeDt);
     recoilOffsetX *= recoilDecay;
     recoilOffsetY *= recoilDecay;
 
     // Smooth Focus Lock breath vignette + subtle FOV zoom
-    const focusLerp = 1 - Math.exp(-8.5 * dt);
+    const focusLerp = 1 - Math.exp(-8.5 * safeDt);
     currentFocusAmount += (targetFocusAmount - currentFocusAmount) * focusLerp;
-    if (Math.abs(currentFocusAmount - postProcess.getUniforms().uFocusAmount) > 0.002) {
+    if (Math.abs(currentFocusAmount - postProcess.getUniformValue('uFocusAmount')) > 0.002) {
       postProcess.setUniforms({ uFocusAmount: currentFocusAmount });
     }
 
@@ -882,7 +921,7 @@ transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
     for (let i = 0; i < driftingLayers.length; i++) {
       const layer = driftingLayers[i]!;
       const effectiveSpeed = layer.speedX + currentWindForce * 0.08;
-      layer.mesh.position.x += effectiveSpeed * dt;
+      layer.mesh.position.x += effectiveSpeed * safeDt;
       if (effectiveSpeed > 0 && layer.mesh.position.x > layer.wrapX) {
         layer.mesh.position.x = -layer.wrapX;
       } else if (effectiveSpeed < 0 && layer.mesh.position.x < -layer.wrapX) {
@@ -892,12 +931,12 @@ transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
 
     for (let i = 0; i < ashMotes.length; i++) {
       const mote = ashMotes[i]!;
-      mote.swayPhase += dt * mote.swayFreq;
+      mote.swayPhase += safeDt * mote.swayFreq;
       const vx = mote.baseSpeedX + currentWindForce * 0.42;
       const vy = -mote.fallSpeedY + Math.sin(mote.swayPhase) * 0.14;
-      mote.mesh.position.x += vx * dt;
-      mote.mesh.position.y += vy * dt;
-      mote.mesh.rotation.z += mote.rotSpeed * dt;
+      mote.mesh.position.x += vx * safeDt;
+      mote.mesh.position.y += vy * safeDt;
+      mote.mesh.rotation.z += mote.rotSpeed * safeDt;
 
       if (mote.mesh.position.x < -10.5) mote.mesh.position.x = 10.5;
       else if (mote.mesh.position.x > 10.5) mote.mesh.position.x = -10.5;
@@ -908,7 +947,7 @@ transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
   };
 
   const renderFrame = (elapsedSec: number): void => {
-    if (disposed) return;
+    if (disposed || contextLost) return;
     postProcess.render(scene, camera, elapsedSec);
   };
 
@@ -951,6 +990,16 @@ transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
 
     driftingLayers.length = 0;
     ashMotes.length = 0;
+    renderer.domElement.removeEventListener(
+      'webglcontextlost',
+      onContextLost,
+      false,
+    );
+    renderer.domElement.removeEventListener(
+      'webglcontextrestored',
+      onContextRestored,
+      false,
+    );
     scene.clear();
     postProcess.dispose();
     renderer.dispose();
@@ -973,6 +1022,7 @@ transformed.x += (chWave + uWindForce * 0.05) * chSwayMask;`,
     setFocusZoom,
     addCameraRecoil,
     setWindForce,
+    setMirrorHorizontal,
     update,
     renderFrame,
     resize,

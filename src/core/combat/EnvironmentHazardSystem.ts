@@ -173,8 +173,14 @@ export function createEnvironmentHazardSystem(
     }
 
     if (windEnabled) {
-      let remaining = stepDt;
-      while (remaining > BOUNDARY_EPSILON) {
+      let remaining = Math.min(stepDt, 60);
+      let iterations = 0;
+      const MAX_WIND_STEP_ITERATIONS = 128;
+      while (
+        remaining > BOUNDARY_EPSILON &&
+        iterations < MAX_WIND_STEP_ITERATIONS
+      ) {
+        iterations += 1;
         if (remaining < phaseRemainingSec - BOUNDARY_EPSILON) {
           phaseRemainingSec -= remaining;
           remaining = 0;

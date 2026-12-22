@@ -6,6 +6,7 @@ import {
 import {
   type ClockAdvanceResult,
   DEFAULT_FIXED_DT,
+  DEFAULT_MAX_FRAME_DELTA,
   createSimulationClock,
 } from './SimulationClock';
 import { createAttackTokenCoordinator } from './ai/AttackTokenCoordinator';
@@ -75,6 +76,10 @@ import {
 import {
   type ArenaHazard,
   type ArenaHazardKind,
+  CRACKED_ROCK_DAMAGE,
+  CRACKED_ROCK_HALF_WIDTH_M,
+  LANTERN_EXPLOSION_DAMAGE,
+  LANTERN_EXPLOSION_RADIUS_M,
   type WindState,
   createEnvironmentHazardSystem,
 } from './combat/EnvironmentHazardSystem';
@@ -384,8 +389,11 @@ export function createArenaSimulation(
     (baseEquippedIds.length > 0
       ? computeRelicModifiers(baseEquippedIds, baseUpgradedIds, options.relicsConfig)
       : DEFAULT_RELIC_MODIFIERS);
+  const initialRelicModifiers: RelicModifiers = activeRelicModifiers;
+  const initialStolenRelicId: string | null = options.stolenRelicId ?? null;
+  const initialArmorCharges = options.initialArmorCharges ?? 0;
 
-  let pendingStolenRelicId: string | null = options.stolenRelicId ?? null;
+  let pendingStolenRelicId: string | null = initialStolenRelicId;
   let relicCarrierCrowId: number | null = null;
   let spawnedDedicatedRelicCarrier = false;
 
@@ -394,6 +402,7 @@ export function createArenaSimulation(
     options.initialUnlockedBows ??
       (encounter.unlockBowId ? ['hunter', encounter.unlockBowId] : ['hunter']),
   );
+  const initialActiveBowId: BowId = bowInventory.getActiveBowId();
   const bowCharge = createBowChargeSystem();
   const quiver = createQuiverSystem({
     maxSteelArrows: activeRelicModifiers.maxSteelArrows,
@@ -525,9 +534,12 @@ export function createArenaSimulation(
   let aimAngleRad = 0;
   let outcome: ArenaOutcome = 'ongoing';
   let manualTickCount = 0;
+  let elapsedSimTimeSec = 0;
   let nextArrowId = 1;
   let nextCrowId = 1;
   let inAdvanceFrame = false;
+  let resetEpoch = 0;
+  let drawStartedAsTwig = false;
 
   const activeArrows: ActiveArrow[] = [];
   const diveCurves = new Map<number, CubicBezierCurve>();
@@ -592,12 +604,21 @@ export function createArenaSimulation(
   ): void => {
     tokenCoordinator.forceBreakToken(crowId);
     diveCurves.delete(crowId);
+    crowPositions.delete(crowId);
     crowOrbits.delete(crowId);
     crowOrbitGraceRemaining.delete(crowId);
     retreatingCrowIds.delete(crowId);
     crowFeintFlags.delete(crowId);
     embeddedArrows.consumeAllArrows(crowId);
     specialBehaviors.unregisterShrieker(crowId);
+    crowSystem.removeCrow(crowId);
+
+    const hasRemainingUnsilencedShrieker = crowSystem
+      .getActiveCrows()
+      .some((c) => c.archetypeId === 'shrieker' && c.aiState !== 'silenced');
+    if (!hasRemainingUnsilencedShrieker) {
+      specialBehaviors.cancelSwarmBuff();
+    }
 
     const recovered = specialBehaviors.onThiefKilled(crowId);
     if (recovered && recovered.stolenType === 'steel_arrow') {
@@ -668,6 +689,7 @@ export function createArenaSimulation(
     }
     queuedDraw = false;
     notifiedDrawSoundThisDraw = false;
+    drawStartedAsTwig = quiver.getState().steelArrows === 0;
     bowCharge.beginDraw(getEffectiveFullDrawTimeSec());
     return true;
   };
@@ -675,6 +697,7 @@ export function createArenaSimulation(
   const cancelDraw = (): void => {
     queuedDraw = false;
     notifiedDrawSoundThisDraw = false;
+    drawStartedAsTwig = false;
     bowCharge.cancelDraw();
   };
 
@@ -684,29 +707,38 @@ export function createArenaSimulation(
     const releaseResult = bowCharge.release();
     if (!releaseResult) return false;
 
+    const lockedTwigDraw = drawStartedAsTwig;
+    drawStartedAsTwig = false;
+
     const bow = bowInventory.getActiveBow();
-    const shotSpec = quiver.consumeArrowForShot(bow.steelAmmoCost);
+    const shotSpec = quiver.consumeArrowForShot(
+      bow.steelAmmoCost,
+      lockedTwigDraw,
+    );
     if (!shotSpec) return false;
 
     const aimDirX = Math.cos(aimAngleRad);
     const aimDirY = Math.sin(aimAngleRad);
     const activeCrowList = crowSystem.getActiveCrows();
-    const parryThreats = activeCrowList
-      .filter((c) => {
-        if (c.aiState !== 'diving') return false;
-        const pos = crowPositions.get(c.id) ?? { x: c.x, y: c.y };
-        const dx = pos.x - shotOrigin.x;
-        const dy = pos.y - shotOrigin.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist <= 1e-4) return true;
-        const dot = (dx / dist) * aimDirX + (dy / dist) * aimDirY;
-        return dot >= PARRY_MAX_AIM_COS;
-      })
-      .map((c) => ({
-        threatId: c.id,
-        timeToImpactSec: c.timeToImpactSec,
-      }));
-    if (blindBellBoss && bossHasSpawned) {
+    const parryThreats =
+      releaseResult.quality === 'weak'
+        ? []
+        : activeCrowList
+            .filter((c) => {
+              if (c.aiState !== 'diving') return false;
+              const pos = crowPositions.get(c.id) ?? { x: c.x, y: c.y };
+              const dx = pos.x - shotOrigin.x;
+              const dy = pos.y - shotOrigin.y;
+              const dist = Math.hypot(dx, dy);
+              if (dist <= 1e-4) return true;
+              const dot = (dx / dist) * aimDirX + (dy / dist) * aimDirY;
+              return dot >= PARRY_MAX_AIM_COS;
+            })
+            .map((c) => ({
+              threatId: c.id,
+              timeToImpactSec: c.timeToImpactSec,
+            }));
+    if (releaseResult.quality !== 'weak' && blindBellBoss && bossHasSpawned) {
       const bSnap = blindBellBoss.getSnapshot();
       if (bSnap.state === 'lightning_dive' && bSnap.timeToImpactSec > 0) {
         const dx = bSnap.x - shotOrigin.x;
@@ -893,6 +925,10 @@ export function createArenaSimulation(
     const prevBowId = bowInventory.getActiveBowId();
     const changed = bowInventory.selectBow(id);
     if (changed && id !== prevBowId) {
+      // Cancel any in-progress draw so a fast bow's charge cannot be carried onto Bone Bow
+      if (bowCharge.getState().isDrawing) {
+        cancelDraw();
+      }
       globalRecoveryRemainingSec = Math.min(
         globalRecoveryRemainingSec,
         QUICK_SWAP_RECOVERY_CAP_SEC,
@@ -902,14 +938,20 @@ export function createArenaSimulation(
   };
 
   const setFocusActive = (active: boolean): boolean => {
-    if (active) return parryAndFocus.beginFocus();
+    if (active) {
+      if (outcome !== 'ongoing' || hunterHealth.getState().isDead) {
+        return false;
+      }
+      return parryAndFocus.beginFocus();
+    }
     parryAndFocus.endFocus();
     return true;
   };
 
   const stepFixedTick = (dt: number = DEFAULT_FIXED_DT): void => {
     manualTickCount += 1;
-    const elapsedSec = Math.max(clock.getElapsedSimTime(), manualTickCount * dt);
+    elapsedSimTimeSec += dt;
+    const elapsedSec = Math.max(clock.getElapsedSimTime(), elapsedSimTimeSec);
 
     hunterHealth.step(dt);
     parryAndFocus.setLastBreathBonus(hunterHealth.getState().isLastBreath);
@@ -1058,6 +1100,8 @@ export function createArenaSimulation(
               died: dmg.died,
             });
             if (dmg.died) {
+              parryAndFocus.setLastBreathBonus(false);
+              parryAndFocus.endFocus();
               setOutcome('defeat');
               return;
             }
@@ -1074,7 +1118,18 @@ export function createArenaSimulation(
       }
     }
     specialBehaviors.stepShriekers(dt, unsilencedShriekers);
-    specialBehaviors.stepThiefEscapes(dt);
+    const escapedThieves = specialBehaviors.stepThiefEscapes(dt);
+    for (const escaped of escapedThieves) {
+      tokenCoordinator.forceBreakToken(escaped.thiefId);
+      diveCurves.delete(escaped.thiefId);
+      crowPositions.delete(escaped.thiefId);
+      crowOrbits.delete(escaped.thiefId);
+      crowOrbitGraceRemaining.delete(escaped.thiefId);
+      retreatingCrowIds.delete(escaped.thiefId);
+      crowFeintFlags.delete(escaped.thiefId);
+      embeddedArrows.consumeAllArrows(escaped.thiefId);
+      crowSystem.removeCrow(escaped.thiefId);
+    }
     const swarmSpeedMult =
       specialBehaviors.getSnapshot().swarmSpeedMultiplier *
       activeRelicModifiers.swarmSpeedMultiplier;
@@ -1098,11 +1153,34 @@ export function createArenaSimulation(
       }
       const inInitialGrace = (crowOrbitGraceRemaining.get(crow.id) ?? 0) > 0;
 
+      // Impact-time separation guard prevents simultaneous dual dives slamming within 0.45s
+      const candidateProfile = crowSystem.getProfile(crow.archetypeId);
+      const candidateImpactEta =
+        diveTelegraphSec +
+        diveDurationSec /
+          Math.max(
+            0.25,
+            candidateProfile.tokenSpeedMultiplier *
+              weight.speedMultiplier *
+              swarmSpeedMult *
+              adaptation.diveSpeedBonusMultiplier,
+          );
+      const collidesWithActiveDiveImpact = crowSystem
+        .getActiveCrows()
+        .some(
+          (other) =>
+            other.id !== crow.id &&
+            (other.aiState === 'diving' || other.aiState === 'telegraph') &&
+            Number.isFinite(other.timeToImpactSec) &&
+            Math.abs(other.timeToImpactSec - candidateImpactEta) < 0.45,
+        );
+
       if (
         crow.aiState === 'orbit' &&
         !isRetreating &&
         !isAtFuneral &&
         !inInitialGrace &&
+        !collidesWithActiveDiveImpact &&
         tokenCoordinator.requestToken(crow.id)
       ) {
         const started = crowSystem.beginDive(crow.id, diveTelegraphSec);
@@ -1173,6 +1251,8 @@ export function createArenaSimulation(
                 died: dmg.died,
               });
               if (dmg.died) {
+                parryAndFocus.setLastBreathBonus(false);
+                parryAndFocus.endFocus();
                 setOutcome('defeat');
                 return;
               }
@@ -1301,9 +1381,12 @@ export function createArenaSimulation(
           hazardTargets,
         );
         if (triggeredHazard) {
+          arrow.recordedShotOutcome = true;
           const hazardDef = hazardSystem
             .getHazards()
             .find((h) => h.id === triggeredHazard.hazardId);
+          const hx = hazardDef?.x ?? end.x;
+          const hy = hazardDef?.y ?? end.y;
           for (const affected of triggeredHazard.affectedTargets) {
             const targetCrow = crowSystem.getCrow(affected.targetId);
             if (!targetCrow) continue;
@@ -1315,7 +1398,9 @@ export function createArenaSimulation(
               cause: 'hazard',
               breaksFrontArmor: affected.breaksFrontArmor,
             });
-            crowSystem.applyStun(affected.targetId, affected.stunSec);
+            if (targetCrow.aiState !== 'silenced') {
+              crowSystem.applyStun(affected.targetId, affected.stunSec);
+            }
             if (out?.died) {
               handleCrowDeath(
                 affected.targetId,
@@ -1326,13 +1411,57 @@ export function createArenaSimulation(
                 out.spawnedMiniCount,
               );
               targetsDirty = true;
+            } else if (out?.armorBroken) {
+              targetsDirty = true;
+            }
+          }
+          // Node 4 hazards (lantern / cracked_rock) also blast Blind Bell if in range
+          if (blindBellBoss && bossHasSpawned) {
+            const bSnap = blindBellBoss.getSnapshot();
+            if (bSnap.active) {
+              const inHazardRange =
+                triggeredHazard.kind === 'lantern'
+                  ? Math.hypot(bSnap.x - hx, bSnap.y - hy) <=
+                    LANTERN_EXPLOSION_RADIUS_M + bSnap.bodyRadius
+                  : Math.abs(bSnap.x - hx) <=
+                      CRACKED_ROCK_HALF_WIDTH_M + bSnap.bodyRadius &&
+                    bSnap.y <= hy + bSnap.bodyRadius;
+              if (inHazardRange) {
+                const hazardBossDmg =
+                  triggeredHazard.kind === 'lantern'
+                    ? LANTERN_EXPLOSION_DAMAGE
+                    : CRACKED_ROCK_DAMAGE;
+                const dmgRes = blindBellBoss.applyDamage(hazardBossDmg);
+                if (dmgRes.applied) {
+                  events.emit('arrow:hit', {
+                    arrowId: arrow.body.id,
+                    targetId: BOSS_PARRY_THREAT_ID,
+                    zone: 'body',
+                    damage: dmgRes.effectiveDamage,
+                    isCrit: false,
+                    ricocheted: false,
+                    knockbackApplied: 0.4,
+                    died: dmgRes.died,
+                    armorBroken: false,
+                    embeddedCount: 0,
+                  });
+                  if (dmgRes.died) {
+                    const deadBoss = blindBellBoss.getSnapshot();
+                    events.emit('boss:died', {
+                      bossId: 'blind_bell',
+                      x: deadBoss.x,
+                      y: deadBoss.y,
+                    });
+                  }
+                }
+              }
             }
           }
           events.emit('hazard:triggered', {
             hazardId: triggeredHazard.hazardId,
             kind: triggeredHazard.kind,
-            x: hazardDef?.x ?? end.x,
-            y: hazardDef?.y ?? end.y,
+            x: hx,
+            y: hy,
             affectedCount: triggeredHazard.affectedTargets.length,
             fogClearDurationSec: triggeredHazard.fogClearDurationSec,
           });
@@ -1565,12 +1694,17 @@ export function createArenaSimulation(
             const finalDamage =
               arrow.damage * armorRes.damageMultiplier * zoneMult * funeralMult;
 
-            funeralSystem.disruptSiteByCrow(hit.targetId);
+            if (!armorRes.ricocheted) {
+              funeralSystem.disruptSiteByCrow(hit.targetId);
+            }
 
             const dmgOut = crowSystem.applyDamage(hit.targetId, finalDamage, {
               cause: arrow.isParryShot ? 'parry' : 'normal',
               breaksFrontArmor: armorRes.shattersArmor,
             });
+            if (dmgOut?.armorBroken || armorRes.shattersArmor) {
+              targetsDirty = true;
+            }
 
             let embeddedCount = embeddedArrows.getCount(hit.targetId);
             let knockbackApplied = 0;
@@ -1588,8 +1722,12 @@ export function createArenaSimulation(
               });
               embeddedCount = embeddedArrows.getCount(hit.targetId);
 
-              // Physical knockback & dive stopping power ("crunch")
-              const pushDist = Math.min(1.5, bow.knockback * 0.24);
+              // Physical knockback & dive stopping power (twig arrows cap knockback so Bone Twig can't free-stagger)
+              const effectiveKnockback =
+                arrow.material === 'twig'
+                  ? Math.min(bow.knockback, 2.0)
+                  : bow.knockback;
+              const pushDist = Math.min(1.5, effectiveKnockback * 0.24);
               const dirX = Math.cos(hit.impactAngleRad);
               const dirY = Math.sin(hit.impactAngleRad);
               const pushedX = Math.max(-10.5, Math.min(10.5, pos.x + dirX * pushDist));
@@ -1599,7 +1737,7 @@ export function createArenaSimulation(
 
               // Heavy bow, headshot, or crit breaks a diving crow's momentum
               const breaksMomentum =
-                hit.zone === 'head' || arrow.isCrit || bow.knockback >= 3.0;
+                hit.zone === 'head' || arrow.isCrit || effectiveKnockback >= 3.0;
               if (targetCrow.aiState === 'diving' && breaksMomentum) {
                 tokenCoordinator.forceBreakToken(hit.targetId);
                 diveCurves.delete(hit.targetId);
@@ -1698,12 +1836,15 @@ export function createArenaSimulation(
   const advanceFrame = (rawDeltaSec: number): ClockAdvanceResult => {
     parryAndFocus.setLastBreathBonus(hunterHealth.getState().isLastBreath);
     if (Number.isFinite(rawDeltaSec) && rawDeltaSec > 0) {
-      parryAndFocus.stepRealTime(rawDeltaSec);
+      const clampedRealDt = Math.min(rawDeltaSec, DEFAULT_MAX_FRAME_DELTA);
+      parryAndFocus.stepRealTime(clampedRealDt);
     }
     clock.setTimeScale(parryAndFocus.getState().recommendedTimeScale);
+    const epochAtStart = resetEpoch;
     inAdvanceFrame = true;
     try {
       return clock.advance(rawDeltaSec, (fixedDt) => {
+        if (resetEpoch !== epochAtStart) return;
         stepFixedTick(fixedDt);
       });
     } finally {
@@ -1712,20 +1853,27 @@ export function createArenaSimulation(
   };
 
   const resetForRetry = (): void => {
+    resetEpoch += 1;
     outcome = 'ongoing';
     manualTickCount = 0;
+    elapsedSimTimeSec = 0;
+    drawStartedAsTwig = false;
     clock.reset();
     bowCharge.cancelDraw();
+    bowInventory.selectBow(initialActiveBowId);
+    pendingStolenRelicId = initialStolenRelicId;
+    applyRelicModifiersLive(initialRelicModifiers);
     quiver.reset();
     embeddedArrows.reset();
     disruptor.resetCooldown();
     parryAndFocus.reset();
-    hunterHealth.resetForRetry();
+    hunterHealth.resetForRetry({ armorCharges: initialArmorCharges });
     hazardSystem.reset();
     tokenCoordinator.reset();
     crowSystem.reset();
     specialBehaviors.reset();
     funeralSystem.reset();
+    flockMemory.reset();
     waveManager.reset();
     activeArrows.length = 0;
     diveCurves.clear();
@@ -1766,10 +1914,7 @@ export function createArenaSimulation(
 
     return {
       tick: Math.max(clock.getTickCount(), manualTickCount),
-      elapsedSimTime: Math.max(
-        clock.getElapsedSimTime(),
-        manualTickCount * clock.fixedDt,
-      ),
+      elapsedSimTime: Math.max(clock.getElapsedSimTime(), elapsedSimTimeSec),
       outcome,
       hunter: hunterHealth.getState(),
       quiver: quiverSnap,

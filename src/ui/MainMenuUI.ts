@@ -11,6 +11,7 @@ export interface MainMenuCallbacks {
   onNewGame: () => void;
   onPlayPrelude: () => void;
   onOpenSettings: () => void;
+  onToggleLocale?: (nextLocale: 'tr' | 'en') => void;
 }
 
 export interface MainMenuUI {
@@ -106,7 +107,9 @@ export function createMainMenuUI(
   localeBtn.type = 'button';
   localeBtn.className = 'ch-btn ch-btn--subtle';
   localeBtn.addEventListener('click', () => {
-    setLocale(getLocale() === 'tr' ? 'en' : 'tr');
+    const nextLocale = getLocale() === 'tr' ? 'en' : 'tr';
+    setLocale(nextLocale);
+    callbacks.onToggleLocale?.(nextLocale);
   });
 
   nav.append(continueBtn, newGameBtn, preludeBtn, settingsBtn, localeBtn);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { BowId } from '../core/schemas/gameDataSchemas';
+import { RENDER_ORDER } from './dioramaConstants';
 
 export const ARROW_POOL_SIZE = 32;
 export const FEATHER_PARTICLE_POOL_SIZE = 96;
@@ -72,6 +73,7 @@ export interface ProjectileAndParticlePool {
     scale?: number,
   ): void;
   spawnSlipstream(x: number, y: number, angleRad: number): void;
+  clearParticles(): void;
   update(dt: number): void;
   getPoolStats(): ProjectilePoolStats;
   dispose(): void;
@@ -254,12 +256,15 @@ export function createProjectileAndParticlePool(
   for (let i = 0; i < ARROW_POOL_SIZE; i++) {
     const material = new THREE.MeshBasicMaterial({
       color: STEEL_ARROW_HEX,
+      transparent: true,
+      opacity: 1,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(arrowGeometry, material);
     mesh.visible = false;
     mesh.position.z = 0.08;
+    mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX + 1;
 
     const trailMat = new THREE.MeshBasicMaterial({
       color: STEEL_ARROW_HEX,
@@ -270,6 +275,7 @@ export function createProjectileAndParticlePool(
     });
     const trail = new THREE.Mesh(trailGeometry, trailMat);
     trail.position.set(-0.62, 0, -0.005);
+    trail.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX;
     mesh.add(trail);
 
     parent.add(mesh);
@@ -288,6 +294,7 @@ export function createProjectileAndParticlePool(
     const mesh = new THREE.Mesh(featherGeometry, material);
     mesh.visible = false;
     mesh.position.z = 0.09;
+    mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX;
     parent.add(mesh);
     featherSlots.push({
       mesh,
@@ -313,6 +320,7 @@ export function createProjectileAndParticlePool(
     const mesh = new THREE.Mesh(shockOuterGeo, outerMat);
     mesh.visible = false;
     mesh.position.z = 0.1;
+    mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX + 2;
 
     const innerMat = new THREE.MeshBasicMaterial({
       color: STEEL_ARROW_HEX,
@@ -323,6 +331,7 @@ export function createProjectileAndParticlePool(
     });
     const innerRing = new THREE.Mesh(shockInnerGeo, innerMat);
     innerRing.position.z = -0.002;
+    innerRing.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX + 2;
     mesh.add(innerRing);
 
     parent.add(mesh);
@@ -348,6 +357,7 @@ export function createProjectileAndParticlePool(
     const mesh = new THREE.Mesh(sparkGeometry, mat);
     mesh.visible = false;
     mesh.position.z = 0.11;
+    mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX + 2;
     parent.add(mesh);
     sparkSlots.push({
       mesh,
@@ -372,6 +382,7 @@ export function createProjectileAndParticlePool(
     const mesh = new THREE.Mesh(inkPuffGeometry, mat);
     mesh.visible = false;
     mesh.position.z = 0.075;
+    mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX;
     parent.add(mesh);
     inkPuffSlots.push({
       mesh,
@@ -397,6 +408,7 @@ export function createProjectileAndParticlePool(
     const mesh = new THREE.Mesh(tumbleGeometry, mat);
     mesh.visible = false;
     mesh.position.z = 0.06;
+    mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX;
     parent.add(mesh);
     tumbleSlots.push({
       mesh,
@@ -424,6 +436,7 @@ export function createProjectileAndParticlePool(
     const mesh = new THREE.Mesh(slipstreamGeometry, mat);
     mesh.visible = false;
     mesh.position.z = 0.05;
+    mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX;
     parent.add(mesh);
     slipstreamSlots.push({
       mesh,
@@ -666,8 +679,36 @@ export function createProjectileAndParticlePool(
     slot.mesh.material.opacity = 0.34;
   };
 
+  const clearParticles = (): void => {
+    for (const s of featherSlots) {
+      s.active = false;
+      s.mesh.visible = false;
+    }
+    for (const s of shockwaveSlots) {
+      s.active = false;
+      s.mesh.visible = false;
+    }
+    for (const s of sparkSlots) {
+      s.active = false;
+      s.mesh.visible = false;
+    }
+    for (const s of inkPuffSlots) {
+      s.active = false;
+      s.mesh.visible = false;
+    }
+    for (const s of tumbleSlots) {
+      s.active = false;
+      s.mesh.visible = false;
+    }
+    for (const s of slipstreamSlots) {
+      s.active = false;
+      s.mesh.visible = false;
+    }
+  };
+
   const update = (dt: number): void => {
     if (disposed || !Number.isFinite(dt) || dt <= 0) return;
+    dt = Math.min(dt, 0.1);
 
     for (let i = 0; i < featherSlots.length; i++) {
       const slot = featherSlots[i]!;
@@ -887,6 +928,7 @@ export function createProjectileAndParticlePool(
     spawnInkPuff,
     spawnDeathTumble,
     spawnSlipstream,
+    clearParticles,
     update,
     getPoolStats,
     dispose,

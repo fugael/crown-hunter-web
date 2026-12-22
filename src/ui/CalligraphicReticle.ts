@@ -171,6 +171,8 @@ export function createCalligraphicReticle(
   let lastArmsOpacity = '';
   let lastRecoveryActive = false;
   let lastRecoveryOffset = '';
+  let lastPointerTarget: EventTarget | null = null;
+  let hasSeenPointer = false;
   let disposed = false;
   let enabled = false;
 
@@ -178,7 +180,7 @@ export function createCalligraphicReticle(
     if (!(target instanceof HTMLElement)) return false;
     return (
       target.closest(
-        'button, aside, .ch-screen, .ch-modal-backdrop, .ch-cutscene-overlay, .ch-outcome-overlay, .ch-hud-top-left, .ch-hud-bottom-center',
+        'button, aside, .ch-screen, .ch-modal-backdrop, .ch-cutscene-overlay, .ch-outcome-overlay, .ch-hud-top-left, .ch-hud-top-right, .ch-hud-bottom-center',
       ) !== null
     );
   };
@@ -187,6 +189,8 @@ export function createCalligraphicReticle(
     if (disposed) return;
     pointerX = event.clientX;
     pointerY = event.clientY;
+    lastPointerTarget = event.target;
+    hasSeenPointer = true;
     pointerInsideCanvas = enabled && !isOverInteractiveUi(event.target);
     wrap.hidden = !pointerInsideCanvas;
     if (pointerInsideCanvas) {
@@ -318,6 +322,12 @@ export function createCalligraphicReticle(
     if (!enabled) {
       pointerInsideCanvas = false;
       wrap.hidden = true;
+      return;
+    }
+    if (hasSeenPointer && !isOverInteractiveUi(lastPointerTarget)) {
+      pointerInsideCanvas = true;
+      wrap.hidden = false;
+      wrap.style.transform = `translate3d(${pointerX - 28}px, ${pointerY - 28}px, 0)`;
     }
   };
 

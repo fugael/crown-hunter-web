@@ -307,7 +307,8 @@ export function createBlindBellBoss(
     if (
       state === 'inactive' ||
       state === 'dead' ||
-      state === 'phase_transition'
+      state === 'phase_transition' ||
+      state === 'deafened'
     ) {
       return false;
     }
@@ -417,7 +418,8 @@ export function createBlindBellBoss(
     let enteredPhase2 = false;
     let stunBreakTriggered = false;
 
-    const phase2Floor = Math.ceil(maxHp * BLIND_BELL_PHASE2_HP_RATIO);
+    const phase2Floor =
+      maxHp > 1 ? Math.ceil(maxHp * BLIND_BELL_PHASE2_HP_RATIO) : 0;
     if (phase === 1 && hp - candidateDamage <= phase2Floor + BOUNDARY_EPSILON) {
       effectiveDamage = Math.max(0, hp - phase2Floor);
       hp = phase2Floor;

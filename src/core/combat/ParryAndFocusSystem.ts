@@ -229,9 +229,8 @@ export function createParryAndFocusSystem(
   };
 
   const reset = (): void => {
-    focusMaxSec = lastBreathBonusActive
-      ? baseFocusMaxSec * LAST_BREATH_FOCUS_BONUS_MULTIPLIER
-      : baseFocusMaxSec;
+    lastBreathBonusActive = false;
+    focusMaxSec = baseFocusMaxSec;
     focusRemainingSec = focusMaxSec;
     focusActive = false;
     hitStopRemainingSec = 0;

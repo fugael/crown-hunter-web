@@ -65,13 +65,23 @@ export interface AudioEngine {
   readonly sfxFilter: BiquadFilterNode | null;
   readonly voiceBus: GainNode | null;
   readonly reverbSendBus: GainNode | null;
+  readonly sfxReverbSendBus: GainNode | null;
+  readonly ambienceReverbSendBus: GainNode | null;
+  readonly voiceReverbSendBus: GainNode | null;
   readonly masterBus: GainNode | null;
   readonly masterLimiter: DynamicsCompressorNode | null;
   unlock(): boolean;
   resolveAudioUrl(relativePath: string): string;
+  isLoadBlocked(relativePath: string): boolean;
   loadBuffer(relativePath: string): Promise<AudioBuffer | null>;
   getCachedBuffer(relativePath: string): AudioBuffer | null;
   preloadBuffers(relativePaths: readonly string[]): Promise<void>;
+  syncWetMix(params: {
+    ambienceDuck: number;
+    ambienceOverlayDuck: number;
+    ambienceLowpassHz: number;
+    sfxLowpassHz: number;
+  }): void;
   playBuffer(
     buffer: AudioBuffer,
     options?: PlayBufferOptions,
@@ -104,8 +114,13 @@ export const DEFAULT_MAX_GLOBAL_VOICES = 24;
 export const DEFAULT_PITCH_JITTER = 0.08;
 export const DEFAULT_VALLEY_REVERB_SEND = 0.18;
 
-function clamp(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) return min;
+function clamp(
+  value: number,
+  min: number,
+  max: number,
+  fallback = min,
+): number {
+  if (!Number.isFinite(value)) return fallback;
   return Math.max(min, Math.min(max, value));
 }
 
@@ -199,13 +214,28 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
   let ambienceFilter: BiquadFilterNode | null = null;
   let voiceBus: GainNode | null = null;
   let reverbSendBus: GainNode | null = null;
+  let sfxReverbSendBus: GainNode | null = null;
+  let sfxWetFilter: BiquadFilterNode | null = null;
+  let sfxWetGain: GainNode | null = null;
+  let ambienceReverbSendBus: GainNode | null = null;
+  let ambienceWetDuckGain: GainNode | null = null;
+  let ambienceWetOverlayDuckGain: GainNode | null = null;
+  let ambienceWetFilter: BiquadFilterNode | null = null;
+  let ambienceWetGain: GainNode | null = null;
+  let voiceReverbSendBus: GainNode | null = null;
+  let voiceWetGain: GainNode | null = null;
   let valleyConvolver: ConvolverNode | null = null;
   let reverbLowpass: BiquadFilterNode | null = null;
   let reverbReturnGain: GainNode | null = null;
 
-  // Decoded AudioBuffer cache + deduplicated fetch map
+  // Decoded AudioBuffer cache + deduplicated fetch map + failure circuit-breaker
   const bufferCache = new Map<string, AudioBuffer>();
   const inflightLoads = new Map<string, Promise<AudioBuffer | null>>();
+  const failedLoads = new Map<
+    string,
+    { attempts: number; retryAfterMs: number; permanent: boolean }
+  >();
+  let gestureListenersAttached = false;
 
   // Polyphony & cooldown tracking
   const activeBySound = new Map<string, number>();
@@ -257,6 +287,67 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     sfxBus?.gain.setTargetAtTime(volumes.sfx, now, 0.02);
     ambienceBus?.gain.setTargetAtTime(volumes.ambience, now, 0.03);
     voiceBus?.gain.setTargetAtTime(volumes.voice, now, 0.02);
+    // Post-fader wet channel gains mirror channel sliders so volume=0 silences wet tails 100%
+    sfxWetGain?.gain.setTargetAtTime(volumes.sfx, now, 0.02);
+    ambienceWetGain?.gain.setTargetAtTime(volumes.ambience, now, 0.03);
+    voiceWetGain?.gain.setTargetAtTime(volumes.voice, now, 0.02);
+  };
+
+  const syncWetMix = (params: {
+    ambienceDuck: number;
+    ambienceOverlayDuck: number;
+    ambienceLowpassHz: number;
+    sfxLowpassHz: number;
+  }): void => {
+    if (!ctx || disposed) return;
+    const now = ctx.currentTime;
+    ambienceWetDuckGain?.gain.setTargetAtTime(
+      clamp(params.ambienceDuck, 0, 1, 1),
+      now,
+      0.06,
+    );
+    ambienceWetOverlayDuckGain?.gain.setTargetAtTime(
+      clamp(params.ambienceOverlayDuck, 0, 1, 1),
+      now,
+      0.16,
+    );
+    ambienceWetFilter?.frequency.setTargetAtTime(
+      clamp(params.ambienceLowpassHz, 180, 22000, 20000),
+      now,
+      0.18,
+    );
+    sfxWetFilter?.frequency.setTargetAtTime(
+      clamp(params.sfxLowpassHz, 280, 22000, 20000),
+      now,
+      0.14,
+    );
+  };
+
+  const detachGestureListeners = (): void => {
+    if (typeof window === 'undefined' || !gestureListenersAttached) return;
+    gestureListenersAttached = false;
+    window.removeEventListener('pointerdown', onUserGesture, true);
+    window.removeEventListener('keydown', onUserGesture, true);
+    window.removeEventListener('touchend', onUserGesture, true);
+  };
+
+  const attachGestureListeners = (): void => {
+    if (typeof window === 'undefined' || gestureListenersAttached || disposed) {
+      return;
+    }
+    gestureListenersAttached = true;
+    window.addEventListener('pointerdown', onUserGesture, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('keydown', onUserGesture, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener('touchend', onUserGesture, {
+      capture: true,
+      passive: true,
+    });
   };
 
   const ensureWebAudioGraph = (): boolean => {
@@ -296,8 +387,29 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
 
       voiceBus = ctx.createGain();
 
-      // Shared Cold Ashvalley Convolver Reverb Send
+      // Shared Cold Ashvalley Convolver Reverb with post-fader per-channel sends
       reverbSendBus = ctx.createGain();
+      sfxReverbSendBus = ctx.createGain();
+      sfxWetFilter = ctx.createBiquadFilter();
+      sfxWetFilter.type = 'lowpass';
+      sfxWetFilter.frequency.value = 20000;
+      sfxWetFilter.Q.value = 0.7;
+      sfxWetGain = ctx.createGain();
+
+      ambienceReverbSendBus = ctx.createGain();
+      ambienceWetDuckGain = ctx.createGain();
+      ambienceWetDuckGain.gain.value = 1.0;
+      ambienceWetOverlayDuckGain = ctx.createGain();
+      ambienceWetOverlayDuckGain.gain.value = 1.0;
+      ambienceWetFilter = ctx.createBiquadFilter();
+      ambienceWetFilter.type = 'lowpass';
+      ambienceWetFilter.frequency.value = 20000;
+      ambienceWetFilter.Q.value = 0.7;
+      ambienceWetGain = ctx.createGain();
+
+      voiceReverbSendBus = ctx.createGain();
+      voiceWetGain = ctx.createGain();
+
       valleyConvolver = ctx.createConvolver();
       valleyConvolver.buffer = createValleyImpulseResponse(ctx, 1.65);
       reverbLowpass = ctx.createBiquadFilter();
@@ -316,6 +428,19 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
 
       voiceBus.connect(masterBus);
 
+      sfxReverbSendBus.connect(sfxWetFilter);
+      sfxWetFilter.connect(sfxWetGain);
+      sfxWetGain.connect(reverbSendBus);
+
+      ambienceReverbSendBus.connect(ambienceWetDuckGain);
+      ambienceWetDuckGain.connect(ambienceWetOverlayDuckGain);
+      ambienceWetOverlayDuckGain.connect(ambienceWetFilter);
+      ambienceWetFilter.connect(ambienceWetGain);
+      ambienceWetGain.connect(reverbSendBus);
+
+      voiceReverbSendBus.connect(voiceWetGain);
+      voiceWetGain.connect(reverbSendBus);
+
       reverbSendBus.connect(valleyConvolver);
       valleyConvolver.connect(reverbLowpass);
       reverbLowpass.connect(reverbReturnGain);
@@ -323,6 +448,21 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
 
       masterBus.connect(masterLimiter);
       masterLimiter.connect(ctx.destination);
+
+      if (typeof ctx.addEventListener === 'function') {
+        ctx.addEventListener('statechange', () => {
+          if (disposed || !ctx) return;
+          if (ctx.state === 'running') {
+            detachGestureListeners();
+            if (!unlocked) {
+              unlocked = true;
+              notifyListeners();
+            }
+          } else if (!suspendedByVisibility) {
+            attachGestureListeners();
+          }
+        });
+      }
 
       applyGainGraph();
       return true;
@@ -335,22 +475,65 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
   const unlock = (): boolean => {
     if (disposed) return false;
     const ready = ensureWebAudioGraph();
-    if (ctx && ctx.state === 'suspended' && !suspendedByVisibility) {
-      void ctx.resume().catch(() => {
-        // Safe no-op
-      });
+    if (!ctx) {
+      // Headless Node/test fallback: flip unlocked so deterministic unit state matches
+      if (!unlocked) {
+        unlocked = true;
+        notifyListeners();
+      }
+      return ready;
     }
-    if (!unlocked) {
-      unlocked = true;
-      notifyListeners();
+
+    if (ctx.state === 'running') {
+      detachGestureListeners();
+      if (!unlocked) {
+        unlocked = true;
+        notifyListeners();
+      }
+      return ready;
+    }
+
+    if (ctx.state === 'suspended' && !suspendedByVisibility) {
+      const activeCtx = ctx;
+      void activeCtx
+        .resume()
+        .then(() => {
+          if (disposed || activeCtx.state !== 'running') return;
+          detachGestureListeners();
+          if (!unlocked) {
+            unlocked = true;
+            notifyListeners();
+          }
+        })
+        .catch(() => {
+          // Keep gesture listeners attached so next user tap retries cleanly
+        });
     }
     return ready;
+  };
+
+  const isLoadBlocked = (relativePath: string): boolean => {
+    const failed = failedLoads.get(relativePath);
+    if (!failed) return false;
+    return failed.permanent || nowMs() < failed.retryAfterMs;
+  };
+
+  const recordLoadFailure = (relativePath: string, permanent: boolean): void => {
+    const prev = failedLoads.get(relativePath);
+    const attempts = (prev?.attempts ?? 0) + 1;
+    const isPermanent = permanent || attempts >= 3;
+    failedLoads.set(relativePath, {
+      attempts,
+      permanent: isPermanent,
+      retryAfterMs: nowMs() + attempts * 15000,
+    });
   };
 
   const loadBuffer = async (relativePath: string): Promise<AudioBuffer | null> => {
     if (disposed) return null;
     const cached = bufferCache.get(relativePath);
     if (cached) return cached;
+    if (isLoadBlocked(relativePath)) return null;
 
     if (!ensureWebAudioGraph() || !ctx || typeof fetch !== 'function') {
       return null;
@@ -363,13 +546,28 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     const promise = (async (): Promise<AudioBuffer | null> => {
       try {
         const res = await fetch(resolveAudioUrl(relativePath));
-        if (!res.ok) return null;
+        if (!res.ok) {
+          recordLoadFailure(relativePath, res.status === 404 || res.status === 410);
+          return null;
+        }
+        const contentType = res.headers?.get?.('content-type') ?? '';
+        if (contentType.toLowerCase().includes('text/html')) {
+          recordLoadFailure(relativePath, true);
+          return null;
+        }
         const arr = await res.arrayBuffer();
         if (disposed) return null;
         const decoded = await activeCtx.decodeAudioData(arr);
+        if (disposed) return null;
+        failedLoads.delete(relativePath);
         bufferCache.set(relativePath, decoded);
         return decoded;
-      } catch {
+      } catch (err) {
+        const errName =
+          err && typeof err === 'object' && 'name' in err
+            ? String((err as { name: unknown }).name)
+            : '';
+        recordLoadFailure(relativePath, errName === 'EncodingError');
         return null;
       } finally {
         inflightLoads.delete(relativePath);
@@ -398,14 +596,19 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = Boolean(playOpts.loop);
-    source.playbackRate.value = clamp(playOpts.playbackRate ?? 1.0, 0.25, 3.0);
+    source.playbackRate.value = clamp(
+      playOpts.playbackRate ?? 1.0,
+      0.25,
+      3.0,
+      1.0,
+    );
 
     const gain = ctx.createGain();
-    const vol = clamp(playOpts.volume ?? 1.0, 0, 2.0);
+    const vol = clamp(playOpts.volume ?? 1.0, 0, 2.0, 0);
     gain.gain.setValueAtTime(vol, ctx.currentTime);
 
     let panner: StereoPannerNode | null = null;
-    const pan = clamp(playOpts.pan ?? 0, -1, 1);
+    const pan = clamp(playOpts.pan ?? 0, -1, 1, 0);
     if (typeof ctx.createStereoPanner === 'function') {
       panner = ctx.createStereoPanner();
       panner.pan.setValueAtTime(pan, ctx.currentTime);
@@ -417,21 +620,28 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
       gain.connect(dest);
     }
 
-    // Shared Valley Reverb Send (cold canyon reflection glue)
+    // Post-fader per-channel Valley Reverb Send (respects channel sliders, ducking, and lowpass)
     const reverbAmount = clamp(
       playOpts.reverbSend ?? (bus === 'sfx' ? DEFAULT_VALLEY_REVERB_SEND : 0),
       0,
       1,
+      0,
     );
+    const channelReverbDest =
+      bus === 'ambience'
+        ? ambienceReverbSendBus
+        : bus === 'voice'
+          ? voiceReverbSendBus
+          : sfxReverbSendBus;
     let sendGain: GainNode | null = null;
-    if (reverbAmount > 0.005 && reverbSendBus) {
+    if (reverbAmount > 0.005 && (channelReverbDest ?? reverbSendBus)) {
       sendGain = ctx.createGain();
       sendGain.gain.setValueAtTime(reverbAmount, ctx.currentTime);
       (panner ?? gain).connect(sendGain);
-      sendGain.connect(reverbSendBus);
+      sendGain.connect((channelReverbDest ?? reverbSendBus)!);
     }
 
-    source.onended = () => {
+    const disconnectNodes = (): void => {
       try {
         source.disconnect();
         gain.disconnect();
@@ -442,6 +652,8 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
       }
     };
 
+    source.onended = disconnectNodes;
+
     source.start(ctx.currentTime);
 
     const activeCtx = ctx;
@@ -451,29 +663,34 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
       panner,
       stop: (fadeOutSec = 0.04) => {
         try {
+          if (activeCtx.state !== 'running') {
+            source.stop();
+            disconnectNodes();
+            return;
+          }
           const now = activeCtx.currentTime;
-          if (fadeOutSec > 0.005) {
+          const safeFade = clamp(fadeOutSec, 0, 2, 0.04);
+          if (safeFade > 0.005) {
             gain.gain.cancelScheduledValues(now);
             gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
-            gain.gain.exponentialRampToValueAtTime(0.0001, now + fadeOutSec);
-            source.stop(now + fadeOutSec + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + safeFade);
+            source.stop(now + safeFade + 0.02);
           } else {
             source.stop(now);
           }
         } catch {
-          // Already stopped
+          disconnectNodes();
         }
       },
     };
   };
 
-  const onUserGesture = (): void => {
+  function onUserGesture(): void {
     unlock();
-    if (typeof window !== 'undefined' && unlocked) {
-      window.removeEventListener('pointerdown', onUserGesture, true);
-      window.removeEventListener('keydown', onUserGesture, true);
+    if (ctx && ctx.state === 'running') {
+      detachGestureListeners();
     }
-  };
+  }
 
   const onVisibilityChange = (): void => {
     if (disposed || typeof document === 'undefined') return;
@@ -490,23 +707,16 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     } else {
       suspendedByVisibility = false;
       if (ctx && ctx.state === 'suspended' && unlocked) {
-        void ctx.resume().catch(() => {});
+        void ctx.resume().catch(() => {
+          attachGestureListeners();
+        });
       }
       applyGainGraph();
     }
     notifyListeners();
   };
 
-  if (typeof window !== 'undefined') {
-    window.addEventListener('pointerdown', onUserGesture, {
-      capture: true,
-      passive: true,
-    });
-    window.addEventListener('keydown', onUserGesture, {
-      capture: true,
-      passive: true,
-    });
-  }
+  attachGestureListeners();
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onVisibilityChange);
   }
@@ -601,10 +811,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     if (disposed) return;
     disposed = true;
 
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('pointerdown', onUserGesture, true);
-      window.removeEventListener('keydown', onUserGesture, true);
-    }
+    detachGestureListeners();
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     }
@@ -617,6 +824,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     lastTriggerBySound.clear();
     bufferCache.clear();
     inflightLoads.clear();
+    failedLoads.clear();
     totalActiveVoices = 0;
     listeners.clear();
 
@@ -628,6 +836,16 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
       ambienceOverlayDuckGain?.disconnect();
       ambienceFilter?.disconnect();
       voiceBus?.disconnect();
+      sfxReverbSendBus?.disconnect();
+      sfxWetFilter?.disconnect();
+      sfxWetGain?.disconnect();
+      ambienceReverbSendBus?.disconnect();
+      ambienceWetDuckGain?.disconnect();
+      ambienceWetOverlayDuckGain?.disconnect();
+      ambienceWetFilter?.disconnect();
+      ambienceWetGain?.disconnect();
+      voiceReverbSendBus?.disconnect();
+      voiceWetGain?.disconnect();
       reverbSendBus?.disconnect();
       valleyConvolver?.disconnect();
       reverbLowpass?.disconnect();
@@ -645,6 +863,16 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     ambienceOverlayDuckGain = null;
     ambienceFilter = null;
     voiceBus = null;
+    sfxReverbSendBus = null;
+    sfxWetFilter = null;
+    sfxWetGain = null;
+    ambienceReverbSendBus = null;
+    ambienceWetDuckGain = null;
+    ambienceWetOverlayDuckGain = null;
+    ambienceWetFilter = null;
+    ambienceWetGain = null;
+    voiceReverbSendBus = null;
+    voiceWetGain = null;
     reverbSendBus = null;
     valleyConvolver = null;
     reverbLowpass = null;
@@ -687,6 +915,15 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     get reverbSendBus() {
       return reverbSendBus;
     },
+    get sfxReverbSendBus() {
+      return sfxReverbSendBus;
+    },
+    get ambienceReverbSendBus() {
+      return ambienceReverbSendBus;
+    },
+    get voiceReverbSendBus() {
+      return voiceReverbSendBus;
+    },
     get masterBus() {
       return masterBus;
     },
@@ -695,9 +932,11 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     },
     unlock,
     resolveAudioUrl,
+    isLoadBlocked,
     loadBuffer,
     getCachedBuffer: (p) => bufferCache.get(p) ?? null,
     preloadBuffers,
+    syncWetMix,
     playBuffer,
     getState,
     getChannelVolume: (channel) => volumes[channel],

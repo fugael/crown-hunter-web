@@ -104,16 +104,32 @@ export function createAmbienceController(
   const ensureLoopBeds = (): void => {
     if (disposed || !running || bedsLoading || !engine.context) return;
     if (windHandle && campfireHandle && droneHandle && heartbeatHandle) return;
+
+    const missingPaths: string[] = [];
+    if (!windHandle && !engine.isLoadBlocked(AMBIENCE_ASSET_PATHS.windCliff)) {
+      missingPaths.push(AMBIENCE_ASSET_PATHS.windCliff);
+    }
+    if (
+      !engine.getCachedBuffer(AMBIENCE_ASSET_PATHS.windGust) &&
+      !engine.isLoadBlocked(AMBIENCE_ASSET_PATHS.windGust)
+    ) {
+      missingPaths.push(AMBIENCE_ASSET_PATHS.windGust);
+    }
+    if (!campfireHandle && !engine.isLoadBlocked(AMBIENCE_ASSET_PATHS.campfire)) {
+      missingPaths.push(AMBIENCE_ASSET_PATHS.campfire);
+    }
+    if (!droneHandle && !engine.isLoadBlocked(AMBIENCE_ASSET_PATHS.darkDrone)) {
+      missingPaths.push(AMBIENCE_ASSET_PATHS.darkDrone);
+    }
+    if (!heartbeatHandle && !engine.isLoadBlocked(AMBIENCE_ASSET_PATHS.heartbeat)) {
+      missingPaths.push(AMBIENCE_ASSET_PATHS.heartbeat);
+    }
+    if (missingPaths.length === 0) return;
+
     bedsLoading = true;
 
     void engine
-      .preloadBuffers([
-        AMBIENCE_ASSET_PATHS.windCliff,
-        AMBIENCE_ASSET_PATHS.windGust,
-        AMBIENCE_ASSET_PATHS.campfire,
-        AMBIENCE_ASSET_PATHS.darkDrone,
-        AMBIENCE_ASSET_PATHS.heartbeat,
-      ])
+      .preloadBuffers(missingPaths)
       .then(() => {
         bedsLoading = false;
         if (disposed || !running || !engine.context) return;
@@ -151,12 +167,15 @@ export function createAmbienceController(
         const heartBuf = engine.getCachedBuffer(AMBIENCE_ASSET_PATHS.heartbeat);
         if (heartBuf && !heartbeatHandle) {
           heartbeatHandle = engine.playBuffer(heartBuf, {
-            bus: 'voice', // Bypasses ambience lowpass so 1 HP heartbeat stays visceral
+            bus: 'sfx', // Driven by SFX volume slider (independent of Voice mute)
             volume: 0.0001,
             loop: true,
             reverbSend: 0,
           });
         }
+      })
+      .catch(() => {
+        bedsLoading = false;
       });
   };
 
@@ -192,6 +211,12 @@ export function createAmbienceController(
       now,
       0.14,
     );
+    engine.syncWetMix({
+      ambienceDuck: duckGain,
+      ambienceOverlayDuck: overlayDuckGain,
+      ambienceLowpassHz: Math.max(180, ambienceLowpassHz),
+      sfxLowpassHz: Math.max(280, sfxLowpassHz),
+    });
 
     windHandle?.gain.gain.setTargetAtTime(
       Math.max(0.0001, windLayerGain),
@@ -369,8 +394,13 @@ export function createAmbienceController(
 
   const reset = (): void => {
     duckGain = 1.0;
+    overlayDuckActive = false;
+    overlayDuckGain = 1.0;
+    paused = false;
     lastBreathActive = false;
     heartbeatActive = false;
+    bossTensionActive = false;
+    bossDroneGain = activeScene === 'arena' ? 0 : bossDroneGain;
     ambienceLowpassHz = NORMAL_LOWPASS_HZ;
     sfxLowpassHz = NORMAL_LOWPASS_HZ;
     currentWindPhase = 'calm';

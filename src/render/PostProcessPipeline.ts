@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clampDevicePixelRatio } from './dioramaConstants';
 import {
   DEFAULT_INK_PAPER_UNIFORMS,
   INK_PAPER_FRAGMENT_SHADER,
@@ -10,6 +11,9 @@ export interface PostProcessPipeline {
   render(scene: THREE.Scene, camera: THREE.Camera, elapsedSec: number): void;
   setUniforms(patch: Partial<InkPaperUniformValues>): void;
   getUniforms(): InkPaperUniformValues;
+  getUniformValue<K extends keyof InkPaperUniformValues>(
+    key: K,
+  ): InkPaperUniformValues[K];
   setEnabled(enabled: boolean): void;
   isEnabled(): boolean;
   resize(width: number, height: number): void;
@@ -23,7 +27,12 @@ export function createPostProcessPipeline(
 ): PostProcessPipeline {
   const safeWidth = Math.max(1, Math.floor(width));
   const safeHeight = Math.max(1, Math.floor(height));
-  const pixelRatio = renderer.getPixelRatio();
+  const pixelRatio = clampDevicePixelRatio(renderer.getPixelRatio());
+  const isWebGL2 = Boolean(renderer.capabilities?.isWebGL2);
+  const supportsHalfFloatTarget =
+    isWebGL2 &&
+    (Boolean(renderer.extensions?.has?.('EXT_color_buffer_float')) ||
+      Boolean(renderer.extensions?.has?.('EXT_color_buffer_half_float')));
 
   const renderTarget = new THREE.WebGLRenderTarget(
     Math.max(1, Math.floor(safeWidth * pixelRatio)),
@@ -32,12 +41,13 @@ export function createPostProcessPipeline(
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
-      type: renderer.capabilities.isWebGL2
+      type: supportsHalfFloatTarget
         ? THREE.HalfFloatType
         : THREE.UnsignedByteType,
       colorSpace: THREE.LinearSRGBColorSpace,
       depthBuffer: true,
       stencilBuffer: false,
+      samples: isWebGL2 ? 4 : 0,
     },
   );
 
@@ -116,6 +126,10 @@ export function createPostProcessPipeline(
 
   const getUniforms = (): InkPaperUniformValues => ({ ...uniformValues });
 
+  const getUniformValue = <K extends keyof InkPaperUniformValues>(
+    key: K,
+  ): InkPaperUniformValues[K] => uniformValues[key];
+
   const render = (
     scene: THREE.Scene,
     camera: THREE.Camera,
@@ -147,7 +161,7 @@ export function createPostProcessPipeline(
     if (disposed) return;
     const w = Math.max(1, Math.floor(nextWidth));
     const h = Math.max(1, Math.floor(nextHeight));
-    const pr = renderer.getPixelRatio();
+    const pr = clampDevicePixelRatio(renderer.getPixelRatio());
     renderTarget.setSize(
       Math.max(1, Math.floor(w * pr)),
       Math.max(1, Math.floor(h * pr)),
@@ -167,6 +181,7 @@ export function createPostProcessPipeline(
     render,
     setUniforms,
     getUniforms,
+    getUniformValue,
     setEnabled,
     isEnabled,
     resize,

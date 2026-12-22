@@ -47,18 +47,37 @@ describe('Real CC0/PD Audio Assets Integrity & Zero-Synth Audit', () => {
     }
   });
 
-  it('guarantees zero oscillator synthesis (createOscillator) remains in src/audio/', () => {
-    const files = fs
-      .readdirSync(SRC_AUDIO_DIR)
-      .filter((f) => f.endsWith('.ts'));
+  it('guarantees zero oscillator or constant-source synthesis remains in src/audio/', () => {
+    const forbiddenSynthPatterns = [
+      'createOscillator',
+      'OscillatorNode',
+      'createConstantSource',
+    ];
+    const collectAudioTsFiles = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          out.push(...collectAudioTsFiles(full));
+        } else if (entry.isFile() && entry.name.endsWith('.ts')) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+
+    const files = collectAudioTsFiles(SRC_AUDIO_DIR);
     expect(files.length).toBeGreaterThanOrEqual(5);
 
-    for (const file of files) {
-      const content = fs.readFileSync(path.join(SRC_AUDIO_DIR, file), 'utf8');
-      expect(
-        content,
-        `Synthetic oscillator forbidden in src/audio/${file}`,
-      ).not.toContain('createOscillator');
+    for (const fullPath of files) {
+      const rel = path.relative(ROOT_DIR, fullPath).replace(/\\/g, '/');
+      const content = fs.readFileSync(fullPath, 'utf8');
+      for (const pattern of forbiddenSynthPatterns) {
+        expect(
+          content,
+          `Synthetic audio API "${pattern}" forbidden in ${rel}`,
+        ).not.toContain(pattern);
+      }
     }
   });
 });

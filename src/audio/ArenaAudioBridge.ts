@@ -20,6 +20,7 @@ import {
   type SfxId,
   type SfxLibrary,
   createSfxLibrary,
+  getSfxBaseVolume,
 } from './SfxLibrary';
 import {
   type VoiceTrigger,
@@ -147,7 +148,7 @@ export function createArenaAudioBridge(
       }
       engine.playBuffer(buffer, {
         bus: 'sfx',
-        volume: volumeScale,
+        volume: getSfxBaseVolume(id) * volumeScale,
         playbackRate,
         pan,
         reverbSend,
@@ -234,11 +235,12 @@ export function createArenaAudioBridge(
       ambience.stepAmbient(safeDt);
     }
 
-    // Distant sparse real raven/crow cries on MainMenu, Camp, and Infested Map
+    // Distant sparse real raven/crow cries on MainMenu, Camp, and Infested Map (never while paused)
     if (
-      currentScene === 'main_menu' ||
-      currentScene === 'camp' ||
-      (currentScene === 'campaign_map' && mapHasInfested)
+      !isPaused &&
+      (currentScene === 'main_menu' ||
+        currentScene === 'camp' ||
+        (currentScene === 'campaign_map' && mapHasInfested))
     ) {
       ambientRavenTimer -= safeDt;
       if (ambientRavenTimer <= 0) {
@@ -265,6 +267,7 @@ export function createArenaAudioBridge(
     onWhisper?: WhisperCallback,
   ): (() => void) => {
     detachSimulation();
+    sfx.stopDrawCreak();
     currentNodeId = nodeId;
     hunterPan = nodeId % 3 === 0 ? 0.38 : -0.38;
     activeWhisperCb = onWhisper;
@@ -576,12 +579,16 @@ export function createArenaAudioBridge(
   };
 
   const resetForRetry = (): void => {
+    isPaused = false;
     sfx.stopDrawCreak();
     ambience.reset();
     prevSweetSpot = false;
+    prevSteelArrows = 5;
     prevOutcome = 'ongoing';
     telegraphCrowIds.clear();
     lastCrowX.clear();
+    overdrawPulseTimer = 0;
+    wingFlapTimer = 0;
     whisperCooldownSec = 1.2;
   };
 

@@ -358,8 +358,9 @@ export function createCampaignMapUI(
       if (relicId) {
         const isUp = snap.upgradedRelicIds.includes(relicId);
         const name = t(`relic.${relicId}.name` as TranslationKey);
+        const upTag = t('camp.upgradedShort');
         slotEl.className = 'ch-map-loadout-slot ch-map-loadout-slot--filled';
-        slotEl.textContent = isUp ? `${name} (+1)` : name;
+        slotEl.textContent = isUp ? `${name} (${upTag})` : name;
         slotEl.title = t('camp.unequip');
         slotEl.addEventListener('click', () => {
           callbacks.onToggleEquipRelic?.(relicId);
@@ -404,10 +405,11 @@ export function createCampaignMapUI(
 
       const pillHeader = document.createElement('span');
       pillHeader.className = 'ch-map-relic-name';
+      const upTag = t('camp.upgradedShort');
       pillHeader.textContent = isStolen
         ? `${baseName} · ${t('map.relicStolenShort')}`
         : isUp
-          ? `${baseName} (+1)`
+          ? `${baseName} (${upTag})`
           : baseName;
 
       const pillBonus = document.createElement('span');
@@ -429,8 +431,11 @@ export function createCampaignMapUI(
       loadoutList.appendChild(pill);
     }
 
-    enterBtn.textContent = t('map.enterArena');
-    enterBtn.disabled = status === 'locked';
+    const isFutureActDemoLocked = selectedNodeId > 4;
+    enterBtn.textContent = isFutureActDemoLocked
+      ? t('map.act2ComingSoon')
+      : t('map.enterArena');
+    enterBtn.disabled = status === 'locked' || isFutureActDemoLocked;
   };
 
   const unsubLocale = subscribeLocale(render);

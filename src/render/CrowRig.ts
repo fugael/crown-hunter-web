@@ -123,6 +123,10 @@ export async function createCrowRig(
   bodyPivot.name = 'CrowBodyPivot';
   root.add(bodyPivot);
 
+  const pitchGroup = new THREE.Group();
+  pitchGroup.name = 'CrowPitchGroup';
+  bodyPivot.add(pitchGroup);
+
   const [wingMesh, bodyMesh] = await Promise.all([
     atlas.createSpriteMesh(sheetName, wingSliceName, {
       scale: baseScale,
@@ -140,10 +144,12 @@ export async function createCrowRig(
     bodyMesh.scale.y = 0.84;
   }
 
+  // Crow renderOrder band (64..67) sits cleanly separated from Blind Bell (60..63)
   wingMesh.position.set(0.06 * baseScale, 0.25 * baseScale, 0.02);
-  bodyMesh.renderOrder = RENDER_ORDER.ACTORS;
-  wingMesh.renderOrder = RENDER_ORDER.ACTORS + 1;
-  bodyPivot.add(bodyMesh, wingMesh);
+  bodyMesh.renderOrder = RENDER_ORDER.ACTORS + 4;
+  wingMesh.renderOrder = RENDER_ORDER.ACTORS + 5;
+  pitchGroup.add(bodyMesh);
+  bodyPivot.add(wingMesh);
 
   // 1. Armored Crow: authentic hand-drawn Unity Crow helm.png (skull cap + plumes cropped above wireframe)
   //    positioned on the crow's upper forehead/crown via computeCrowHelmTransform(-1) (bodyPivot faces left).
@@ -197,15 +203,15 @@ export async function createCrowRig(
     helmTransform.scaleY,
     1,
   );
-  armorHelmMesh.renderOrder = RENDER_ORDER.ACTORS + 2;
+  armorHelmMesh.renderOrder = RENDER_ORDER.ACTORS + 6;
   armorHelmMesh.visible = archetypeId === 'armored';
-  bodyPivot.add(armorHelmMesh);
+  pitchGroup.add(armorHelmMesh);
 
   // 2. Dive Telegraph: razor-sharp crimson eye glint + delicate calligraphic crescent warning
-  //    (NEVER flat-tint the crow body red!)
+  //    Aligned to real Crow Pieces_1 eye socket (-1.92, +0.36) * baseScale
   const telegraphGroup = new THREE.Group();
   telegraphGroup.visible = false;
-  telegraphGroup.position.set(-0.72 * baseScale, 0.24 * baseScale, 0.05);
+  telegraphGroup.position.set(-1.92 * baseScale, 0.36 * baseScale, 0.05);
 
   const eyeShape = new THREE.Shape();
   const er = 0.14 * baseScale;
@@ -228,7 +234,7 @@ export async function createCrowRig(
     depthWrite: false,
   });
   const eyeGlintMesh = new THREE.Mesh(eyeGlintGeo, eyeGlintMat);
-  eyeGlintMesh.renderOrder = RENDER_ORDER.ACTORS + 3;
+  eyeGlintMesh.renderOrder = RENDER_ORDER.ACTORS + 7;
 
   const telegraphArcGeo = new THREE.RingGeometry(
     0.42 * baseScale,
@@ -246,15 +252,15 @@ export async function createCrowRig(
     depthWrite: false,
   });
   const telegraphArcMesh = new THREE.Mesh(telegraphArcGeo, telegraphArcMat);
-  telegraphArcMesh.renderOrder = RENDER_ORDER.ACTORS + 3;
+  telegraphArcMesh.renderOrder = RENDER_ORDER.ACTORS + 7;
   telegraphGroup.add(eyeGlintMesh, telegraphArcMesh);
-  bodyPivot.add(telegraphGroup);
+  pitchGroup.add(telegraphGroup);
 
   // 3. Stunned Effect: 3 orbiting razor-thin Ice Cyan (#29B6C9) spark slashes above head
   //    (NEVER flat-tint the crow body cyan!)
   const stunGroup = new THREE.Group();
   stunGroup.visible = false;
-  stunGroup.position.set(-0.45 * baseScale, 0.65 * baseScale, 0.055);
+  stunGroup.position.set(-1.15 * baseScale, 0.95 * baseScale, 0.055);
   const stunSlashGeo = new THREE.PlaneGeometry(0.28 * baseScale, 0.045 * baseScale);
   const stunSlashMat = new THREE.MeshBasicMaterial({
     color: ICE_CYAN_HEX,
@@ -266,16 +272,16 @@ export async function createCrowRig(
   const stunSlashes: THREE.Mesh[] = [];
   for (let i = 0; i < 3; i++) {
     const slash = new THREE.Mesh(stunSlashGeo, stunSlashMat);
-    slash.renderOrder = RENDER_ORDER.ACTORS + 3;
+    slash.renderOrder = RENDER_ORDER.ACTORS + 7;
     stunGroup.add(slash);
     stunSlashes.push(slash);
   }
   bodyPivot.add(stunGroup);
 
-  // 4. Shrieker calligraphic sonic arcs around beak
+  // 4. Shrieker calligraphic sonic arcs right at the crow beak tip (-2.25, +0.06) * baseScale
   const shriekGroup = new THREE.Group();
   shriekGroup.visible = archetypeId === 'shrieker';
-  shriekGroup.position.set(-1.02 * baseScale, 0.16 * baseScale, 0.04);
+  shriekGroup.position.set(-2.25 * baseScale, 0.06 * baseScale, 0.04);
   const shriekInnerGeo = new THREE.RingGeometry(
     0.22 * baseScale,
     0.26 * baseScale,
@@ -301,10 +307,10 @@ export async function createCrowRig(
   });
   const shriekInner = new THREE.Mesh(shriekInnerGeo, shriekMat);
   const shriekOuter = new THREE.Mesh(shriekOuterGeo, shriekMat);
-  shriekInner.renderOrder = RENDER_ORDER.ACTORS + 2;
-  shriekOuter.renderOrder = RENDER_ORDER.ACTORS + 2;
+  shriekInner.renderOrder = RENDER_ORDER.ACTORS + 6;
+  shriekOuter.renderOrder = RENDER_ORDER.ACTORS + 6;
   shriekGroup.add(shriekInner, shriekOuter);
-  bodyPivot.add(shriekGroup);
+  pitchGroup.add(shriekGroup);
 
   // 5. Thief subtle Old Gold talon glint
   const glintGeo = new THREE.CircleGeometry(0.11 * baseScale, 4);
@@ -316,11 +322,11 @@ export async function createCrowRig(
   });
   const thiefGlintMesh = new THREE.Mesh(glintGeo, glintMat);
   thiefGlintMesh.position.set(-0.08 * baseScale, -0.45 * baseScale, 0.04);
-  thiefGlintMesh.renderOrder = RENDER_ORDER.ACTORS + 2;
+  thiefGlintMesh.renderOrder = RENDER_ORDER.ACTORS + 6;
   thiefGlintMesh.visible = archetypeId === 'thief';
   bodyPivot.add(thiefGlintMesh);
 
-  // 6. Pre-allocated pool of 6 diegetic embedded arrows (zero HP bar, zero runtime GC)
+  // 6. Pre-allocated pool of 6 diegetic embedded arrows (transparent: true keeps them above crow body)
   const embeddedArrowGeometry = createEmbeddedArrowShapeGeometry();
   const embeddedArrowMeshes: THREE.Mesh<
     THREE.ShapeGeometry,
@@ -329,14 +335,16 @@ export async function createCrowRig(
   for (let i = 0; i < CROW_EMBEDDED_ARROW_SLOTS; i++) {
     const mat = new THREE.MeshBasicMaterial({
       color: PAPER_WHITE_HEX,
+      transparent: true,
+      opacity: 1,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(embeddedArrowGeometry, mat);
     mesh.visible = false;
     mesh.position.z = 0.042;
-    mesh.renderOrder = RENDER_ORDER.ACTORS + 2;
-    bodyPivot.add(mesh);
+    mesh.renderOrder = RENDER_ORDER.ACTORS + 6;
+    pitchGroup.add(mesh);
     embeddedArrowMeshes.push(mesh);
   }
 
@@ -377,7 +385,7 @@ export async function createCrowRig(
     // Original sprite faces left (-1); mirror X when facing right (+1)
     root.scale.x = state.facingX === 1 ? -1 : 1;
 
-    const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
     const flapSpeed =
       state.aiState === 'diving'
         ? 17
@@ -426,7 +434,7 @@ export async function createCrowRig(
 
     const pitchBlend = safeDt > 0 ? 1 - Math.exp(-10 * safeDt) : 1;
     smoothedPitchRad += (targetPitchRad - smoothedPitchRad) * pitchBlend;
-    bodyMesh.rotation.z = smoothedPitchRad;
+    pitchGroup.rotation.z = smoothedPitchRad;
 
     // Preserve pure crisp ink silhouette at all times (ZERO flat red/cyan body paint)
     if (hitFlashRemainingSec > 0) {

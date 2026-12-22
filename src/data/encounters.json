@@ -69,7 +69,8 @@
           ]
         }
       ],
-      "unlockDisruptor": true
+      "unlockDisruptor": true,
+      "rewardRelicId": "tarred_arrowhead"
     },
     {
       "nodeId": 3,
@@ -107,7 +108,8 @@
         }
       ],
       "unlockBowId": "bone",
-      "unlockDisruptor": false
+      "unlockDisruptor": false,
+      "rewardRelicId": "blind_aim_charm"
     },
     {
       "nodeId": 4,

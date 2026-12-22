@@ -7,9 +7,9 @@ import {
 import { RENDER_ORDER } from './dioramaConstants';
 
 export const BLIND_BELL_BODY_TEXTURE_PATH =
-  '/assets/sprites/boss-blind-bell-body.png.png';
+  '/assets/sprites/boss-blind-bell-body.png';
 export const BLIND_BELL_BELL_TEXTURE_PATH =
-  '/assets/sprites/boss-blind-bell-bell.png.png';
+  '/assets/sprites/boss-blind-bell-bell.png';
 
 export function resolveBlindBellSpritePaths(): Readonly<{
   bodyPath: string;
@@ -57,28 +57,32 @@ export interface BlindBellRig {
   triggerHitFlash(colorHex?: number, durationSec?: number): void;
   triggerStunBreakFeedback(): void;
   triggerResistantHitShudder(): void;
+  resetFeedback(): void;
   dispose(): void;
 }
 
 const PURE_WHITE_HEX = 0xffffff;
+const FALLBACK_BODY_HEX = 0x16161a;
+const FALLBACK_BELL_HEX = 0x8d6e3f;
 const PAPER_WHITE_HEX = 0xf2efe9;
 const BLOOD_RED_HEX = 0xb81d24;
 const ICE_CYAN_HEX = 0x29b6c9;
 const DEAFENED_BELL_TINT_HEX = 0x8be4f0;
 const OLD_GOLD_HEX = 0xc9a45c;
 
-// Native PNG aspect ratios and hitbox-aligned placement (body faces -X natively)
-const BODY_PLANE_WIDTH = 6.2;
-const BODY_PLANE_HEIGHT = BODY_PLANE_WIDTH * (1728 / 2304);
-const BODY_OFFSET_Y = 1.16;
+// Hitbox-aligned 4:3 raven body & 3:4 bell planes (native body PNG faces -X)
+const BODY_PLANE_WIDTH = 5.2;
+const BODY_PLANE_HEIGHT = BODY_PLANE_WIDTH * (960 / 1280);
+const BODY_OFFSET_Y = 0.86;
 
 const BELL_PLANE_WIDTH = 1.86;
-const BELL_PLANE_HEIGHT = BELL_PLANE_WIDTH * (2304 / 1728);
+const BELL_PLANE_HEIGHT = BELL_PLANE_WIDTH * (1280 / 960);
 const BELL_LOCAL_OFFSET_Y = -BLIND_BELL_PENDULUM_LENGTH + 0.24;
 
 // Skull eye socket aligned inside root-local (+X mirrors to native -X when root.scale.x === -1)
-const SKULL_GLINT_LOCAL_X = 1.32;
-const SKULL_GLINT_LOCAL_Y = 1.05;
+// Distance from body origin = hypot(1.11, 0.77) = 1.35 <= BLIND_BELL_BODY_RADIUS (1.45)
+const SKULL_GLINT_LOCAL_X = 1.11;
+const SKULL_GLINT_LOCAL_Y = 0.77;
 
 export function computeBlindBellRigFeedback(
   snapshot: BlindBellSnapshot,
@@ -211,8 +215,8 @@ export function computeBlindBellRigFeedback(
 
 /**
  * 2-part gothic engraving Blind Bell boss rig (PAKET C-2).
- * Body layer (`boss-blind-bell-body.png.png`, native -X facing) + swinging pendulum bell
- * (`boss-blind-bell-bell.png.png`) anchored at BLIND_BELL_PIVOT_OFFSET_Y / BLIND_BELL_PENDULUM_LENGTH.
+ * Body layer (`boss-blind-bell-body.png`, native -X facing) + swinging pendulum bell
+ * (`boss-blind-bell-bell.png`) anchored at BLIND_BELL_PIVOT_OFFSET_Y / BLIND_BELL_PENDULUM_LENGTH.
  * Safe in headless Vitest when textures are omitted.
  */
 export function createBlindBellRig(
@@ -233,21 +237,24 @@ export function createBlindBellRig(
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
+  const baseBodyColorHex = bodyTexture ? PURE_WHITE_HEX : FALLBACK_BODY_HEX;
+  const baseBellColorHex = bellTexture ? PURE_WHITE_HEX : FALLBACK_BELL_HEX;
+
   const bodyMat = new THREE.MeshBasicMaterial({
     map: bodyTexture,
-    color: PURE_WHITE_HEX,
+    color: baseBodyColorHex,
     transparent: true,
-    opacity: bodyTexture ? 1 : 0,
-    alphaTest: 0.03,
+    opacity: bodyTexture ? 1 : 0.92,
+    alphaTest: bodyTexture ? 0.03 : 0,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
   const bellMat = new THREE.MeshBasicMaterial({
     map: bellTexture,
-    color: PURE_WHITE_HEX,
+    color: baseBellColorHex,
     transparent: true,
-    opacity: bellTexture ? 1 : 0,
-    alphaTest: 0.03,
+    opacity: bellTexture ? 1 : 0.92,
+    alphaTest: bellTexture ? 0.03 : 0,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -323,18 +330,20 @@ export function createBlindBellRig(
 
   bellPivot.add(bellMesh, bellGlint);
 
-  // 3. Diegetic acoustic sound-lock wave + deafened cyan echo halo
+  // 3. Diegetic acoustic sound-lock wave + deafened cyan echo halo centered on the swinging bell
   const soundRingGeo = new THREE.RingGeometry(1.15, 1.38, 32);
   const soundRing = new THREE.Mesh(soundRingGeo, soundRingMat);
   soundRing.name = 'BlindBell:SoundRing';
-  soundRing.position.set(0, -0.5, 0.04);
+  soundRing.position.set(0, -BLIND_BELL_PENDULUM_LENGTH, 0.04);
   soundRing.renderOrder = RENDER_ORDER.ACTORS + 3;
 
   const deafenRingGeo = new THREE.RingGeometry(0.92, 1.14, 28);
   const deafenRing = new THREE.Mesh(deafenRingGeo, deafenRingMat);
   deafenRing.name = 'BlindBell:DeafenRing';
-  deafenRing.position.set(0, -0.65, 0.04);
+  deafenRing.position.set(0, -BLIND_BELL_PENDULUM_LENGTH, 0.04);
   deafenRing.renderOrder = RENDER_ORDER.ACTORS + 3;
+
+  bellPivot.add(soundRing, deafenRing);
 
   geometries.push(
     bodyGeo,
@@ -345,15 +354,17 @@ export function createBlindBellRig(
     deafenRingGeo,
   );
 
-  root.add(bellPivot, bodyMesh, parryRing, soundRing, deafenRing);
+  root.add(bellPivot, bodyMesh, parryRing);
 
   let flapTime = 0;
   let flashRemaining = 0;
   let stunBreakFlashRemaining = 0;
   let shudderRemaining = 0;
+  let disposed = false;
 
   const syncState = (snapshot: BlindBellSnapshot, dt: number): void => {
-    const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    if (disposed) return;
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 1.0) : 0;
     flapTime += safeDt;
 
     root.visible = snapshot.active;
@@ -364,6 +375,9 @@ export function createBlindBellRig(
     }
     if (shudderRemaining > 0) {
       shudderRemaining = Math.max(0, shudderRemaining - safeDt);
+    }
+    if (flashRemaining > 0) {
+      flashRemaining = Math.max(0, flashRemaining - safeDt);
     }
 
     const fb = computeBlindBellRigFeedback(
@@ -401,7 +415,7 @@ export function createBlindBellRig(
     bellGlintMat.opacity = fb.glintOpacity;
     bellGlintMat.color.setHex(fb.glintColorHex);
     bellMat.color.setHex(
-      snapshot.isDeafened ? DEAFENED_BELL_TINT_HEX : PURE_WHITE_HEX,
+      snapshot.isDeafened ? DEAFENED_BELL_TINT_HEX : baseBellColorHex,
     );
 
     // Parry window glint ring (gold-white flash; crimson-gold pulse on Double-Dive 2/2)
@@ -445,13 +459,8 @@ export function createBlindBellRig(
 
     if (fb.bodyFlashActive) {
       bodyMat.color.setHex(fb.bodyFlashColorHex);
-    } else if (flashRemaining > 0) {
-      flashRemaining = Math.max(0, flashRemaining - safeDt);
-      if (flashRemaining === 0) {
-        bodyMat.color.setHex(PURE_WHITE_HEX);
-      }
-    } else {
-      bodyMat.color.setHex(PURE_WHITE_HEX);
+    } else if (flashRemaining === 0) {
+      bodyMat.color.setHex(baseBodyColorHex);
     }
   };
 
@@ -459,23 +468,42 @@ export function createBlindBellRig(
     colorHex = PAPER_WHITE_HEX,
     durationSec = 0.065,
   ): void => {
+    if (disposed) return;
     bodyMat.color.setHex(colorHex);
     flashRemaining = Math.max(flashRemaining, durationSec);
   };
 
   const triggerStunBreakFeedback = (): void => {
+    if (disposed) return;
     stunBreakFlashRemaining = 0.45;
     triggerHitFlash(ICE_CYAN_HEX, 0.22);
   };
 
   const triggerResistantHitShudder = (): void => {
+    if (disposed) return;
     shudderRemaining = 0.09;
     triggerHitFlash(OLD_GOLD_HEX, 0.05);
   };
 
+  const resetFeedback = (): void => {
+    if (disposed) return;
+    flapTime = 0;
+    flashRemaining = 0;
+    stunBreakFlashRemaining = 0;
+    shudderRemaining = 0;
+    bodyMat.color.setHex(baseBodyColorHex);
+    bellMat.color.setHex(baseBellColorHex);
+    parryGlintMat.opacity = 0;
+    soundRingMat.opacity = 0;
+    deafenRingMat.opacity = 0;
+  };
+
   const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
     for (const geo of geometries) geo.dispose();
     for (const mat of materials) mat.dispose();
+    root.clear();
   };
 
   return {
@@ -484,6 +512,7 @@ export function createBlindBellRig(
     triggerHitFlash,
     triggerStunBreakFeedback,
     triggerResistantHitShudder,
+    resetFeedback,
     dispose,
   };
 }

@@ -221,5 +221,17 @@
   "boss.blindBell.deafened": "SAĞIRLAŞTI · 2X HASAR",
   "boss.blindBell.phaseTransition": "FAZ II · ÇAN UYANIYOR",
   "boss.blindBell.doubleDive": "ÇİFTE DALIŞ · 2/2",
-  "boss.blindBell.parryStaggered": "SERSEMLEDİ · AÇIK"
+  "boss.blindBell.parryStaggered": "SERSEMLEDİ · AÇIK",
+  "hud.rmb": "SAĞ TIK",
+  "map.act2ComingSoon": "Perde II — Yakında",
+  "camp.camp1.affinityLabel": "Uyum: {affinity}",
+  "camp.upgradedShort": "+1",
+  "debug.frameMs": "Kare (ms)",
+  "debug.drawCalls": "Çizim Çağrısı",
+  "crow.carrion": "Leş Kargası",
+  "crow.scout": "Gözcü Karga",
+  "crow.armored": "Zırhlı Kuzgun",
+  "crow.shrieker": "Çığırtkan",
+  "crow.thief": "Hırsız Karga",
+  "crow.carrier": "Mühür Taşıyıcı"
 }

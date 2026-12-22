@@ -127,7 +127,8 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
     }
 
     const now = ctx.currentTime;
-    const clampedPan = Math.max(-1, Math.min(1, pan));
+    const clampedPan = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
+    const safeVol = Number.isFinite(vol) ? Math.max(0.1, Math.min(1.5, vol)) : 1.0;
     const nodesToDisconnect: AudioNode[] = [];
     let feedbackNode: GainNode | null = null;
     let cleaned = false;
@@ -137,6 +138,7 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
       if (cleaned) return;
       cleaned = true;
       activeCleanups.delete(disconnectAll);
+      engine.releaseVoice?.('crow_voice');
       if (cleanupTimer !== null) {
         clearTimeout(cleanupTimer);
         cleanupTimers.delete(cleanupTimer);
@@ -189,12 +191,13 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
     }
     outNode.connect(dest);
 
-    // Send 22% into the shared cold Ashvalley Convolver reverb
-    if (engine.reverbSendBus) {
+    // Send 22% into the post-fader voice reverb send (respects Voice volume slider & mute)
+    const revDest = engine.voiceReverbSendBus ?? engine.reverbSendBus;
+    if (revDest) {
       const revSend = ctx.createGain();
       revSend.gain.value = 0.22;
       outNode.connect(revSend);
-      revSend.connect(engine.reverbSendBus);
+      revSend.connect(revDest);
       nodesToDisconnect.push(revSend);
     }
 
@@ -215,7 +218,7 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
       drySrc.playbackRate.value = mix.dryPlaybackRate;
 
       const dryGain = ctx.createGain();
-      dryGain.gain.setValueAtTime(mix.dryGain * 0.72 * vol, now);
+      dryGain.gain.setValueAtTime(mix.dryGain * 0.72 * safeVol, now);
 
       drySrc.connect(dryGain);
       dryGain.connect(deEsser);
@@ -241,7 +244,7 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
       shaper.oversample = '2x';
 
       const wetGain = ctx.createGain();
-      wetGain.gain.setValueAtTime(mix.wetGain * 0.88 * vol, now);
+      wetGain.gain.setValueAtTime(mix.wetGain * 0.88 * safeVol, now);
 
       const delay = ctx.createDelay(1.0);
       delay.delayTime.value = CROW_DSP_ECHO_DELAY_SEC;
@@ -319,8 +322,10 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
         ? Math.abs(Math.floor(options.clipIndex)) % REAL_CROW_VOICE_PATHS.length
         : clipCursor++ % REAL_CROW_VOICE_PATHS.length;
     const path = REAL_CROW_VOICE_PATHS[idx]!;
-    const vol = Math.max(0.1, Math.min(1.5, options.volumeScale ?? 1.0));
-    const pan = options.pan ?? 0;
+    const rawVol = options.volumeScale ?? 1.0;
+    const vol = Number.isFinite(rawVol) ? Math.max(0.1, Math.min(1.5, rawVol)) : 1.0;
+    const rawPan = options.pan ?? 0;
+    const pan = Number.isFinite(rawPan) ? Math.max(-1, Math.min(1, rawPan)) : 0;
 
     const cached = engine.getCachedBuffer(path);
     if (cached) {
@@ -329,6 +334,8 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
       void engine.loadBuffer(path).then((buf) => {
         if (buf && !disposed) {
           playWithBuffer(buf, mix, vol, pan);
+        } else {
+          engine.releaseVoice?.('crow_voice');
         }
       });
     }

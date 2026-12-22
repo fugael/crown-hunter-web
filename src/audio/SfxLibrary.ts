@@ -113,11 +113,20 @@ const SFX_PROFILES: Readonly<Record<SfxId, SfxMixProfile>> = {
   ui_relic_upgrade: { maxConcurrent: 1, cooldownMs: 120, autoReleaseMs: 900, baseVolume: 0.78, reverbSend: 0.18, pitchJitter: 0.04 },
 };
 
+export function isValidSfxId(id: string): id is SfxId {
+  return Object.prototype.hasOwnProperty.call(SFX_PROFILES, id);
+}
+
+export function getSfxBaseVolume(id: SfxId): number {
+  return SFX_PROFILES[id].baseVolume;
+}
+
 export interface SfxPlayOptions {
   volumeScale?: number;
   /** Stereo pan: -1 (left) .. 0 (center) .. +1 (right). */
   pan?: number;
   reverbSend?: number;
+  playbackRate?: number;
 }
 
 export interface SfxLibrary {
@@ -153,6 +162,7 @@ export function createSfxLibrary(engine: AudioEngine): SfxLibrary {
   ): boolean => {
     if (disposed) return false;
     const profile = SFX_PROFILES[id];
+    if (!profile) return false;
     if (!engine.tryAcquireVoice(id, profile)) {
       return false;
     }
@@ -167,9 +177,18 @@ export function createSfxLibrary(engine: AudioEngine): SfxLibrary {
         ? Math.max(0.05, Math.min(1.5, opts.volumeScale))
         : 1.0;
     const path = SFX_ASSET_PATHS[id];
-    const pitch = engine.nextPitchMultiplier(1.0, profile.pitchJitter);
-    const pan = opts.pan ?? 0;
-    const reverbSend = opts.reverbSend ?? profile.reverbSend;
+    const pitch =
+      opts.playbackRate !== undefined && Number.isFinite(opts.playbackRate)
+        ? Math.max(0.25, Math.min(3.0, opts.playbackRate))
+        : engine.nextPitchMultiplier(1.0, profile.pitchJitter);
+    const pan =
+      opts.pan !== undefined && Number.isFinite(opts.pan)
+        ? Math.max(-1, Math.min(1, opts.pan))
+        : 0;
+    const reverbSend =
+      opts.reverbSend !== undefined && Number.isFinite(opts.reverbSend)
+        ? Math.max(0, Math.min(1, opts.reverbSend))
+        : profile.reverbSend;
 
     const cached = engine.getCachedBuffer(path);
     if (cached) {
@@ -234,7 +253,9 @@ export function createSfxLibrary(engine: AudioEngine): SfxLibrary {
 
   const updateDrawCreak = (drawRatio: number, pan?: number): void => {
     if (!drawCreakActive || !drawCreakHandle || !engine.context) return;
-    const clamped = Math.max(0, Math.min(1, drawRatio));
+    const clamped = Number.isFinite(drawRatio)
+      ? Math.max(0, Math.min(1, drawRatio))
+      : 0;
     const now = engine.context.currentTime;
     drawCreakHandle.source.playbackRate.setTargetAtTime(
       0.88 + clamped * 0.3,
@@ -246,7 +267,7 @@ export function createSfxLibrary(engine: AudioEngine): SfxLibrary {
       now,
       0.035,
     );
-    if (pan !== undefined && drawCreakHandle.panner) {
+    if (pan !== undefined && Number.isFinite(pan) && drawCreakHandle.panner) {
       drawCreakHandle.panner.pan.setTargetAtTime(
         Math.max(-1, Math.min(1, pan)),
         now,

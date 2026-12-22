@@ -149,7 +149,8 @@ export function createCampUI(
       if (relicId) {
         const name = t(`relic.${relicId}.name` as TranslationKey);
         const isUp = snap.upgradedRelicIds.includes(relicId);
-        slot.textContent = isUp ? `${name} (+1)` : name;
+        const upTag = t('camp.upgradedShort');
+        slot.textContent = isUp ? `${name} (${upTag})` : name;
       } else {
         slot.textContent = `${i + 1}`;
       }
@@ -257,9 +258,12 @@ export function createCampUI(
       if (didCamp1Threat || didCamp1Peace) {
         yarimActions.hidden = true;
         yarimResult.hidden = false;
+        const affLabel = t('camp.camp1.affinityLabel', {
+          affinity: snap.yarimSesAffinity,
+        });
         yarimResult.textContent = didCamp1Peace
-          ? `${t('camp.camp1.replyB')} (${snap.yarimSesAffinity})`
-          : `${t('camp.camp1.replyA')} (${snap.yarimSesAffinity})`;
+          ? `${t('camp.camp1.replyB')} · ${affLabel}`
+          : `${t('camp.camp1.replyA')} · ${affLabel}`;
       } else {
         yarimActions.hidden = false;
         yarimResult.hidden = true;

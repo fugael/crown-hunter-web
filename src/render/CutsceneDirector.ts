@@ -25,6 +25,7 @@ export interface CutsceneCameraState {
 export interface CutsceneSubtitleState {
   readonly i18nKey: string;
   readonly style: 'whisper' | 'narrator' | 'notebook' | 'boss_clean';
+  readonly speakerKey?: 'cutscene.speaker.yarimSes';
 }
 
 export interface CutsceneChoiceState {
@@ -218,7 +219,14 @@ export function createCutscenePlayer(
             durationSec: cmd.durationSec,
           });
           if (cmd.i18nKey) {
-            activeSubtitle = { i18nKey: cmd.i18nKey, style: 'whisper' };
+            const isYarim =
+              cmd.id === 'act1_bolted_door' ||
+              cmd.i18nKey.toLowerCase().includes('yarim');
+            activeSubtitle = {
+              i18nKey: cmd.i18nKey,
+              style: 'whisper',
+              ...(isYarim ? { speakerKey: 'cutscene.speaker.yarimSes' } : {}),
+            };
           }
           commandDurationSec = cmd.durationSec ?? 0;
           if (commandDurationSec <= 0) {
@@ -228,7 +236,12 @@ export function createCutscenePlayer(
           return;
         }
         case 'showSubtitle': {
-          activeSubtitle = { i18nKey: cmd.i18nKey, style: cmd.style };
+          const isYarim = cmd.i18nKey.toLowerCase().includes('yarim');
+          activeSubtitle = {
+            i18nKey: cmd.i18nKey,
+            style: cmd.style,
+            ...(isYarim ? { speakerKey: 'cutscene.speaker.yarimSes' } : {}),
+          };
           commandDurationSec = cmd.durationSec;
           return;
         }
@@ -498,8 +511,14 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
     }
   };
 
+  const onFocusOrVisibilityLoss = (): void => {
+    spaceHeld = false;
+  };
+
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onFocusOrVisibilityLoss);
+  document.addEventListener('visibilitychange', onFocusOrVisibilityLoss);
 
   const renderState = (state: CutscenePlaybackState): void => {
     // Sync 2.5D layered images
@@ -510,6 +529,9 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
         img.className = 'ch-cutscene-layer';
         img.src = resolveAssetUrl(layer.asset);
         img.alt = '';
+        img.onerror = () => {
+          img!.style.visibility = 'hidden';
+        };
         viewport.appendChild(img);
         layerElements.set(layer.asset, img);
       }
@@ -518,7 +540,7 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
       const depthParallax = 1 + Math.abs(layer.zDepth) * 0.015;
       const tx = -state.camera.x * 120 * depthParallax;
       const ty = state.camera.y * 120 * depthParallax;
-      const scale = Math.max(0.8, state.camera.z);
+      const scale = Math.max(1.0, state.camera.z);
       img.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
     }
 
@@ -533,13 +555,13 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
       inkMask.hidden = true;
     }
 
-    // Subtitle + optional speaker tag (High-contrast ink band)
+    // Subtitle + optional speaker tag (High-contrast ink band; Yarım-Ses only on explicit Yarım-Ses lines)
     if (state.activeSubtitle) {
       subtitleBox.hidden = false;
       subtitleBox.className = `ch-cutscene-subtitle-box ch-cutscene-subtitle-box--${state.activeSubtitle.style}`;
-      if (state.activeSubtitle.style === 'whisper') {
+      if (state.activeSubtitle.speakerKey) {
         speakerEl.hidden = false;
-        speakerEl.textContent = t('cutscene.speaker.yarimSes');
+        speakerEl.textContent = t(state.activeSubtitle.speakerKey);
       } else {
         speakerEl.hidden = true;
         speakerEl.textContent = '';
@@ -589,6 +611,9 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
     spaceHeld = false;
     lastChoiceKey = '';
     root.hidden = true;
+    inkMask.hidden = true;
+    skipBadge.classList.remove('ch-cutscene-skip--visible');
+    ringFill.setAttribute('stroke-dashoffset', circumference.toFixed(2));
     viewport.replaceChildren();
     layerElements.clear();
     choiceContainer.replaceChildren();
@@ -647,6 +672,8 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
     unsubLocale();
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('blur', onFocusOrVisibilityLoss);
+    document.removeEventListener('visibilitychange', onFocusOrVisibilityLoss);
     root.remove();
   };
 

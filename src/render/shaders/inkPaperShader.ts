@@ -69,9 +69,10 @@ float valueNoise(vec2 p) {
 // preserve identical brightness and dark-midtone engraving detail.
 vec3 linearToSrgb(vec3 linear) {
   vec3 c = max(linear, vec3(0.0));
+  vec3 safeC = max(c, vec3(1e-6));
   return mix(
     c * 12.92,
-    1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055,
+    1.055 * pow(safeC, vec3(1.0 / 2.4)) - 0.055,
     step(vec3(0.0031308), c)
   );
 }

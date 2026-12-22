@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BowId } from '../core/schemas/gameDataSchemas';
 import type { SpriteAtlasLoader } from './SpriteAtlasLoader';
+import { RENDER_ORDER } from './dioramaConstants';
 
 export const ARCHER_AIM_HINT_MAX_LENGTH = 1.2;
 
@@ -104,6 +105,7 @@ export async function createArcherRig(
   contactShadow.name = 'ArcherContactShadow';
   contactShadow.scale.set(1.15, 0.22, 1);
   contactShadow.position.set(0.02, 0.02, -0.02);
+  contactShadow.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 4;
   root.add(contactShadow);
 
   // archer.png sprites are drawn facing LEFT (-X) in texture space.
@@ -179,6 +181,7 @@ export async function createArcherRig(
     ARCHER_UNITY_HIERARCHY.archer2Legs.y,
     0.0,
   );
+  legs2.renderOrder = RENDER_ORDER.ACTORS;
   bodyScaleGroup.add(legs2);
 
   torso3.position.set(
@@ -186,6 +189,7 @@ export async function createArcherRig(
     ARCHER_UNITY_HIERARCHY.archer3Torso.y,
     0.02,
   );
+  torso3.renderOrder = RENDER_ORDER.ACTORS;
   legs2.add(torso3);
 
   head1.position.set(
@@ -194,6 +198,7 @@ export async function createArcherRig(
     -0.01,
   );
   head1.rotation.z = ARCHER_UNITY_HIERARCHY.archer1Head.rotZRad;
+  head1.renderOrder = RENDER_ORDER.ACTORS + 1;
   torso3.add(head1);
 
   cloak0.position.set(
@@ -202,6 +207,7 @@ export async function createArcherRig(
     0.02,
   );
   cloak0.rotation.z = ARCHER_UNITY_HIERARCHY.archer0Cloak.rotZRad;
+  cloak0.renderOrder = RENDER_ORDER.ACTORS + 1;
   head1.add(cloak0);
 
   // Keep aimPivot directly under root with POSITIVE (+scale, +scale, 1)
@@ -231,6 +237,7 @@ export async function createArcherRig(
     1,
   );
   aimArm4.rotation.z = Math.PI / 4;
+  aimArm4.renderOrder = RENDER_ORDER.ACTORS + 1;
   aimPivot.add(aimArm4);
 
   const bowMeshes: readonly [
@@ -246,10 +253,11 @@ export async function createArcherRig(
     mesh.scale.set(bowScale, bowScale, 1);
     mesh.position.set(0.98 - 1.48 * bowScale, -1.28 * bowScale, 0.04);
     mesh.visible = i === 0;
+    mesh.renderOrder = RENDER_ORDER.ACTORS + 2;
     aimPivot.add(mesh);
   }
 
-  // Dynamic 3-point bowstring (upper limb tip -> nock point -> lower limb tip)
+  // Dynamic 3-point bowstring (shown softly only while drawing so rest frame matches baked bow art)
   const bowTipX = 0.62;
   const bowTipY = 0.86;
   const stringRestX = 0.56;
@@ -272,23 +280,28 @@ export async function createArcherRig(
   const bowstringMat = new THREE.LineBasicMaterial({
     color: PAPER_WHITE_HEX,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0,
     depthWrite: false,
   });
   const bowstringLine = new THREE.Line(bowstringGeo, bowstringMat);
   bowstringLine.name = 'ArcherBowstring';
+  bowstringLine.visible = false;
+  bowstringLine.renderOrder = RENDER_ORDER.ACTORS + 2;
   aimPivot.add(bowstringLine);
 
-  // Live Diegetic Nocked Arrow (reflects Steel vs Twig & Willow/Hunter/Bone bow weight)
+  // Live Diegetic Nocked Arrow (transparent: true keeps it in the RENDER_ORDER pass above sky/platform)
   const nockedArrowGeo = createNockedArrowGeometry();
   const nockedArrowMat = new THREE.MeshBasicMaterial({
     color: PAPER_WHITE_HEX,
+    transparent: true,
+    opacity: 1,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
   const nockedArrowMesh = new THREE.Mesh(nockedArrowGeo, nockedArrowMat);
   nockedArrowMesh.name = 'ArcherNockedArrow';
   nockedArrowMesh.position.set(stringRestX, 0, 0.058);
+  nockedArrowMesh.renderOrder = RENDER_ORDER.ACTORS + 2;
   aimPivot.add(nockedArrowMesh);
 
   // Sweet Spot gold tip glint on the nocked arrowhead
@@ -315,6 +328,7 @@ export async function createArcherRig(
   sweetGlintMesh.name = 'ArcherSweetSpotGlint';
   sweetGlintMesh.visible = false;
   sweetGlintMesh.position.set(1.24, 0, 0.065);
+  sweetGlintMesh.renderOrder = RENDER_ORDER.ACTORS + 3;
   nockedArrowMesh.add(sweetGlintMesh);
 
   // Exact muzzle anchor at the bow's front arrow rest
@@ -347,6 +361,7 @@ export async function createArcherRig(
   const aimHintLine = new THREE.Line(hintGeometry, hintMaterial);
   aimHintLine.name = 'ArcherAimHintLine';
   aimHintLine.visible = false;
+  aimHintLine.renderOrder = RENDER_ORDER.ACTORS + 3;
   aimPivot.add(aimHintLine);
 
   const tipGeometry = new THREE.CircleGeometry(0.075, 10);
@@ -359,6 +374,7 @@ export async function createArcherRig(
   const aimHintTip = new THREE.Mesh(tipGeometry, tipMaterial);
   aimHintTip.name = 'ArcherAimHintTip';
   aimHintTip.visible = false;
+  aimHintTip.renderOrder = RENDER_ORDER.ACTORS + 3;
   aimPivot.add(aimHintTip);
 
   const baseCloakRotZ = ARCHER_UNITY_HIERARCHY.archer0Cloak.rotZRad;
@@ -389,13 +405,15 @@ export async function createArcherRig(
     const pullDist = clampedDraw * 0.62;
     const nockX = stringRestX - pullDist;
 
-    // Update dynamic bowstring bend
+    // Update dynamic bowstring bend (only visible while drawing to avoid clashing with baked rest string)
     const strAttr = bowstringGeo.getAttribute('position') as THREE.BufferAttribute;
     const tipBendX = bowTipX - clampedDraw * 0.14;
     strAttr.setXYZ(0, tipBendX, bowTipY, 0.052);
     strAttr.setXYZ(1, nockX, 0, 0.052);
     strAttr.setXYZ(2, tipBendX, -bowTipY, 0.052);
     strAttr.needsUpdate = true;
+    bowstringLine.visible = clampedDraw > 0.04;
+    bowstringMat.opacity = state.sweetSpotActive ? 0.85 : Math.min(0.6, clampedDraw * 0.72);
     bowstringMat.color.setHex(
       state.sweetSpotActive ? OLD_GOLD_HEX : PAPER_WHITE_HEX,
     );
@@ -473,7 +491,8 @@ export async function createArcherRig(
 
   const update = (dt: number): void => {
     if (disposed || !Number.isFinite(dt) || dt <= 0) return;
-    breathPhaseSec += dt;
+    const safeDt = Math.min(dt, 0.1);
+    breathPhaseSec += safeDt;
     const breathOffset = Math.sin(breathPhaseSec * 2.1) * 0.032;
     torso3.position.y = baseTorsoY + breathOffset;
     aimPivot.position.y = baseShoulderY + breathOffset * scale;

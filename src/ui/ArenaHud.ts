@@ -10,6 +10,7 @@ export interface ArenaHudContextMeta {
   readonly unlockedBowIds?: readonly BowId[];
   readonly disruptorUnlocked?: boolean;
   readonly equippedRelicIds?: readonly string[];
+  readonly upgradedRelicIds?: readonly string[];
   readonly ironSealCount?: number;
   readonly maxIronSeals?: number;
   readonly recoveryLockRatio?: number;
@@ -34,12 +35,20 @@ export interface HudCombatReadoutState {
   readonly maxIronSeals: number;
 }
 
+export interface HudLocalizedText {
+  readonly key: TranslationKey;
+  readonly params?: Record<string, string | number>;
+}
+
 export interface ArenaHud {
   update(snapshot: ArenaSnapshot, meta?: ArenaHudContextMeta): void;
   setVisible(visible: boolean): void;
   setNodeSelectorVisible(visible: boolean): void;
   setUnlockedNodeIds(nodeIds: readonly number[] | null): void;
-  setDefeatDetails(detailText: string | null): void;
+  setDefeatDetails(
+    detailText: string | null,
+    localized?: HudLocalizedText | null,
+  ): void;
   setUseExternalVictoryCard(enabled: boolean): void;
   onSelectNode(cb: (nodeId: number) => void): void;
   onSelectBow(cb: (bowId: BowId) => void): void;
@@ -47,7 +56,11 @@ export interface ArenaHud {
   onReturnMap(cb: () => void): void;
   onToggleMute(cb: () => void): void;
   setMuted(muted: boolean): void;
-  showWhisper(text: string, durationSec?: number): void;
+  showWhisper(
+    text: string,
+    durationSec?: number,
+    localized?: HudLocalizedText | null,
+  ): void;
   dispose(): void;
 }
 
@@ -266,6 +279,7 @@ export function computeBossHudReadoutState(
   const vulnerableOrLocked =
     boss.isDeafened ||
     boss.state === 'deafened' ||
+    boss.state === 'recovering' ||
     boss.isParryStaggered ||
     boss.isPhaseTransition;
   if (!vulnerableOrLocked) {
@@ -445,7 +459,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   disruptorRing.className = 'ch-disruptor-ring';
   const disruptorText = document.createElement('span');
   disruptorText.className = 'ch-disruptor-text';
-  disruptorText.textContent = 'RMB';
+  disruptorText.textContent = t('hud.rmb');
   const disruptorLockIcon = createLockSvg();
   disruptorLockIcon.style.display = 'none';
   disruptorRing.append(disruptorText, disruptorLockIcon);
@@ -605,6 +619,22 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   let lastOutcome: ArenaSnapshot['outcome'] | null = null;
   let lastSnapshot: ArenaSnapshot | null = null;
   let lastMeta: ArenaHudContextMeta | undefined;
+  let lastDefeatLocalized: HudLocalizedText | null = null;
+  let lastWhisperLocalized: HudLocalizedText | null = null;
+
+  const ensureQuiverSlotCount = (targetCount: number): void => {
+    const clamped = Math.max(QUIVER_SLOT_COUNT, Math.min(12, Math.floor(targetCount)));
+    while (arrowSlots.length < clamped) {
+      const slot = document.createElement('span');
+      slot.className = 'ch-arrow-slot';
+      quiverRow.append(slot);
+      arrowSlots.push(slot);
+    }
+    while (arrowSlots.length > clamped) {
+      const popped = arrowSlots.pop();
+      popped?.remove();
+    }
+  };
 
   const refreshLocaleLabels = (): void => {
     for (const slot of BOW_SLOTS) {
@@ -617,12 +647,25 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       }
     }
     boneSingleArrowWarn.textContent = t('hud.boneSingleArrowWarn');
+    disruptorText.textContent = t('hud.rmb');
     disruptorLockLabel.textContent = t('hud.lockedShort');
     controlsHint.textContent = t('hud.controlsHint');
     retryButton.textContent = t('combat.retryPrompt');
     returnMapButton.textContent = t('pause.returnMap');
     nextNodeButton.textContent = t('hud.nextNode');
     muteButton.textContent = isMuted ? t('audio.unmute') : t('audio.mute');
+    if (lastDefeatLocalized) {
+      outcomeDetail.textContent = t(
+        lastDefeatLocalized.key,
+        lastDefeatLocalized.params,
+      );
+    }
+    if (lastWhisperLocalized && whisperHideTimer !== null) {
+      whisperEl.textContent = t(
+        lastWhisperLocalized.key,
+        lastWhisperLocalized.params,
+      );
+    }
     // Force localized dynamic strings to refresh on next/current snapshot
     lastWaveText = '';
     lastWindText = '';
@@ -647,6 +690,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       lastMeta = meta;
     }
     const effectiveMeta = meta ?? lastMeta;
+    ensureQuiverSlotCount(snapshot.quiver.maxSteelArrows);
     const readout = computeHudCombatReadoutState(
       snapshot,
       effectiveMeta,
@@ -813,13 +857,13 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       readout.disruptorUnlocked ? 'false' : 'true',
     );
     disruptorRing.title = readout.disruptorUnlocked
-      ? 'RMB'
+      ? t('hud.rmb')
       : t('hud.disruptorLocked');
     disruptorText.hidden = !readout.disruptorUnlocked;
     disruptorLockIcon.style.display = readout.disruptorUnlocked ? 'none' : '';
     disruptorLockLabel.hidden = readout.disruptorUnlocked;
 
-    // Iron Seals badge & Equipped Relic seals (dirty-checked)
+    // Iron Seals badge & Equipped Relic seals (dirty-checked, reflects +1 upgraded state)
     const sealsText = t('map.ironSeals', {
       count: readout.ironSealCount,
       max: readout.maxIronSeals,
@@ -829,7 +873,8 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       ironSealsBadge.textContent = sealsText;
     }
 
-    const relicsKey = readout.equippedRelicIds.join('|');
+    const upgradedIds = effectiveMeta?.upgradedRelicIds ?? [];
+    const relicsKey = `${readout.equippedRelicIds.join('|')}#${upgradedIds.join('|')}`;
     if (relicsKey !== lastRelicsKey) {
       lastRelicsKey = relicsKey;
       relicStrip.innerHTML = '';
@@ -837,14 +882,19 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
         relicStrip.hidden = true;
       } else {
         relicStrip.hidden = false;
+        const upTag = t('camp.upgradedShort');
         for (const relicId of readout.equippedRelicIds) {
           const fullName = t(`relic.${relicId}.name` as TranslationKey);
+          const isUp = upgradedIds.includes(relicId);
+          const labelWithTier = isUp ? `${fullName} (${upTag})` : fullName;
           const seal = document.createElement('span');
-          seal.className = 'ch-hud-relic-seal';
+          seal.className = `ch-hud-relic-seal${isUp ? ' ch-hud-relic-seal--upgraded' : ''}`;
           seal.dataset.relicId = relicId;
-          seal.title = fullName;
-          seal.setAttribute('aria-label', fullName);
-          seal.textContent = buildRelicMonogram(fullName);
+          seal.title = labelWithTier;
+          seal.setAttribute('aria-label', labelWithTier);
+          seal.textContent = isUp
+            ? `${buildRelicMonogram(fullName)}+`
+            : buildRelicMonogram(fullName);
           relicStrip.append(seal);
         }
       }
@@ -961,7 +1011,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
         outcomeImage.hidden = true;
         outcomeTitle.textContent = t('hud.victoryTitle');
         outcomeTitle.className = 'ch-outcome-title ch-outcome-title--victory';
-        nextNodeButton.hidden = false;
+        nextNodeButton.hidden = currentNodeId >= 4;
       }
     }
   };
@@ -974,17 +1024,25 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     muteButton.classList.toggle('ch-hud-mute-btn--muted', isMuted);
   };
 
-  const showWhisper = (text: string, durationSec = 3.2): void => {
+  const showWhisper = (
+    text: string,
+    durationSec = 3.2,
+    localized: HudLocalizedText | null = null,
+  ): void => {
     if (disposed) return;
     if (whisperHideTimer !== null) {
       clearTimeout(whisperHideTimer);
       whisperHideTimer = null;
     }
-    whisperEl.textContent = text;
+    lastWhisperLocalized = localized;
+    whisperEl.textContent = localized
+      ? t(localized.key, localized.params)
+      : text;
     whisperEl.classList.add('ch-whisper-subtitle--visible');
     const ms = Math.max(800, Math.round(durationSec * 1000));
     whisperHideTimer = setTimeout(() => {
       whisperHideTimer = null;
+      lastWhisperLocalized = null;
       whisperEl.classList.remove('ch-whisper-subtitle--visible');
     }, ms);
   };
@@ -1015,8 +1073,15 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     }
   };
 
-  const setDefeatDetails = (detailText: string | null): void => {
-    if (detailText) {
+  const setDefeatDetails = (
+    detailText: string | null,
+    localized: HudLocalizedText | null = null,
+  ): void => {
+    lastDefeatLocalized = localized;
+    if (localized) {
+      outcomeDetail.hidden = false;
+      outcomeDetail.textContent = t(localized.key, localized.params);
+    } else if (detailText) {
       outcomeDetail.hidden = false;
       outcomeDetail.textContent = detailText;
     } else {

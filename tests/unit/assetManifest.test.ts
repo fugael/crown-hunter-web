@@ -75,10 +75,10 @@ describe('asset-manifest integrity', () => {
   it('contains no unexpected extra files in public/assets/sprites', () => {
     // Staged for PAKET C-3/C-4 (pending manifest registration)
     const stagedForLaterPackets = [
-      'prop-lantern.png.png',
-      'prop-cracked-rock.png.png',
-      'backdrop-ashvalley-act1.jpg.jpeg',
-      'fg-branches.png.png',
+      'prop-lantern.png',
+      'prop-cracked-rock.png',
+      'backdrop-ashvalley-act1.jpg',
+      'fg-branches.png',
     ];
     const allowed = new Set([
       '.gitkeep',

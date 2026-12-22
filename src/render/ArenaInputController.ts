@@ -53,9 +53,17 @@ export function createArenaInputController(
     if (!(target instanceof HTMLElement)) return false;
     return (
       target.closest(
-        'button, aside, .ch-outcome-overlay, .ch-screen, .ch-modal-backdrop, .ch-cutscene-overlay',
+        'button, input, select, textarea, a, aside, .ch-hud-top-left, .ch-hud-top-right, .ch-hud-bottom-center, .ch-outcome-overlay, .ch-screen, .ch-modal-backdrop, .ch-cutscene-overlay',
       ) !== null
     );
+  };
+
+  const isOverlayOrMenuActive = (): boolean => {
+    if (typeof document === 'undefined') return false;
+    const blocking = document.querySelector(
+      '.ch-screen:not([hidden]), .ch-modal-backdrop:not([hidden]), .ch-cutscene-overlay:not([hidden]), .ch-outcome-overlay:not([hidden])',
+    );
+    return blocking !== null;
   };
 
   const onPointerMove = (event: PointerEvent): void => {
@@ -95,16 +103,24 @@ export function createArenaInputController(
 
   const onContextMenu = (event: MouseEvent): void => {
     if (disposed) return;
+    if (isInteractiveUiTarget(event.target) || isOverlayOrMenuActive()) return;
     event.preventDefault();
   };
 
   const onWheel = (event: WheelEvent): void => {
     if (disposed || event.deltaY === 0) return;
+    if (isInteractiveUiTarget(event.target) || isOverlayOrMenuActive()) return;
     callbacks.onCycleBow(event.deltaY > 0 ? 1 : -1);
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (disposed) return;
+    if (
+      event.code === 'Space' &&
+      (isInteractiveUiTarget(event.target) || isOverlayOrMenuActive())
+    ) {
+      return;
+    }
     switch (event.code) {
       case 'Digit1':
         callbacks.onSelectBow('hunter');

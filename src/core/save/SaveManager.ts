@@ -131,13 +131,87 @@ export function createDefaultSaveData(): SaveData {
   };
 }
 
+function dedupeList<T>(items: readonly T[]): T[] {
+  const seen = new Set<T>();
+  const out: T[] = [];
+  for (const item of items) {
+    if (!seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function stripNullishEntries(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return {};
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (entry !== null && entry !== undefined) {
+      out[key] = entry;
+    }
+  }
+  return out;
+}
+
+function sanitizeLoadedSaveData(data: SaveData): SaveData {
+  const clearedNodeIds = dedupeList(data.clearedNodeIds);
+  const unlockedNodeIds = dedupeList([1, ...data.unlockedNodeIds, ...clearedNodeIds]);
+  const unlockedNodeSet = new Set(unlockedNodeIds);
+  const infestedNodeIds = dedupeList(data.infestedNodeIds).filter((id) =>
+    unlockedNodeSet.has(id),
+  );
+
+  const unlockedRelicIds = dedupeList(data.unlockedRelicIds);
+  const unlockedRelicSet = new Set(unlockedRelicIds);
+
+  const stolenRelicState =
+    data.stolenRelicState && unlockedRelicSet.has(data.stolenRelicState.relicId)
+      ? { ...data.stolenRelicState }
+      : null;
+
+  const equippedRelicIds = dedupeList(data.equippedRelicIds)
+    .filter(
+      (id) =>
+        unlockedRelicSet.has(id) &&
+        (stolenRelicState === null || stolenRelicState.relicId !== id),
+    )
+    .slice(0, 3);
+
+  const upgradedRelicIds = dedupeList(data.upgradedRelicIds).filter((id) =>
+    unlockedRelicSet.has(id),
+  );
+
+  const discoveredNotebookEntries = dedupeList(data.discoveredNotebookEntries);
+
+  return {
+    ...data,
+    unlockedNodeIds,
+    clearedNodeIds,
+    infestedNodeIds,
+    stolenRelicState,
+    unlockedRelicIds,
+    equippedRelicIds,
+    upgradedRelicIds,
+    discoveredNotebookEntries,
+  };
+}
+
 /** Built-in migration from v1 -> v2 (fills newly introduced fields safely). */
 const BUILTIN_MIGRATIONS: Readonly<Record<number, SaveMigrationFn>> = {
   1: (raw) => {
     const defaults = createDefaultSaveData();
+    const cleanedRaw: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(raw)) {
+      if (value !== undefined) {
+        cleanedRaw[key] = value;
+      }
+    }
     return {
       ...defaults,
-      ...raw,
+      ...cleanedRaw,
       saveVersion: 2,
       upgradedRelicIds: Array.isArray(raw['upgradedRelicIds'])
         ? raw['upgradedRelicIds']
@@ -148,17 +222,11 @@ const BUILTIN_MIGRATIONS: Readonly<Record<number, SaveMigrationFn>> = {
           : false,
       audioAndDisplaySettings: {
         ...defaults.audioAndDisplaySettings,
-        ...(typeof raw['audioAndDisplaySettings'] === 'object' &&
-        raw['audioAndDisplaySettings'] !== null
-          ? (raw['audioAndDisplaySettings'] as Record<string, unknown>)
-          : {}),
+        ...stripNullishEntries(raw['audioAndDisplaySettings']),
       },
       playerHabitMetrics: {
         ...defaults.playerHabitMetrics,
-        ...(typeof raw['playerHabitMetrics'] === 'object' &&
-        raw['playerHabitMetrics'] !== null
-          ? (raw['playerHabitMetrics'] as Record<string, unknown>)
-          : {}),
+        ...stripNullishEntries(raw['playerHabitMetrics']),
       },
     };
   },
@@ -188,11 +256,13 @@ export function createSaveManager(
   };
 
   const save = (data: SaveData): boolean => {
-    const validated = SaveDataSchema.parse({
-      ...data,
-      saveVersion: CURRENT_SAVE_VERSION,
-    });
     try {
+      const validated = sanitizeLoadedSaveData(
+        SaveDataSchema.parse({
+          ...data,
+          saveVersion: CURRENT_SAVE_VERSION,
+        }),
+      );
       adapter.write(storageKey, JSON.stringify(validated));
       return true;
     } catch {
@@ -255,6 +325,12 @@ export function createSaveManager(
     if (typeof rawVersion !== 'number' || !Number.isInteger(rawVersion) || rawVersion < 1) {
       return backupAndRecover(rawText, 'Missing or invalid saveVersion.');
     }
+    if (rawVersion > CURRENT_SAVE_VERSION) {
+      return backupAndRecover(
+        rawText,
+        `Unsupported future saveVersion ${rawVersion} (max ${CURRENT_SAVE_VERSION}).`,
+      );
+    }
 
     let migrated = false;
     let version = rawVersion;
@@ -266,7 +342,25 @@ export function createSaveManager(
           `No migration path registered for saveVersion ${version}.`,
         );
       }
-      record = migrateFn(record);
+      try {
+        const nextRecord = migrateFn(record);
+        if (
+          typeof nextRecord !== 'object' ||
+          nextRecord === null ||
+          Array.isArray(nextRecord)
+        ) {
+          return backupAndRecover(
+            rawText,
+            `Migration from saveVersion ${version} returned invalid payload.`,
+          );
+        }
+        record = nextRecord;
+      } catch (err) {
+        return backupAndRecover(
+          rawText,
+          `Migration from saveVersion ${version} threw: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
       version += 1;
       migrated = true;
     }
@@ -276,9 +370,11 @@ export function createSaveManager(
       return backupAndRecover(rawText, result.error.message);
     }
 
+    const sanitized = sanitizeLoadedSaveData(result.data);
+
     if (migrated) {
       try {
-        adapter.write(storageKey, JSON.stringify(result.data));
+        adapter.write(storageKey, JSON.stringify(sanitized));
       } catch {
         // Non-fatal if persistence fails during read
       }
@@ -286,7 +382,7 @@ export function createSaveManager(
 
     return {
       ok: true,
-      data: result.data,
+      data: sanitized,
       migrated,
       recovered: false,
     };
