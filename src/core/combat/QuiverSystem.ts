@@ -35,13 +35,15 @@ export interface ArrowShotSpec {
   readonly windSensitivityMultiplier: number;
   readonly wobbleMaxDeg: number;
   readonly canPierceArmor: boolean;
+  readonly steelSpent: number;
+  readonly fullCostPaid: boolean;
 }
 
 export interface QuiverSystem {
   getState(): QuiverState;
   canShootNow(): boolean;
   step(dt: number): QuiverState;
-  consumeArrowForShot(): ArrowShotSpec | null;
+  consumeArrowForShot(ammoCost?: number): ArrowShotSpec | null;
   stealSteelArrow(count?: number): number;
   refundArrows(amount: number): number;
   onNormalKill(): number;
@@ -57,6 +59,8 @@ const STEEL_SHOT_SPEC: Readonly<ArrowShotSpec> = Object.freeze({
   windSensitivityMultiplier: 1,
   wobbleMaxDeg: 0,
   canPierceArmor: true,
+  steelSpent: 1,
+  fullCostPaid: true,
 });
 
 const TWIG_SHOT_SPEC: Readonly<ArrowShotSpec> = Object.freeze({
@@ -65,6 +69,8 @@ const TWIG_SHOT_SPEC: Readonly<ArrowShotSpec> = Object.freeze({
   windSensitivityMultiplier: TWIG_WIND_SENSITIVITY_MULTIPLIER,
   wobbleMaxDeg: TWIG_WOBBLE_MAX_DEG,
   canPierceArmor: false,
+  steelSpent: 0,
+  fullCostPaid: false,
 });
 
 function assertPositiveInt(value: number, name: string): number {
@@ -161,13 +167,30 @@ export function createQuiverSystem(options: QuiverOptions = {}): QuiverSystem {
     return getState();
   };
 
-  const consumeArrowForShot = (): ArrowShotSpec | null => {
+  const consumeArrowForShot = (ammoCost: number = 1): ArrowShotSpec | null => {
+    const cost = Math.max(
+      1,
+      Math.floor(Number.isFinite(ammoCost) ? ammoCost : 1),
+    );
     if (steelArrows > 0) {
-      steelArrows -= 1;
+      const steelSpent = Math.min(steelArrows, cost);
+      const fullCostPaid = steelArrows >= cost;
+      steelArrows -= steelSpent;
       if (steelArrows === 0 && !twigReady) {
         startTwigCrafting();
       }
-      return STEEL_SHOT_SPEC;
+      if (steelSpent === 1 && fullCostPaid) {
+        return STEEL_SHOT_SPEC;
+      }
+      return Object.freeze({
+        material: 'steel',
+        damageMultiplier: 1,
+        windSensitivityMultiplier: 1,
+        wobbleMaxDeg: 0,
+        canPierceArmor: true,
+        steelSpent,
+        fullCostPaid,
+      });
     }
 
     if (twigReady) {

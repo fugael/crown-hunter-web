@@ -163,16 +163,22 @@ describe('Boss I — Blind Bell (Kör Çan) Core AI & Arena Integration (F55)', 
     const dealt = hpBeforeShot - (sim.getSnapshot().boss?.hp ?? 0);
     expect(dealt).toBeGreaterThanOrEqual(90); // Bone 46 * 2x deafened >= 92!
 
-    // Finish off Blind Bell -> Phase 2 triggers along the way, then boss:died fires
-    for (let shot = 0; shot < 10 && !bossDied; shot++) {
-      if (!sim.getSnapshot().boss?.active) break;
-      sim.beginDraw();
-      for (let i = 0; i < 85; i++) sim.stepFixedTick();
+    // Finish off Blind Bell using Combat Chess quick-swap (Hunter Bow hits fast inside deafen window)
+    sim.selectBow('hunter');
+    for (let shot = 0; shot < 20 && !bossDied; shot++) {
       const bNow = sim.getSnapshot().boss;
       if (!bNow || !bNow.active) break;
-      sim.setAimAngle(Math.atan2(bNow.y - 3.15, bNow.x - 0) + 0.04);
+      if (sim.getSnapshot().outcome !== 'ongoing') break;
+      if (sim.getSnapshot().disruptor.ready && !bNow.isDeafened) {
+        sim.fireDisruptor(Math.atan2(bNow.bellY - 3.15, bNow.bellX - 0));
+      }
+      sim.beginDraw();
+      for (let i = 0; i < 42; i++) sim.stepFixedTick();
+      const bAim = sim.getSnapshot().boss;
+      if (!bAim || !bAim.active) break;
+      sim.setAimAngle(Math.atan2(bAim.y - 3.15, bAim.x - 0) + 0.04);
       sim.releaseShot();
-      for (let i = 0; i < 25; i++) sim.stepFixedTick();
+      for (let i = 0; i < 16; i++) sim.stepFixedTick();
     }
 
     expect(phase2Entered).toBe(true);

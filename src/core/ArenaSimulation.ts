@@ -220,6 +220,8 @@ export interface ArenaSnapshot {
   readonly quiver: QuiverState;
   readonly charge: BowChargeState;
   readonly activeBowId: BowId;
+  readonly activeBowAmmoCost: number;
+  readonly hasFullAmmoForActiveBow: boolean;
   readonly recoveryLockRemainingSec: number;
   readonly recoveryLockRatio: number;
   readonly disruptor: DisruptorState;
@@ -671,7 +673,8 @@ export function createArenaSimulation(
     const releaseResult = bowCharge.release();
     if (!releaseResult) return false;
 
-    const shotSpec = quiver.consumeArrowForShot();
+    const bow = bowInventory.getActiveBow();
+    const shotSpec = quiver.consumeArrowForShot(bow.steelAmmoCost);
     if (!shotSpec) return false;
 
     const aimDirX = Math.cos(aimAngleRad);
@@ -728,7 +731,6 @@ export function createArenaSimulation(
       });
     }
 
-    const bow = bowInventory.getActiveBow();
     const wobble =
       shotSpec.material === 'twig'
         ? sampleTwigWobbleRad(rng, shotSpec.wobbleMaxDeg)
@@ -770,8 +772,11 @@ export function createArenaSimulation(
     const sinA = Math.sin(launchAngle);
     const aimAltitudeBand: AimAltitudeBand =
       sinA < 0.15 ? 'low' : sinA > 0.45 ? 'high' : 'mid';
+    const isTwig = shotSpec.material === 'twig';
     const effectiveMaxHits =
-      bow.id === 'bone' && activeRelicModifiers.disableBonePierce
+      isTwig ||
+      !shotSpec.fullCostPaid ||
+      (bow.id === 'bone' && activeRelicModifiers.disableBonePierce)
         ? 1
         : bow.pierceCount;
 
@@ -1699,6 +1704,9 @@ export function createArenaSimulation(
       embeddedArrowsByCrow[c.id] = arrows;
     }
 
+    const activeBow = bowInventory.getActiveBow();
+    const quiverSnap = quiver.getState();
+
     return {
       tick: Math.max(clock.getTickCount(), manualTickCount),
       elapsedSimTime: Math.max(
@@ -1707,9 +1715,11 @@ export function createArenaSimulation(
       ),
       outcome,
       hunter: hunterHealth.getState(),
-      quiver: quiver.getState(),
+      quiver: quiverSnap,
       charge: bowCharge.getState(),
-      activeBowId: bowInventory.getActiveBowId(),
+      activeBowId: activeBow.id,
+      activeBowAmmoCost: activeBow.steelAmmoCost,
+      hasFullAmmoForActiveBow: quiverSnap.steelArrows >= activeBow.steelAmmoCost,
       recoveryLockRemainingSec: getEffectiveRecoveryLockSec(),
       recoveryLockRatio: getRecoveryLockRatio(),
       disruptor: disruptor.getState(),
