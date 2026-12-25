@@ -176,12 +176,52 @@ const CAMERA_BASE_X = 0;
 const CAMERA_BASE_Y = 1.5;
 const CAMERA_BASE_Z = 16;
 const CAMERA_BASE_FOV = 42;
-const CAMERA_FOCUS_FOV = 39.2;
+export const CAMERA_DRAW_ZOOM_MAX = 1.032;
+export const CAMERA_FOCUS_ZOOM_BONUS = 0.013;
+const CAMERA_MAX_TOTAL_ZOOM = 1.045;
+const CAMERA_ZOOM_IN_LAMBDA = 6.5;
+const CAMERA_ZOOM_OUT_LAMBDA = 10.5;
 const PARALLAX_DAMPING = 6.0;
 const LOOK_AHEAD_MAX_X = 0.22;
 const LOOK_AHEAD_MAX_Y = 0.12;
 const INK_BLACK_HEX = 0x0e0e10;
 const ASH_MOTE_COUNT = 36;
+
+/** Computes bounded `[1.0, 1.045]` camera zoom target from bow draw ratio and focus state. */
+export function computeDrawCameraZoomTarget(
+  drawRatio: number,
+  isFocusActive: boolean,
+  isPaused: boolean,
+): number {
+  if (isPaused) return 1.0;
+  const safeDraw = Number.isFinite(drawRatio)
+    ? Math.max(0, Math.min(1, drawRatio))
+    : 0;
+  const focusBonus = isFocusActive ? CAMERA_FOCUS_ZOOM_BONUS : 0;
+  const raw = 1.0 + safeDraw * (CAMERA_DRAW_ZOOM_MAX - 1.0) + focusBonus;
+  return Math.max(1.0, Math.min(CAMERA_MAX_TOTAL_ZOOM, raw));
+}
+
+/** Frame-rate independent exponential camera zoom step (60 Hz / 144 Hz matched). */
+export function stepCameraZoom(
+  currentZoom: number,
+  targetZoom: number,
+  dt: number,
+): number {
+  const safeCurrent = Number.isFinite(currentZoom)
+    ? Math.max(1.0, Math.min(CAMERA_MAX_TOTAL_ZOOM, currentZoom))
+    : 1.0;
+  const safeTarget = Number.isFinite(targetZoom)
+    ? Math.max(1.0, Math.min(CAMERA_MAX_TOTAL_ZOOM, targetZoom))
+    : 1.0;
+  if (!Number.isFinite(dt) || dt <= 0) return safeCurrent;
+  const clampDt = Math.min(dt, 0.1);
+  const lambda =
+    safeTarget > safeCurrent ? CAMERA_ZOOM_IN_LAMBDA : CAMERA_ZOOM_OUT_LAMBDA;
+  const alpha = 1 - Math.exp(-lambda * clampDt);
+  const next = safeCurrent + (safeTarget - safeCurrent) * alpha;
+  return Math.max(1.0, Math.min(CAMERA_MAX_TOTAL_ZOOM, next));
+}
 
 export interface DioramaMetrics {
   drawCalls: number;
@@ -209,6 +249,18 @@ export interface DioramaScene {
   setParallaxTarget(normX: number, normY: number): void;
   setAimLookAhead(normX: number, normY: number): void;
   setFocusZoom(active: boolean, drawRatio?: number): void;
+  setDrawCameraZoom(
+    drawRatio: number,
+    isFocusActive: boolean,
+    isPaused?: boolean,
+  ): void;
+  resetCameraZoom(): void;
+  ndcToWorld(
+    ndcX: number,
+    ndcY: number,
+    planeZ?: number,
+    out?: THREE.Vector3,
+  ): THREE.Vector3;
   addCameraRecoil(kickX: number, kickY: number): void;
   setWindForce(windForce: number): void;
   setMirrorHorizontal(mirror: boolean): void;
@@ -428,13 +480,19 @@ export function createDioramaScene(
   let currentOffsetY = 0;
   let recoilOffsetX = 0;
   let recoilOffsetY = 0;
-  let targetFov = CAMERA_BASE_FOV;
-  let currentFov = CAMERA_BASE_FOV;
+  let targetDrawZoom = 1.0;
+  let currentDrawZoom = 1.0;
+  let targetDrawTension = 0;
+  let currentDrawTension = 0;
   let targetFocusAmount = 0;
   let currentFocusAmount = 0;
   let currentWindForce = 0;
   let swayElapsedSec = 0;
   let disposed = false;
+
+  const tmpRayOrigin = new THREE.Vector3();
+  const tmpRayPoint = new THREE.Vector3();
+  const tmpRayDir = new THREE.Vector3();
 
   const treeSwayUniforms = {
     uSwayTime: { value: 0 },
@@ -832,11 +890,59 @@ transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
     lookAheadNormY = clampUnit(normY);
   };
 
+  const setDrawCameraZoom = (
+    drawRatio: number,
+    isFocusActive: boolean,
+    isPaused: boolean = false,
+  ): void => {
+    targetFocusAmount = !isPaused && isFocusActive ? 1 : 0;
+    const safeDraw =
+      !isPaused && Number.isFinite(drawRatio)
+        ? Math.max(0, Math.min(1, drawRatio))
+        : 0;
+    targetDrawTension = isPaused
+      ? 0
+      : Math.max(safeDraw, isFocusActive ? 0.65 : 0);
+    targetDrawZoom = computeDrawCameraZoomTarget(
+      drawRatio,
+      isFocusActive,
+      isPaused,
+    );
+  };
+
   const setFocusZoom = (active: boolean, drawRatio: number = 0): void => {
-    const safeDraw = Math.max(0, Math.min(1, Number.isFinite(drawRatio) ? drawRatio : 0));
-    targetFocusAmount = active ? 1 : 0;
-    // Focus Lock zooms 42 -> 39.2; subtle draw tension zooms up to 0.7 deg
-    targetFov = active ? CAMERA_FOCUS_FOV : CAMERA_BASE_FOV - safeDraw * 0.7;
+    setDrawCameraZoom(drawRatio, active, false);
+  };
+
+  const resetCameraZoom = (): void => {
+    targetDrawZoom = 1.0;
+    currentDrawZoom = 1.0;
+    targetDrawTension = 0;
+    currentDrawTension = 0;
+    targetFocusAmount = 0;
+    currentFocusAmount = 0;
+    if (camera.fov !== CAMERA_BASE_FOV || camera.zoom !== 1.0) {
+      camera.fov = CAMERA_BASE_FOV;
+      camera.zoom = 1.0;
+      camera.updateProjectionMatrix();
+    }
+    postProcess.setUniforms({ uFocusAmount: 0, uDrawTension: 0 });
+  };
+
+  const ndcToWorld = (
+    ndcX: number,
+    ndcY: number,
+    planeZ: number = 0,
+    out: THREE.Vector3 = new THREE.Vector3(),
+  ): THREE.Vector3 => {
+    tmpRayOrigin.copy(camera.position);
+    tmpRayPoint.set(ndcX, ndcY, 0.5).unproject(camera);
+    tmpRayDir.subVectors(tmpRayPoint, tmpRayOrigin);
+    if (Math.abs(tmpRayDir.z) < 1e-6) {
+      return out.set(tmpRayOrigin.x, tmpRayOrigin.y, planeZ);
+    }
+    const t = (planeZ - tmpRayOrigin.z) / tmpRayDir.z;
+    return out.copy(tmpRayOrigin).addScaledVector(tmpRayDir, t);
   };
 
   const addCameraRecoil = (kickX: number, kickY: number): void => {
@@ -904,16 +1010,20 @@ transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
     recoilOffsetX *= recoilDecay;
     recoilOffsetY *= recoilDecay;
 
-    // Smooth Focus Lock breath vignette + subtle FOV zoom
+    // Smooth Focus Lock breath vignette + draw-tension + aim-drift-free camera.zoom
     const focusLerp = 1 - Math.exp(-8.5 * safeDt);
     currentFocusAmount += (targetFocusAmount - currentFocusAmount) * focusLerp;
     if (Math.abs(currentFocusAmount - postProcess.getUniformValue('uFocusAmount')) > 0.002) {
       postProcess.setUniforms({ uFocusAmount: currentFocusAmount });
     }
+    currentDrawTension += (targetDrawTension - currentDrawTension) * focusLerp;
+    if (Math.abs(currentDrawTension - postProcess.getUniformValue('uDrawTension')) > 0.002) {
+      postProcess.setUniforms({ uDrawTension: currentDrawTension });
+    }
 
-    currentFov += (targetFov - currentFov) * focusLerp;
-    if (Math.abs(camera.fov - currentFov) > 0.01) {
-      camera.fov = currentFov;
+    currentDrawZoom = stepCameraZoom(currentDrawZoom, targetDrawZoom, safeDt);
+    if (Math.abs(camera.zoom - currentDrawZoom) > 1e-5) {
+      camera.zoom = currentDrawZoom;
       camera.updateProjectionMatrix();
     }
 
@@ -927,6 +1037,7 @@ transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
       CAMERA_BASE_Y + lookAheadNormY * LOOK_AHEAD_MAX_Y * 0.5,
       0,
     );
+    camera.updateMatrixWorld();
 
     if (skyMeshRef) {
       // Distant Ash Valley moves gently (~0.18x relative parallax), locked inside overscan
@@ -1043,6 +1154,9 @@ transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
     setParallaxTarget,
     setAimLookAhead,
     setFocusZoom,
+    setDrawCameraZoom,
+    resetCameraZoom,
+    ndcToWorld,
     addCameraRecoil,
     setWindForce,
     setMirrorHorizontal,

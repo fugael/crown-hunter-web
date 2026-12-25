@@ -169,7 +169,7 @@ export const BLIND_BELL_ANIM_CLIPS: Readonly<
     wingBackAmpRad: 0.08,
     whipAmpRad: 0.09,
     wingFrontFoldRad: -0.82,
-    wingBackFoldRad: -1.12,
+    wingBackFoldRad: -1.48,
     wingBackPhaseLagRad: 0.2,
     bobAmp: 0.02,
     bodyPitchRad: 0.26,
@@ -687,7 +687,7 @@ export function createBlindBellRig(
   );
 
   // Parry glint ring aligned inside facingGroup on the eyeless skull socket
-  const parryRingGeo = new THREE.RingGeometry(0.22, 0.36, 24);
+  const parryRingGeo = new THREE.RingGeometry(0.32, 0.36, 32);
   const parryRing = new THREE.Mesh(parryRingGeo, parryGlintMat);
   parryRing.name = 'BlindBell:ParryRing';
   parryRing.position.set(SKULL_GLINT_LOCAL_X, SKULL_GLINT_LOCAL_Y, 0.045);

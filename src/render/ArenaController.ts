@@ -916,6 +916,7 @@ export function createArenaController(
       uCorruption: baseCorruption,
       uNegativeFlash: 0,
     });
+    diorama.resetCameraZoom();
     firedArrowMeta.clear();
 
     alignPlatformForFacing(encounter.mirrorHorizontal);
@@ -1053,6 +1054,7 @@ export function createArenaController(
       uCorruption: baseCorruption,
       uNegativeFlash: 0,
     });
+    diorama.resetCameraZoom();
     syncShotOriginFromMuzzle();
     syncHazardVisuals(simulation.getSnapshot().hazards);
   };
@@ -1314,25 +1316,27 @@ export function createArenaController(
       });
     }
 
-    // Sync wind force & Focus Lock zoom/breath vignette
+    // Sync wind force, aim-safe bow draw zoom & vignette tension
     diorama.setWindForce(snapshot.wind.currentForce);
-    diorama.setFocusZoom(
-      snapshot.focusAndParry.focusActive,
-      snapshot.charge.drawRatio,
-    );
+    diorama.setDrawCameraZoom(snapshot.charge.drawRatio, snapshot.focusAndParry.focusActive, paused || snapshot.outcome !== 'ongoing');
 
-    // Camera parallax + subtle shake decay
+    // Camera parallax + render-only shake offset (restored immediately for aim purity)
     diorama.update(safeDt);
+    let sx = 0;
+    let sy = 0;
     if (shakeIntensity > 0.001) {
       const scaledShake = shakeIntensity * screenShakeIntensity;
-      const sx = Math.sin(elapsedSec * 67) * scaledShake;
-      const sy = Math.cos(elapsedSec * 83) * scaledShake;
+      sx = Math.sin(elapsedSec * 67) * scaledShake;
+      sy = Math.cos(elapsedSec * 83) * scaledShake;
       diorama.camera.position.x += sx;
       diorama.camera.position.y += sy;
       shakeIntensity = Math.max(0, shakeIntensity - safeDt * 1.4);
     }
-
     diorama.renderFrame(elapsedSec);
+    if (sx !== 0 || sy !== 0) {
+      diorama.camera.position.x -= sx;
+      diorama.camera.position.y -= sy;
+    }
     options.audio?.syncFrame(snapshot, safeDt);
     options.onSnapshot?.(snapshot, {
       unlockedBowIds: currentUnlockedBowIds,
@@ -1385,7 +1389,10 @@ export function createArenaController(
         simulation?.cancelDraw();
         simulation?.setFocusActive(false);
         flashFramesRemaining = 0;
-        diorama.postProcess.setUniforms({ uNegativeFlash: 0.0 });
+        diorama.postProcess.setUniforms({
+          uNegativeFlash: 0.0,
+          uDrawTension: 0.0,
+        });
       }
     },
     setScreenShakeIntensity: (scale: number) => {

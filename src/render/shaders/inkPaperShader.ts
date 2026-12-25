@@ -8,6 +8,7 @@ export interface InkPaperUniformValues {
   uNegativeFlash: number;
   uCorruption: number;
   uFocusAmount: number;
+  uDrawTension: number;
 }
 
 export const DEFAULT_INK_PAPER_UNIFORMS: Readonly<InkPaperUniformValues> =
@@ -15,12 +16,13 @@ export const DEFAULT_INK_PAPER_UNIFORMS: Readonly<InkPaperUniformValues> =
     uTime: 0.0,
     uLineBoilFps: 7.0,
     uLineBoilStrength: 0.0014,
-    uPaperGrainStrength: 0.052,
+    uPaperGrainStrength: 0.032,
     uInkContrast: 1.04,
     uVignetteStrength: 0.28,
     uNegativeFlash: 0.0,
     uCorruption: 0.0,
     uFocusAmount: 0.0,
+    uDrawTension: 0.0,
   });
 
 export const INK_PAPER_VERTEX_SHADER = /* glsl */ `
@@ -43,6 +45,7 @@ uniform float uVignetteStrength;
 uniform float uNegativeFlash;
 uniform float uCorruption;
 uniform float uFocusAmount;
+uniform float uDrawTension;
 
 varying vec2 vUv;
 
@@ -90,21 +93,26 @@ void main() {
   vec4 texel = texture2D(tDiffuse, sampledUv);
   vec3 color = linearToSrgb(texel.rgb);
 
-  // 2. Procedural Paper Grain Texture (zero external noise map)
-  float grainFine = hash12(vUv * 512.0 + vec2(boilStep * 3.1, boilStep * 1.7)) - 0.5;
-  float grainFiber = valueNoise(vUv * vec2(180.0, 36.0)) - 0.5;
-  float paperGrain = (grainFine * 0.65 + grainFiber * 0.35) * uPaperGrainStrength;
+  // 2. Monochrome mid-tone 9 fps hand-drawn paper grain (protects #0E0E10 silhouettes)
+  float paperStep = floor(uTime * 9.0);
+  float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  float midtoneWeight = smoothstep(0.08, 0.32, luma) * (1.0 - smoothstep(0.78, 0.98, luma));
+  float grainFine = hash12(vUv * 512.0 + vec2(paperStep * 3.1, paperStep * 1.7)) - 0.5;
+  float grainFiber = valueNoise(vUv * vec2(180.0, 36.0) + vec2(paperStep * 0.7, 0.0)) - 0.5;
+  float paperAmp = min(max(uPaperGrainStrength, 0.0), 0.032);
+  float paperGrain = (grainFine * 0.65 + grainFiber * 0.35) * paperAmp * midtoneWeight;
   color += vec3(paperGrain);
 
   // 3. Gentle Ink Contrast (preserves shadow detail without crushing darks)
   color = clamp((color - 0.5) * uInkContrast + 0.5, 0.0, 1.0);
 
-  // 4. Soft Edge Vignette toward Ink Black (#0E0E10) + Focus Lock charcoal-gold breath rim
+  // 4. Soft Edge Vignette toward Ink Black (#0E0E10) + draw-tension/Focus breath rim
   vec2 centered = vUv - 0.5;
   float dist = length(centered * vec2(1.12, 1.0));
   float focusAmt = clamp(uFocusAmount, 0.0, 1.0);
-  float vigStart = mix(0.42, 0.30, focusAmt);
-  float vigStrength = clamp(uVignetteStrength + focusAmt * 0.30, 0.0, 0.85);
+  float tensionAmt = clamp(uDrawTension, 0.0, 1.0);
+  float vigStart = mix(0.42, 0.30, max(focusAmt, tensionAmt * 0.35));
+  float vigStrength = clamp(uVignetteStrength + focusAmt * 0.30 + tensionAmt * 0.08, 0.0, 0.85);
   float vignette = smoothstep(vigStart, 0.96, dist) * vigStrength;
   vec3 inkBlack = vec3(0.055, 0.055, 0.063);
   color = mix(color, inkBlack, vignette);

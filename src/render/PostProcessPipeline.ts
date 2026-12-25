@@ -7,10 +7,12 @@ import {
   type InkPaperUniformValues,
 } from './shaders/inkPaperShader';
 
+const POST_PROCESS_TIME_WRAP = 960;
+
 export interface PostProcessPipeline {
   render(scene: THREE.Scene, camera: THREE.Camera, elapsedSec: number): void;
   setUniforms(patch: Partial<InkPaperUniformValues>): void;
-  getUniforms(): InkPaperUniformValues;
+  getUniforms(): Readonly<InkPaperUniformValues>;
   getUniformValue<K extends keyof InkPaperUniformValues>(
     key: K,
   ): InkPaperUniformValues[K];
@@ -75,6 +77,7 @@ export function createPostProcessPipeline(
       uNegativeFlash: { value: uniformValues.uNegativeFlash },
       uCorruption: { value: uniformValues.uCorruption },
       uFocusAmount: { value: uniformValues.uFocusAmount },
+      uDrawTension: { value: uniformValues.uDrawTension },
     },
   });
 
@@ -122,9 +125,15 @@ export function createPostProcessPipeline(
     if (patch.uFocusAmount !== undefined) {
       syncUniform('uFocusAmount', patch.uFocusAmount);
     }
+    if (patch.uDrawTension !== undefined) {
+      const clampedTension = Number.isFinite(patch.uDrawTension)
+        ? Math.max(0, Math.min(1, patch.uDrawTension))
+        : 0;
+      syncUniform('uDrawTension', clampedTension);
+    }
   };
 
-  const getUniforms = (): InkPaperUniformValues => ({ ...uniformValues });
+  const getUniforms = (): Readonly<InkPaperUniformValues> => uniformValues;
 
   const getUniformValue = <K extends keyof InkPaperUniformValues>(
     key: K,
@@ -142,7 +151,11 @@ export function createPostProcessPipeline(
       return;
     }
 
-    syncUniform('uTime', elapsedSec);
+    const wrappedTime = Number.isFinite(elapsedSec)
+      ? ((elapsedSec % POST_PROCESS_TIME_WRAP) + POST_PROCESS_TIME_WRAP) %
+        POST_PROCESS_TIME_WRAP
+      : 0;
+    syncUniform('uTime', wrappedTime);
 
     renderer.setRenderTarget(renderTarget);
     renderer.render(scene, camera);
