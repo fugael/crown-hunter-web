@@ -4,6 +4,8 @@ import type { SpriteAtlasLoader } from './SpriteAtlasLoader';
 import { RENDER_ORDER } from './dioramaConstants';
 
 export const ARCHER_AIM_HINT_MAX_LENGTH = 1.2;
+export const ARCHER_AIM_HINT_SEGMENTS = 6;
+export const ARCHER_AIM_HINT_CURVE_EXAGGERATION = 2.6;
 
 /**
  * Exact parent-child hierarchy extracted read-only from
@@ -34,8 +36,7 @@ export const ARCHER_UNITY_HIERARCHY = Object.freeze({
   bowScale: 0.85,
 });
 
-const PAPER_WHITE_HEX = 0xf2efe9;
-const BRUSH_LIGHT_HEX = 0xb4b0a8;
+const CHARCOAL_WEAK_HEX = 0x6b6b70;
 const OLD_GOLD_HEX = 0xc9a45c;
 const INK_BLACK_HEX = 0x0e0e10;
 
@@ -47,6 +48,71 @@ export interface ArcherAimState {
   tremorAngleRad: number;
   activeBowId?: BowId;
   nextShotMaterial?: 'steel' | 'twig' | null;
+  windForce?: number;
+  windSensitivity?: number;
+  launchSpeed?: number;
+  gravity?: number;
+}
+
+export interface BallisticAimHintInput {
+  muzzleLocalX: number;
+  rigScale: number;
+  facingSign: 1 | -1;
+  localAimAngleRad: number;
+  drawRatio: number;
+  launchSpeed: number;
+  gravity: number;
+  windForce: number;
+  windSensitivity: number;
+}
+
+export function computeBallisticAimHintLocalPoints(
+  input: BallisticAimHintInput,
+  outPositions: Float32Array,
+  segments: number = ARCHER_AIM_HINT_SEGMENTS,
+): { tipLocalX: number; tipLocalY: number; worldChordLength: number } {
+  const clampedDraw = Math.max(0, Math.min(1, input.drawRatio));
+  const worldMaxLen = clampedDraw * ARCHER_AIM_HINT_MAX_LENGTH;
+  const cosA = Math.cos(input.localAimAngleRad);
+  const sinA = Math.sin(input.localAimAngleRad);
+  const dirX = input.facingSign * cosA;
+  const dirY = sinA;
+  const v0 = Math.max(4, input.launchSpeed * Math.max(0.35, clampedDraw));
+  const vx = dirX * v0;
+  const vy = dirY * v0;
+  const ax = input.windForce * input.windSensitivity;
+  const ay = input.gravity;
+  const tMax = worldMaxLen / v0;
+  let lastDist = 0;
+
+  for (let i = 0; i <= segments; i++) {
+    const frac = i / segments;
+    const t = frac * tMax;
+    const halfT2 = 0.5 * t * t * ARCHER_AIM_HINT_CURVE_EXAGGERATION;
+    let dwx = vx * t + ax * halfT2;
+    let dwy = vy * t + ay * halfT2;
+    let dist = Math.hypot(dwx, dwy);
+    if (dist > worldMaxLen && dist > 1e-6) {
+      const s = worldMaxLen / dist;
+      dwx *= s;
+      dwy *= s;
+      dist = worldMaxLen;
+    }
+    lastDist = dist;
+    const ux = dwx * input.facingSign;
+    const uy = dwy;
+    const dlx = (ux * cosA + uy * sinA) / input.rigScale;
+    const dly = (-ux * sinA + uy * cosA) / input.rigScale;
+    outPositions[i * 3] = input.muzzleLocalX + dlx;
+    outPositions[i * 3 + 1] = dly;
+    outPositions[i * 3 + 2] = 0.07;
+  }
+
+  return {
+    tipLocalX: outPositions[segments * 3] ?? input.muzzleLocalX,
+    tipLocalY: outPositions[segments * 3 + 1] ?? 0,
+    worldChordLength: Math.min(worldMaxLen, lastDist),
+  };
 }
 
 export interface ArcherRigOptions {
@@ -278,7 +344,7 @@ export async function createArcherRig(
     new THREE.BufferAttribute(bowstringPositions, 3),
   );
   const bowstringMat = new THREE.LineBasicMaterial({
-    color: PAPER_WHITE_HEX,
+    color: INK_BLACK_HEX,
     transparent: true,
     opacity: 0,
     depthWrite: false,
@@ -292,7 +358,7 @@ export async function createArcherRig(
   // Live Diegetic Nocked Arrow (transparent: true keeps it in the RENDER_ORDER pass above sky/platform)
   const nockedArrowGeo = createNockedArrowGeometry();
   const nockedArrowMat = new THREE.MeshBasicMaterial({
-    color: PAPER_WHITE_HEX,
+    color: INK_BLACK_HEX,
     transparent: true,
     opacity: 1,
     side: THREE.DoubleSide,
@@ -337,23 +403,20 @@ export async function createArcherRig(
   muzzleAnchor.position.set(1.22, 0, 0.06);
   aimPivot.add(muzzleAnchor);
 
-  // Diegetic 1.2m max aim hint line in world units (compensate aimPivot.scale)
-  const localHintMax = ARCHER_AIM_HINT_MAX_LENGTH / scale;
-  const hintPositions = new Float32Array([
-    muzzleAnchor.position.x,
-    0,
-    0.07,
-    muzzleAnchor.position.x,
-    0,
-    0.07,
-  ]);
+  // Diegetic curved ballistic aim hint clamped strictly <= 1.2m in world space (zero-GC)
+  const hintPositions = new Float32Array((ARCHER_AIM_HINT_SEGMENTS + 1) * 3);
+  for (let i = 0; i <= ARCHER_AIM_HINT_SEGMENTS; i++) {
+    hintPositions[i * 3] = muzzleAnchor.position.x;
+    hintPositions[i * 3 + 1] = 0;
+    hintPositions[i * 3 + 2] = 0.07;
+  }
   const hintGeometry = new THREE.BufferGeometry();
   hintGeometry.setAttribute(
     'position',
     new THREE.BufferAttribute(hintPositions, 3),
   );
   const hintMaterial = new THREE.LineBasicMaterial({
-    color: PAPER_WHITE_HEX,
+    color: INK_BLACK_HEX,
     transparent: true,
     opacity: 0.9,
     depthWrite: false,
@@ -366,7 +429,7 @@ export async function createArcherRig(
 
   const tipGeometry = new THREE.CircleGeometry(0.075, 10);
   const tipMaterial = new THREE.MeshBasicMaterial({
-    color: PAPER_WHITE_HEX,
+    color: OLD_GOLD_HEX,
     transparent: true,
     opacity: 0.9,
     depthWrite: false,
@@ -413,9 +476,9 @@ export async function createArcherRig(
     strAttr.setXYZ(2, tipBendX, -bowTipY, 0.052);
     strAttr.needsUpdate = true;
     bowstringLine.visible = clampedDraw > 0.04;
-    bowstringMat.opacity = state.sweetSpotActive ? 0.85 : Math.min(0.6, clampedDraw * 0.72);
+    bowstringMat.opacity = state.sweetSpotActive ? 0.92 : Math.min(0.75, clampedDraw * 0.85);
     bowstringMat.color.setHex(
-      state.sweetSpotActive ? OLD_GOLD_HEX : PAPER_WHITE_HEX,
+      state.sweetSpotActive ? OLD_GOLD_HEX : INK_BLACK_HEX,
     );
 
     // Update diegetic nocked arrow visibility, material & bow weight silhouette
@@ -440,8 +503,8 @@ export async function createArcherRig(
         state.sweetSpotActive
           ? OLD_GOLD_HEX
           : material === 'twig'
-            ? BRUSH_LIGHT_HEX
-            : PAPER_WHITE_HEX,
+            ? CHARCOAL_WEAK_HEX
+            : INK_BLACK_HEX,
       );
       sweetGlintMesh.visible = state.sweetSpotActive;
       if (state.sweetSpotActive) {
@@ -457,24 +520,36 @@ export async function createArcherRig(
     }
 
     const isWeak = clampedDraw < 0.25;
-    const hintLength = clampedDraw * localHintMax;
-    const tipX = muzzleAnchor.position.x + hintLength;
     const posAttr = hintGeometry.getAttribute('position') as THREE.BufferAttribute;
-    posAttr.setXYZ(1, tipX, 0, 0.07);
+    const { tipLocalX, tipLocalY } = computeBallisticAimHintLocalPoints(
+      {
+        muzzleLocalX: muzzleAnchor.position.x,
+        rigScale: scale,
+        facingSign,
+        localAimAngleRad: aimPivot.rotation.z,
+        drawRatio: clampedDraw,
+        launchSpeed: state.launchSpeed ?? 21.5,
+        gravity: state.gravity ?? -16.5,
+        windForce: state.windForce ?? 0,
+        windSensitivity: state.windSensitivity ?? 1.0,
+      },
+      hintPositions,
+      ARCHER_AIM_HINT_SEGMENTS,
+    );
     posAttr.needsUpdate = true;
 
-    const colorHex = state.sweetSpotActive
+    const lineColorHex = state.sweetSpotActive
       ? OLD_GOLD_HEX
       : isWeak
-        ? BRUSH_LIGHT_HEX
-        : PAPER_WHITE_HEX;
-    const hintOpacity = isWeak ? 0.34 : state.sweetSpotActive ? 0.98 : 0.86;
-    hintMaterial.color.setHex(colorHex);
-    hintMaterial.opacity = hintOpacity;
-    tipMaterial.color.setHex(colorHex);
-    tipMaterial.opacity = hintOpacity;
+        ? CHARCOAL_WEAK_HEX
+        : INK_BLACK_HEX;
+    const lineOpacity = isWeak ? 0.45 : state.sweetSpotActive ? 0.98 : 0.9;
+    hintMaterial.color.setHex(lineColorHex);
+    hintMaterial.opacity = lineOpacity;
+    tipMaterial.color.setHex(isWeak ? CHARCOAL_WEAK_HEX : OLD_GOLD_HEX);
+    tipMaterial.opacity = isWeak ? 0.5 : 0.96;
     aimHintTip.scale.setScalar(state.sweetSpotActive ? 1.35 : isWeak ? 0.65 : 1.0);
-    aimHintTip.position.set(tipX, 0, 0.075);
+    aimHintTip.position.set(tipLocalX, tipLocalY, 0.075);
     aimHintLine.visible = true;
     aimHintTip.visible = true;
   };

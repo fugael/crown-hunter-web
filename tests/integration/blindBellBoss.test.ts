@@ -142,7 +142,7 @@ describe('Boss I — Blind Bell (Kör Çan) Core AI & Arena Integration (F55)', 
 
     // Drawing past 70% triggers draw_creak sound_lock!
     sim.beginDraw();
-    for (let i = 0; i < 30; i++) sim.stepFixedTick();
+    for (let i = 0; i < 40; i++) sim.stepFixedTick();
     expect(soundLocks).toContain('draw_creak');
     sim.cancelDraw();
 
@@ -161,11 +161,11 @@ describe('Boss I — Blind Bell (Kör Çan) Core AI & Arena Integration (F55)', 
     sim.selectBow('bone');
     const hpBeforeShot = sim.getSnapshot().boss!.hp;
     sim.beginDraw();
-    for (let i = 0; i < 85; i++) sim.stepFixedTick();
+    for (let i = 0; i < 96; i++) sim.stepFixedTick();
     const bDeaf = sim.getSnapshot().boss!;
-    sim.setAimAngle(Math.atan2(bDeaf.y - 3.15, bDeaf.x - 0) + 0.04);
+    sim.setAimAngle(Math.atan2(bDeaf.y - 3.15, bDeaf.x - 0) + 0.05);
     sim.releaseShot();
-    for (let i = 0; i < 25; i++) {
+    for (let i = 0; i < 45; i++) {
       sim.stepFixedTick();
       if ((sim.getSnapshot().boss?.hp ?? 0) < hpBeforeShot) break;
     }

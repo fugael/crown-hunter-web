@@ -22,8 +22,8 @@ describe('BowInventory & bows.json', () => {
 
     const hunter = inv.getProfile('hunter');
     expect(hunter.unlockNodeId).toBe(1);
-    expect(hunter.fullDrawTimeSec).toBe(0.5);
-    expect(hunter.launchSpeed).toBe(28);
+    expect(hunter.fullDrawTimeSec).toBe(0.82);
+    expect(hunter.launchSpeed).toBe(21.5);
     expect(hunter.baseDamage).toBe(22);
     expect(hunter.headshotMultiplier).toBe(2.2);
     expect(hunter.armorBehavior).toBe('ricochet_20');
@@ -35,8 +35,8 @@ describe('BowInventory & bows.json', () => {
 
     const willow = inv.getProfile('willow');
     expect(willow.unlockNodeId).toBe(5);
-    expect(willow.fullDrawTimeSec).toBe(0.22);
-    expect(willow.launchSpeed).toBe(22);
+    expect(willow.fullDrawTimeSec).toBe(0.32);
+    expect(willow.launchSpeed).toBe(18.5);
     expect(willow.baseDamage).toBe(11);
     expect(willow.headshotMultiplier).toBe(1.25);
     expect(willow.armorBehavior).toBe('ricochet_0');
@@ -47,8 +47,8 @@ describe('BowInventory & bows.json', () => {
 
     const bone = inv.getProfile('bone');
     expect(bone.unlockNodeId).toBe(3);
-    expect(bone.fullDrawTimeSec).toBe(1.38);
-    expect(bone.launchSpeed).toBe(36);
+    expect(bone.fullDrawTimeSec).toBe(1.55);
+    expect(bone.launchSpeed).toBe(28);
     expect(bone.baseDamage).toBe(46);
     expect(bone.headshotMultiplier).toBe(1.5);
     expect(bone.armorBehavior).toBe('shatter_and_pierce');

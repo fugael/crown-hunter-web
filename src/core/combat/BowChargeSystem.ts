@@ -1,9 +1,9 @@
 export const MIN_RELEASE_DRAW_RATIO = 0.25;
 export const SWEET_SPOT_ENTRY_RATIO = 0.92;
-export const SWEET_SPOT_WINDOW_SEC = 0.35;
+export const SWEET_SPOT_WINDOW_SEC = 0.55;
 export const SWEET_SPOT_SPEED_MULTIPLIER = 1.12;
 export const SWEET_SPOT_CRIT_BONUS = 0.15;
-export const OVERDRAW_THRESHOLD_SEC = 2.2;
+export const OVERDRAW_THRESHOLD_SEC = 3.4;
 export const OVERDRAW_SPREAD_DEG_PER_SEC = 3.5;
 export const OVERDRAW_MAX_SPREAD_DEG = 14.0;
 export const WEAK_RELEASE_SPEED_MULTIPLIER = 0.25;

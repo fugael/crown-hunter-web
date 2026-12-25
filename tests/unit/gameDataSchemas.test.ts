@@ -323,17 +323,17 @@ describe('gameDataSchemas', () => {
     const armored = crows.crows.find((c) => c.id === 'armored');
 
     expect(hunter?.baseDamage).toBe(22);
-    expect(hunter?.fullDrawTimeSec).toBe(0.5);
+    expect(hunter?.fullDrawTimeSec).toBe(0.82);
     expect(hunter?.headshotMultiplier).toBe(2.2);
     expect(hunter?.steelAmmoCost).toBe(1);
     expect(hunter?.recoveryLockSec).toBe(0);
 
-    expect(willow?.fullDrawTimeSec).toBe(0.22);
+    expect(willow?.fullDrawTimeSec).toBe(0.32);
     expect(willow?.baseDamage).toBe(11);
     expect(willow?.steelAmmoCost).toBe(1);
     expect(willow?.recoveryLockSec).toBe(0);
 
-    expect(bone?.fullDrawTimeSec).toBe(1.38);
+    expect(bone?.fullDrawTimeSec).toBe(1.55);
     expect(bone?.baseDamage).toBe(46);
     expect(bone?.pierceCount).toBe(2);
     expect(bone?.steelAmmoCost).toBe(2);

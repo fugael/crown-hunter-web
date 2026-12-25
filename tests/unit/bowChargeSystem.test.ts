@@ -75,7 +75,7 @@ describe('BowChargeSystem', () => {
     expect(held!.bonusCritChance).toBe(0);
   });
 
-  it('triggers the 0.35s sweet spot window for willow (0.24s), hunter (0.55s), and bone (1.05s)', () => {
+  it('triggers the 0.55s sweet spot window for willow (0.24s), hunter (0.55s), and bone (1.05s)', () => {
     for (const fullDrawTimeSec of [0.24, 0.55, 1.05]) {
       const sys = createBowChargeSystem();
       sys.beginDraw(fullDrawTimeSec);
@@ -97,7 +97,7 @@ describe('BowChargeSystem', () => {
       expect(sweetRelease!.bonusCritChance).toBe(SWEET_SPOT_CRIT_BONUS);
       expect(sweetRelease!.aimDeviationRad).toBe(0);
 
-      // Verify window closes after 0.35s
+      // Verify window closes after 0.55s
       sys.beginDraw(fullDrawTimeSec);
       sys.step(fullDrawTimeSec * 0.93);
       sys.step(SWEET_SPOT_WINDOW_SEC);
@@ -105,7 +105,7 @@ describe('BowChargeSystem', () => {
     }
   });
 
-  it('applies deterministic overdraw spread and caps at 14.0 deg after 2.2s full hold', () => {
+  it('applies deterministic overdraw spread and caps at 14.0 deg after 3.4s full hold', () => {
     const runOverdraw = () => {
       const sys = createBowChargeSystem();
       sys.beginDraw(0.55);

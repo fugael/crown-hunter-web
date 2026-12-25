@@ -49,16 +49,16 @@ function fireFullBoneShot(
 ): void {
   sim.setAimAngle(aimAngleRad);
   expect(sim.beginDraw()).toBe(true);
-  advanceSeconds(sim, 1.42);
+  advanceSeconds(sim, 1.6);
   expect(sim.releaseShot()).toBe(true);
 }
 
-/** Computes a slight upward pitch angle to hit target (tx, ty) from (ox, oy) at launch speed v=36, g=-18.5. */
+/** Computes a slight upward pitch angle to hit target (tx, ty) from (ox, oy) at launch speed v=28, g=-16.5. */
 function aimBoneAt(ox: number, oy: number, tx: number, ty: number): number {
   const dx = tx - ox;
   const dy = ty - oy;
-  const g = 18.5;
-  const v = 36;
+  const g = 16.5;
+  const v = 28;
   const flightT = Math.max(0.05, Math.abs(dx) / v);
   const compensatedDy = dy + 0.5 * g * flightT * flightT;
   return Math.atan2(compensatedDy, dx);
@@ -89,7 +89,7 @@ describe('Paket A-3: 2-Steel-Arrow Bone Bow Economy & Twig Limits', () => {
     sim.events.on('crow:died', () => {
       died = true;
     });
-    for (let i = 0; i < 40 && !died; i++) {
+    for (let i = 0; i < 60 && !died; i++) {
       sim.advanceFrame(1 / 60);
     }
     expect(died).toBe(true);
@@ -120,7 +120,7 @@ describe('Paket A-3: 2-Steel-Arrow Bone Bow Economy & Twig Limits', () => {
     advanceSeconds(sim, 0.1);
     expect(sim.getSnapshot().crows.length).toBe(2);
     expect(sim.beginDraw()).toBe(true);
-    advanceSeconds(sim, 1.42);
+    advanceSeconds(sim, 1.6);
     const [c1, c2] = sim.getSnapshot().crows;
     expect(c1 && c2).toBeTruthy();
     const front = c1!.x < c2!.x ? c1! : c2!;
@@ -186,7 +186,7 @@ describe('Paket A-3: 2-Steel-Arrow Bone Bow Economy & Twig Limits', () => {
 
     // Align armored in front of carrion and fire final 1 steel arrow
     expect(sim.beginDraw()).toBe(true);
-    advanceSeconds(sim, 1.42);
+    advanceSeconds(sim, 1.6);
     const armored = sim.getSnapshot().crows.find((c) => c.archetypeId === 'armored')!;
     const carrion = sim.getSnapshot().crows.find((c) => c.archetypeId === 'carrion')!;
     const dx = carrion.x - armored.x;
@@ -238,7 +238,7 @@ describe('Paket A-3: 2-Steel-Arrow Bone Bow Economy & Twig Limits', () => {
 
     // Fire twig arrow straight into armored raven's front shield
     expect(sim.beginDraw()).toBe(true);
-    advanceSeconds(sim, 1.42);
+    advanceSeconds(sim, 1.6);
     const armored = sim.getSnapshot().crows.find((c) => c.archetypeId === 'armored')!;
     sim.setShotOrigin(armored.x - 1.1, armored.y);
     sim.setAimAngle(0);
@@ -254,7 +254,7 @@ describe('Paket A-3: 2-Steel-Arrow Bone Bow Economy & Twig Limits', () => {
     // Wait for twig craft + recovery lock, then kill carrion with twig -> refunds 1 steel arrow
     advanceSeconds(sim, 0.6);
     expect(sim.beginDraw()).toBe(true);
-    advanceSeconds(sim, 1.42);
+    advanceSeconds(sim, 1.6);
     const carrion = sim.getSnapshot().crows.find((c) => c.archetypeId === 'carrion')!;
     sim.setShotOrigin(carrion.x - 0.9, carrion.y);
     sim.setAimAngle(0);
@@ -264,7 +264,7 @@ describe('Paket A-3: 2-Steel-Arrow Bone Bow Economy & Twig Limits', () => {
 
     advanceSeconds(sim, 0.6);
     expect(sim.beginDraw()).toBe(true);
-    advanceSeconds(sim, 1.42);
+    advanceSeconds(sim, 1.6);
     const carrion2 = sim.getSnapshot().crows.find((c) => c.id === carrion.id)!;
     sim.setShotOrigin(carrion2.x - 0.9, carrion2.y);
     sim.setAimAngle(0);
@@ -298,7 +298,7 @@ describe('Paket A-3: 2-Steel-Arrow Bone Bow Economy & Twig Limits', () => {
 
     advanceSeconds(sim, 0.1);
     expect(sim.beginDraw()).toBe(true);
-    advanceSeconds(sim, 1.42);
+    advanceSeconds(sim, 1.6);
     const [c1, c2] = sim.getSnapshot().crows;
     const front = c1!.x < c2!.x ? c1! : c2!;
     const back = c1!.x < c2!.x ? c2! : c1!;
@@ -307,7 +307,7 @@ describe('Paket A-3: 2-Steel-Arrow Bone Bow Economy & Twig Limits', () => {
     sim.setAimAngle(Math.atan2(slope, 1));
     expect(sim.releaseShot()).toBe(true);
     // Spent full 2 steel arrows (7 -> 5), yet feather_cushion caps pierce to 1
-    for (let i = 0; i < 30; i++) sim.advanceFrame(1 / 60);
+    for (let i = 0; i < 45; i++) sim.advanceFrame(1 / 60);
 
     expect(hits).toBe(1);
     expect(sim.getSnapshot().quiver.steelArrows).toBe(6); // 7 - 2 + 1 kill = 6

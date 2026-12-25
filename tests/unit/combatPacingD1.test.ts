@@ -34,20 +34,20 @@ const crowsConfig = parseCrowsConfig(crowsRaw);
 const encountersConfig = parseEncountersConfig(encountersRaw);
 
 describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Braking', () => {
-  it('exports the calibrated heavy-gothic D-1 pacing constants', () => {
-    expect(DEFAULT_INITIAL_ORBIT_GRACE_SEC).toBe(1.85);
-    expect(DEFAULT_DIVE_TELEGRAPH_SEC).toBe(1.15);
-    expect(DEFAULT_DIVE_DURATION_SEC).toBe(3.1);
-    expect(DIVE_IMPACT_SEPARATION_SEC).toBe(0.95);
+  it('exports the calibrated heavy-gothic D-1/D-1b pacing constants', () => {
+    expect(DEFAULT_INITIAL_ORBIT_GRACE_SEC).toBe(3.6);
+    expect(DEFAULT_DIVE_TELEGRAPH_SEC).toBe(1.55);
+    expect(DEFAULT_DIVE_DURATION_SEC).toBe(4.2);
+    expect(DIVE_IMPACT_SEPARATION_SEC).toBe(1.2);
     expect(DIVE_BODY_HIT_BRAKE_PROGRESS).toBe(0.1);
 
-    expect(DEFAULT_GLOBAL_DIVE_COOLDOWN_SEC).toBe(1.35);
-    expect(TOKEN_GRANT_STAGGER_SEC).toBe(0.95);
-    expect(ANTI_STALL_MAX_IDLE_SEC).toBe(1.9);
-    expect(DEFAULT_POST_RELEASE_LOCKOUT_SEC).toBe(2.0);
+    expect(DEFAULT_GLOBAL_DIVE_COOLDOWN_SEC).toBe(2.8);
+    expect(TOKEN_GRANT_STAGGER_SEC).toBe(1.6);
+    expect(ANTI_STALL_MAX_IDLE_SEC).toBe(4.2);
+    expect(DEFAULT_POST_RELEASE_LOCKOUT_SEC).toBe(3.8);
 
-    expect(FOCUS_SLOW_MO_SCALE).toBe(0.3);
-    expect(DEFAULT_FOCUS_MAX_DURATION_SEC).toBe(2.1);
+    expect(FOCUS_SLOW_MO_SCALE).toBe(0.22);
+    expect(DEFAULT_FOCUS_MAX_DURATION_SEC).toBe(3.0);
     expect(PARRY_WINDOW_SEC).toBe(0.4);
   });
 
@@ -93,15 +93,15 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
       let shotCount = 0;
       while (sim.getSnapshot().crows.length > 0 && shotCount < 10) {
         sim.beginDraw();
-        for (let t = 0; t < 35; t++) sim.advanceFrame(1 / 60);
+        for (let t = 0; t < 54; t++) sim.advanceFrame(1 / 60);
         const liveTarget = sim.getSnapshot().crows[0];
         if (!liveTarget) break;
         const dx = liveTarget.x - -5.2;
         const dy = liveTarget.y - 1.5;
-        const flightSec = Math.hypot(dx, dy) / 28;
-        sim.setAimAngle(Math.atan2(dy + 0.5 * 18.5 * flightSec * flightSec, dx));
+        const flightSec = Math.hypot(dx, dy) / 21.5;
+        sim.setAimAngle(Math.atan2(dy + 0.5 * 16.5 * flightSec * flightSec, dx));
         sim.releaseShot();
-        for (let t = 0; t < 40; t++) sim.advanceFrame(1 / 60);
+        for (let t = 0; t < 55; t++) sim.advanceFrame(1 / 60);
         shotCount += 1;
       }
       expect(sim.getSnapshot().crows).toHaveLength(0);
@@ -117,17 +117,17 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
     }
   });
 
-  it('sets Node 1-3 breather delays >= 2.2s and spawn intervals >= 0.9s while preserving Node 4', () => {
+  it('sets Node 1-3 breather delays >= 3.0s and spawn intervals >= 1.5s while preserving Node 4', () => {
     for (const nodeId of [1, 2, 3] as const) {
       const enc = encountersConfig.encounters.find((e) => e.nodeId === nodeId)!;
       expect(enc.waves).toHaveLength(3);
       for (let w = 0; w < enc.waves.length; w++) {
         const wave = enc.waves[w]!;
         if (w >= 1) {
-          expect(wave.delaySec).toBeGreaterThanOrEqual(2.2);
+          expect(wave.delaySec).toBeGreaterThanOrEqual(3.0);
         }
         for (const group of wave.spawns) {
-          expect(group.intervalSec).toBeGreaterThanOrEqual(0.9);
+          expect(group.intervalSec).toBeGreaterThanOrEqual(1.5);
         }
       }
     }
@@ -193,7 +193,7 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
       });
 
     const carrionSim = makeSoloSim('carrion');
-    for (let i = 0; i < 45; i++) carrionSim.advanceFrame(1 / 60);
+    for (let i = 0; i < 120; i++) carrionSim.advanceFrame(1 / 60);
     const cBeforeHit = carrionSim.getSnapshot().crows[0]!;
     expect(cBeforeHit.aiState).toBe('diving');
     let hitSawBrake = false;
@@ -207,16 +207,18 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
         }
       }
     });
-    // Use low-damage quick draw (~40% draw, ~12 dmg) aimed below head center so it hits body & survives
+    // Use low-damage quick draw (~40% draw) aimed slightly below head center so it hits body & survives
     carrionSim.beginDraw();
-    for (let i = 0; i < 14; i++) carrionSim.advanceFrame(1 / 60);
+    for (let i = 0; i < 20; i++) carrionSim.advanceFrame(1 / 60);
     const cAim = carrionSim.getSnapshot().crows[0]!;
     const cDx = cAim.x - -5.2;
-    const cDy = cAim.y - 0.35 - 1.5;
-    const cFlight = Math.hypot(cDx, cDy) / 16;
-    carrionSim.setAimAngle(Math.atan2(cDy + 0.5 * 18.5 * cFlight * cFlight, cDx));
+    const cDy = cAim.y - 0.12 - 1.5;
+    const cDraw = carrionSim.getSnapshot().charge.drawRatio;
+    const cSpeed = 21.5 * (0.45 + 0.55 * ((cDraw - 0.25) / 0.75));
+    const cFlight = Math.hypot(cDx, cDy) / cSpeed;
+    carrionSim.setAimAngle(Math.atan2(cDy + 0.5 * 16.5 * cFlight * cFlight, cDx));
     carrionSim.releaseShot();
-    for (let i = 0; i < 55; i++) {
+    for (let i = 0; i < 75; i++) {
       const pre = carrionSim.getSnapshot().crows[0];
       if (pre) prevProgMap.set(pre.id, pre.diveProgress);
       carrionSim.advanceFrame(1 / 60);
@@ -239,14 +241,14 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
       }
     });
     armoredSim.beginDraw();
-    for (let i = 0; i < 30; i++) armoredSim.advanceFrame(1 / 60);
+    for (let i = 0; i < 52; i++) armoredSim.advanceFrame(1 / 60);
     const aTarget = armoredSim.getSnapshot().crows[0]!;
     const aDx = aTarget.x - -5.2;
     const aDy = aTarget.y - 1.5;
-    const aFlight = Math.hypot(aDx, aDy) / 28;
-    armoredSim.setAimAngle(Math.atan2(aDy + 0.5 * 18.5 * aFlight * aFlight, aDx));
+    const aFlight = Math.hypot(aDx, aDy) / 21.5;
+    armoredSim.setAimAngle(Math.atan2(aDy + 0.5 * 16.5 * aFlight * aFlight, aDx));
     armoredSim.releaseShot();
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 65; i++) {
       const pre = armoredSim.getSnapshot().crows[0];
       if (pre) armPrevMap.set(pre.id, pre.diveProgress);
       armoredSim.advanceFrame(1 / 60);
@@ -255,7 +257,7 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
     expect(armoredBraked).toBe(false);
   });
 
-  it('maintains >= 0.95s impact-time separation between concurrent dives on Node 2', () => {
+  it('maintains >= 1.2s impact-time separation between concurrent dives on Node 2', () => {
     const n2 = encountersConfig.encounters.find((e) => e.nodeId === 2)!;
     const sim = createArenaSimulation({
       seed: 909,
@@ -268,7 +270,7 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
     const seenStartIds = new Set<number>();
     let observedDualDives = 0;
 
-    for (let i = 0; i < 12 * 60; i++) {
+    for (let i = 0; i < 18 * 60; i++) {
       sim.advanceFrame(1 / 60);
       const snap = sim.getSnapshot();
       const activeDivers = snap.crows.filter(

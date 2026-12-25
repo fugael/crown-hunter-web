@@ -1,5 +1,5 @@
-export const FOCUS_SLOW_MO_SCALE = 0.3;
-export const DEFAULT_FOCUS_MAX_DURATION_SEC = 2.1;
+export const FOCUS_SLOW_MO_SCALE = 0.22;
+export const DEFAULT_FOCUS_MAX_DURATION_SEC = 3.0;
 export const DEFAULT_FOCUS_RECHARGE_PER_SEC = 0.45;
 export const FOCUS_MIN_ACTIVATION_RATIO = 0.25;
 export const PARRY_WINDOW_SEC = 0.4;

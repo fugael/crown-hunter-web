@@ -25,7 +25,7 @@ describe('WaveEncounterManager & encounters.json', () => {
     const encounter = config.encounters[0]!;
     const mgr = createWaveEncounterManager(encounter);
 
-    // Wave 1 spawns 3 carrion crows (0.65s initial delay + 1.05s intervals)
+    // Wave 1 spawns 2 carrion crows (0.8s initial delay + 1.6s interval)
     const wave1Spawned: string[] = [];
     for (let i = 0; i < 40; i++) {
       const next = mgr.step(0.1, wave1Spawned.length);
@@ -33,8 +33,8 @@ describe('WaveEncounterManager & encounters.json', () => {
         wave1Spawned.push(cmd.crowId);
       }
     }
-    expect(wave1Spawned).toEqual(['carrion', 'carrion', 'carrion']);
-    expect(mgr.getState(3).allWavesSpawned).toBe(false);
+    expect(wave1Spawned).toEqual(['carrion', 'carrion']);
+    expect(mgr.getState(2).allWavesSpawned).toBe(false);
 
     // While 2+ crows remain alive, Wave 2 must remain strictly GATED even after 10 seconds!
     const gatedSpawns: string[] = [];
@@ -46,35 +46,29 @@ describe('WaveEncounterManager & encounters.json', () => {
     }
     expect(gatedSpawns).toEqual([]);
 
-    // Once activeCrowCount drops to 1, Wave 2 waits its 2.3s breather delay then spawns
+    // Once activeCrowCount drops to 1, Wave 2 waits its 3.0s breather delay then spawns
     const earlyBreather = mgr.step(1.0, 1);
     expect(earlyBreather).toEqual([]);
 
     const wave2Spawned: string[] = [];
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 80; i++) {
       const next = mgr.step(0.1, 1 + wave2Spawned.length);
       for (const cmd of next) {
         wave2Spawned.push(cmd.crowId);
       }
     }
-    expect(wave2Spawned).toEqual(['carrion', 'carrion', 'carrion', 'scout']);
+    expect(wave2Spawned).toEqual(['carrion', 'carrion', 'scout']);
     expect(mgr.getState(2).allWavesSpawned).toBe(false);
 
-    // Wave 3 spawns after 2.4s breather when <= 1 crow remains
+    // Wave 3 spawns after 3.0s breather when <= 1 crow remains
     const wave3Spawned: string[] = [];
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 100; i++) {
       const next = mgr.step(0.1, 1 + wave3Spawned.length);
       for (const cmd of next) {
         wave3Spawned.push(cmd.crowId);
       }
     }
-    expect(wave3Spawned).toEqual([
-      'carrion',
-      'carrion',
-      'carrion',
-      'scout',
-      'scout',
-    ]);
+    expect(wave3Spawned).toEqual(['carrion', 'carrion', 'scout', 'scout']);
     expect(mgr.getState(1).allWavesSpawned).toBe(true);
     expect(mgr.getState(1).isVictory).toBe(false);
     expect(mgr.getState(0).isVictory).toBe(true);

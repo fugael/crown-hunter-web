@@ -1,4 +1,4 @@
-export const DEFAULT_GRAVITY = -18.5;
+export const DEFAULT_GRAVITY = -16.5;
 export const DEFAULT_AIR_DRAG = 0.015;
 export const AIM_HINT_MAX_LENGTH = 1.2;
 export const DEFAULT_ARROW_MAX_LIFETIME_SEC = 8.0;

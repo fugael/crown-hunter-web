@@ -9,6 +9,7 @@ import {
   BOSS_PARRY_THREAT_ID,
   createArenaSimulation,
 } from '../core/ArenaSimulation';
+import { DEFAULT_GRAVITY } from '../core/ballistics/BallisticsEngine';
 import type { EmbeddedArrowRecord } from '../core/combat/EmbeddedArrowSystem';
 import type { ArenaHazard } from '../core/combat/EnvironmentHazardSystem';
 import {
@@ -165,6 +166,7 @@ export interface ArenaController {
 }
 
 const bowsConfig = parseBowsConfig(bowsRaw);
+const bowProfileById = new Map(bowsConfig.bows.map((b) => [b.id, b]));
 const crowsConfig = parseCrowsConfig(crowsRaw);
 const encountersConfig = parseEncountersConfig(encountersRaw);
 const relicsConfig = parseRelicsConfig(relicsRaw);
@@ -1181,6 +1183,7 @@ export function createArenaController(
 
     // Update Archer rig with diegetic bow & steel/twig arrow state
     if (archerRig) {
+      const activeBowProfile = bowProfileById.get(snapshot.activeBowId);
       archerRig.setAimState({
         aimAngleRad: localAimAngleRad,
         drawRatio: snapshot.charge.drawRatio,
@@ -1189,6 +1192,10 @@ export function createArenaController(
         tremorAngleRad: snapshot.charge.tremorAngleRad,
         activeBowId: snapshot.activeBowId,
         nextShotMaterial: snapshot.quiver.nextShotMaterial,
+        windForce: snapshot.wind.currentForce,
+        windSensitivity: activeBowProfile?.windSensitivity ?? 1.0,
+        launchSpeed: activeBowProfile?.launchSpeed ?? 21.5,
+        gravity: DEFAULT_GRAVITY,
       });
       archerRig.update(safeDt);
     }

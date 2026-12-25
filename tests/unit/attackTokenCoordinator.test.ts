@@ -7,7 +7,7 @@ import {
 } from '../../src/core/ai/AttackTokenCoordinator';
 
 describe('AttackTokenCoordinator', () => {
-  it('enforces max 2 tokens, 1.35s global cooldown, and 2.0s post-release lockout', () => {
+  it('enforces max 2 tokens, 2.8s global cooldown, and 3.8s post-release lockout', () => {
     const coord = createAttackTokenCoordinator();
     expect(coord.getState().maxActiveTokens).toBe(DEFAULT_MAX_ACTIVE_TOKENS);
 

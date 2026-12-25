@@ -263,15 +263,18 @@ describe('F43 — 8 Tradeoff Relics Live Integration & Thief Recovery', () => {
     expect(before.relicCarrierCrowId).not.toBeNull();
     expect(before.quiver.maxSteelArrows).toBe(5);
 
-    // Aim directly at the Thief carrier and shoot it!
+    // Aim directly at the Thief carrier with gravity lead and shoot it!
     const carrier = before.crows.find((c) => c.id === before.relicCarrierCrowId)!;
-    const angle = Math.atan2(carrier.y - 4.0, carrier.x - 0);
-    sim.setAimAngle(angle);
     sim.beginDraw();
-    for (let i = 0; i < 36; i++) sim.stepFixedTick();
+    for (let i = 0; i < 52; i++) sim.stepFixedTick();
+    const liveCarrier = sim.getSnapshot().crows.find((c) => c.id === carrier.id)!;
+    const dx = liveCarrier.x - 0;
+    const dy = liveCarrier.y - 4.0;
+    const flightSec = Math.hypot(dx, dy) / 21.5;
+    sim.setAimAngle(Math.atan2(dy + 0.5 * 16.5 * flightSec * flightSec, dx));
     sim.releaseShot();
 
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 55; i++) {
       sim.stepFixedTick();
       if (recoveredEvents.length > 0) break;
     }

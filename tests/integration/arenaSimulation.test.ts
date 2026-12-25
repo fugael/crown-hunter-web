@@ -105,20 +105,20 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
     const crow = sim.getSnapshot().crows[0]!;
     expect(crow).toBeDefined();
 
-    // Shoot 3 direct hits with willow bow (launchSpeed=22, fullDraw=0.22s)
+    // Shoot 3 direct hits with willow bow (launchSpeed=18.5, fullDraw=0.32s)
     // aiming at the crow's live position with ballistic gravity compensation
     // so 3 arrows embed (85 - 33 = 52 HP) and Pin & Shatter (90 dmg) kills it.
     for (let s = 0; s < 3; s++) {
       expect(sim.beginDraw()).toBe(true);
-      // 40 ticks (0.67s) puts willow bow past sweet_spot into full_hold (1.0x speed)
-      for (let t = 0; t < 40; t++) sim.stepFixedTick();
+      // 60 ticks (1.0s) puts willow bow past sweet_spot into full_hold (1.0x speed)
+      for (let t = 0; t < 60; t++) sim.stepFixedTick();
       const liveCrow = sim.getSnapshot().crows[0]!;
       const dx = liveCrow.x - 0;
       const dy = liveCrow.y - 1.5;
-      const flightSec = dx / 22;
-      sim.setAimAngle(Math.atan2(dy + 0.5 * 18.5 * flightSec * flightSec, dx));
+      const flightSec = dx / 18.5;
+      sim.setAimAngle(Math.atan2(dy + 0.5 * 16.5 * flightSec * flightSec, dx));
       expect(sim.releaseShot()).toBe(true);
-      for (let t = 0; t < 45; t++) sim.stepFixedTick();
+      for (let t = 0; t < 60; t++) sim.stepFixedTick();
     }
 
     const beforeDisruptor = sim.getSnapshot();
@@ -258,17 +258,17 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
 
     sim.stepFixedTick();
     sim.beginDraw();
-    // 90 ticks (1.5s) puts bone bow past sweet_spot into full_hold (1.0x speed, 48 dmg)
-    for (let t = 0; t < 90; t++) sim.stepFixedTick();
+    // 132 ticks (2.2s) puts bone bow past sweet_spot into full_hold (1.0x speed, 46 dmg)
+    for (let t = 0; t < 132; t++) sim.stepFixedTick();
     const crow = sim.getSnapshot().crows[0]!;
     const dx = crow.x - 0;
     const dy = crow.y - 1.5;
-    // Exact ballistic gravity lead for bone bow (launchSpeed=36)
-    const flightSec = dx / 36;
-    sim.setAimAngle(Math.atan2(dy + 0.5 * 18.5 * flightSec * flightSec, dx));
+    // Exact ballistic gravity lead for bone bow (launchSpeed=28)
+    const flightSec = dx / 28;
+    sim.setAimAngle(Math.atan2(dy + 0.5 * 16.5 * flightSec * flightSec, dx));
     expect(sim.releaseShot()).toBe(true);
 
-    for (let t = 0; t < 60 && sim.getSnapshot().outcome === 'ongoing'; t++) {
+    for (let t = 0; t < 75 && sim.getSnapshot().outcome === 'ongoing'; t++) {
       sim.stepFixedTick();
     }
 
@@ -468,13 +468,13 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
     // Pre-draw bone bow (46 dmg, 2 steel ammo), then aim at thief's live position right before release
     thiefSim.selectBow('bone');
     thiefSim.beginDraw();
-    for (let t = 0; t < 80; t++) thiefSim.stepFixedTick();
+    for (let t = 0; t < 96; t++) thiefSim.stepFixedTick();
     const thiefCrow = thiefSim.getSnapshot().crows[0]!;
     expect(thiefCrow).toBeDefined();
     const dx = thiefCrow.x - 0;
     const dy = thiefCrow.y - 1.5;
-    const flightSec = dx / 36;
-    thiefSim.setAimAngle(Math.atan2(dy + 0.5 * 18.5 * flightSec * flightSec, dx));
+    const flightSec = dx / 28;
+    thiefSim.setAimAngle(Math.atan2(dy + 0.5 * 16.5 * flightSec * flightSec, dx));
     let thiefDiedByArrow = false;
     let parryBonus = 0;
     thiefSim.events.on('crow:died', (e) => {
@@ -488,7 +488,7 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
     expect(thiefSim.releaseShot()).toBe(true);
     const steelAfterShot = thiefSim.getSnapshot().quiver.steelArrows;
     expect(steelAfterShot).toBe(2);
-    for (let t = 0; t < 25; t++) thiefSim.stepFixedTick();
+    for (let t = 0; t < 40; t++) thiefSim.stepFixedTick();
 
     // Non-shatter Disruptor emits cause='normal' without onNormalKill() refund,
     // so snapshot arrow-kill tracking before firing the finishing Disruptor.
@@ -530,12 +530,12 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
     const carrier = embedSim.getSnapshot().crows[0]!;
     const cdx = carrier.x - 0;
     const cdy = carrier.y - 1.5;
-    const cFlight = cdx / 22;
-    embedSim.setAimAngle(Math.atan2(cdy + 0.5 * 18.5 * cFlight * cFlight, cdx));
+    const cFlight = cdx / 18.5;
+    embedSim.setAimAngle(Math.atan2(cdy + 0.5 * 16.5 * cFlight * cFlight, cdx));
     embedSim.beginDraw();
-    for (let t = 0; t < 40; t++) embedSim.stepFixedTick();
+    for (let t = 0; t < 60; t++) embedSim.stepFixedTick();
     embedSim.releaseShot();
-    for (let t = 0; t < 45; t++) embedSim.stepFixedTick();
+    for (let t = 0; t < 60; t++) embedSim.stepFixedTick();
 
     const embedSnap = embedSim.getSnapshot();
     const embeddedList = embedSnap.embeddedArrowsByCrow[carrier.id] ?? [];
@@ -594,12 +594,12 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
     const target = kbSim.getSnapshot().crows[0]!;
     const dx = target.x - 0;
     const dy = target.y - 1.5;
-    const flightSec = dx / 28;
-    kbSim.setAimAngle(Math.atan2(dy + 0.5 * 18.5 * flightSec * flightSec, dx));
+    const flightSec = dx / 21.5;
+    kbSim.setAimAngle(Math.atan2(dy + 0.5 * 16.5 * flightSec * flightSec, dx));
     kbSim.beginDraw();
-    for (let t = 0; t < 50; t++) kbSim.stepFixedTick();
+    for (let t = 0; t < 60; t++) kbSim.stepFixedTick();
     kbSim.releaseShot();
-    for (let t = 0; t < 45; t++) kbSim.stepFixedTick();
+    for (let t = 0; t < 60; t++) kbSim.stepFixedTick();
 
     expect(recordedKb).toBeGreaterThan(0);
   });

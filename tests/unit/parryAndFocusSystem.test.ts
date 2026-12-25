@@ -20,14 +20,14 @@ describe('ParryAndFocusSystem', () => {
     expect(sys.beginFocus()).toBe(true);
     expect(sys.getState().recommendedTimeScale).toBe(FOCUS_SLOW_MO_SCALE);
 
-    sys.step(1.8); // leaves 0.3s (< 25% of 2.1s)
+    sys.step(2.4); // leaves 0.6s (< 25% of 3.0s)
     sys.endFocus();
     expect(sys.getState().recommendedTimeScale).toBe(1.0);
     expect(sys.beginFocus()).toBe(false);
 
-    sys.step(1.0); // recharges by 0.45s -> 0.75s (> 25%)
+    sys.step(1.0); // recharges by 0.45s -> 1.05s (> 25%)
     expect(sys.beginFocus()).toBe(true);
-    sys.step(1.0); // drains to 0 and deactivates
+    sys.step(1.5); // drains to 0 and deactivates
     expect(sys.getState().focusActive).toBe(false);
     expect(sys.getState().focusRemainingSec).toBe(0);
     expect(sys.getState().recommendedTimeScale).toBe(1.0);

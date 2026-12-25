@@ -264,10 +264,10 @@ describe('Paket A Hotfix: New Campaign Modal, Relic Effect Cards, Twig Bow Cap &
     });
     expect(sim.selectBow('bone')).toBe(true);
 
-    // Steel shot 1 (5 -> 3): keeps 1.38s draw and 0.50s recovery lock
+    // Steel shot 1 (5 -> 3): keeps 1.55s draw and 0.50s recovery lock
     expect(sim.beginDraw()).toBe(true);
-    expect(sim.getSnapshot().charge.fullDrawTimeSec).toBeCloseTo(1.38, 4);
-    for (let i = 0; i < 85; i++) sim.stepFixedTick();
+    expect(sim.getSnapshot().charge.fullDrawTimeSec).toBeCloseTo(1.55, 4);
+    for (let i = 0; i < 96; i++) sim.stepFixedTick();
     expect(sim.releaseShot()).toBe(true);
     expect(sim.getSnapshot().recoveryLockRemainingSec).toBeCloseTo(0.5, 4);
     expect(sim.getSnapshot().quiver.steelArrows).toBe(3);
@@ -275,15 +275,15 @@ describe('Paket A Hotfix: New Campaign Modal, Relic Effect Cards, Twig Bow Cap &
     // Wait out recovery, fire steel shot 2 (3 -> 1)
     for (let i = 0; i < 35; i++) sim.stepFixedTick();
     expect(sim.beginDraw()).toBe(true);
-    for (let i = 0; i < 85; i++) sim.stepFixedTick();
+    for (let i = 0; i < 96; i++) sim.stepFixedTick();
     expect(sim.releaseShot()).toBe(true);
     expect(sim.getSnapshot().quiver.steelArrows).toBe(1);
 
     // Wait out recovery, fire steel shot 3 (1 -> 0) — still steel arrow!
     for (let i = 0; i < 35; i++) sim.stepFixedTick();
     expect(sim.beginDraw()).toBe(true);
-    expect(sim.getSnapshot().charge.fullDrawTimeSec).toBeCloseTo(1.38, 4);
-    for (let i = 0; i < 85; i++) sim.stepFixedTick();
+    expect(sim.getSnapshot().charge.fullDrawTimeSec).toBeCloseTo(1.55, 4);
+    for (let i = 0; i < 96; i++) sim.stepFixedTick();
     expect(sim.releaseShot()).toBe(true);
     expect(sim.getSnapshot().recoveryLockRemainingSec).toBeCloseTo(0.5, 4);
     expect(sim.getSnapshot().quiver.steelArrows).toBe(0);

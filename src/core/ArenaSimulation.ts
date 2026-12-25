@@ -313,13 +313,18 @@ interface CrowOrbitState {
   radiusY: number;
   phaseRad: number;
   angularSpeed: number;
+  hoverPauseRemainingSec: number;
+  hoverBreathPhaseRad: number;
+  hoverArmed: boolean;
 }
 
 const DEFAULT_HUNTER_ORIGIN: Vec2 = { x: 0, y: 1.5 };
-export const DEFAULT_DIVE_TELEGRAPH_SEC = 1.15;
-export const DEFAULT_DIVE_DURATION_SEC = 3.1;
-export const DEFAULT_INITIAL_ORBIT_GRACE_SEC = 1.85;
-export const DIVE_IMPACT_SEPARATION_SEC = 0.95;
+export const DEFAULT_DIVE_TELEGRAPH_SEC = 1.55;
+export const DEFAULT_DIVE_DURATION_SEC = 4.2;
+export const DEFAULT_INITIAL_ORBIT_GRACE_SEC = 3.6;
+export const DIVE_IMPACT_SEPARATION_SEC = 1.2;
+export const ORBIT_HOVER_PAUSE_MIN_SEC = 1.3;
+export const ORBIT_HOVER_PAUSE_MAX_SEC = 1.8;
 export const DIVE_BODY_HIT_BRAKE_PROGRESS = 0.1;
 const MICRO_HIT_STOP_SEC = 0.022;
 const PIN_SHATTER_HIT_STOP_SEC = 0.055;
@@ -579,7 +584,10 @@ export function createArenaSimulation(
       radiusX: rng.nextRange(1.2, 2.3),
       radiusY: rng.nextRange(0.45, 0.95),
       phaseRad: rng.nextRange(0, Math.PI * 2),
-      angularSpeed: rng.nextRange(0.48, 0.85),
+      angularSpeed: rng.nextRange(0.22, 0.42),
+      hoverPauseRemainingSec: 0,
+      hoverBreathPhaseRad: 0,
+      hoverArmed: true,
     });
     if (initialOrbitGraceSec > 0) {
       crowOrbitGraceRemaining.set(crowId, initialOrbitGraceSec);
@@ -1274,8 +1282,35 @@ export function createArenaSimulation(
         const orbit = crowOrbits.get(crow.id);
         const cur = crowPositions.get(crow.id) ?? { x: stepped.x, y: stepped.y };
         if (orbit) {
-          orbit.phaseRad +=
-            dt * orbit.angularSpeed * weight.speedMultiplier * swarmSpeedMult;
+          const isRetreatOrFuneral =
+            retreatingCrowIds.has(crow.id) ||
+            stepped.aiState === 'feint_retreat' ||
+            isAtFuneral;
+          if (isRetreatOrFuneral) {
+            orbit.hoverPauseRemainingSec = 0;
+            orbit.phaseRad +=
+              dt * orbit.angularSpeed * weight.speedMultiplier * swarmSpeedMult;
+          } else if (orbit.hoverPauseRemainingSec > 0) {
+            orbit.hoverPauseRemainingSec = Math.max(
+              0,
+              orbit.hoverPauseRemainingSec - dt,
+            );
+            orbit.hoverBreathPhaseRad += dt * 2.2;
+          } else {
+            orbit.phaseRad +=
+              dt * orbit.angularSpeed * weight.speedMultiplier * swarmSpeedMult;
+            const absCos = Math.abs(Math.cos(orbit.phaseRad));
+            if (absCos < 0.72) {
+              orbit.hoverArmed = true;
+            } else if (orbit.hoverArmed && absCos >= 0.96) {
+              orbit.hoverPauseRemainingSec = rng.nextRange(
+                ORBIT_HOVER_PAUSE_MIN_SEC,
+                ORBIT_HOVER_PAUSE_MAX_SEC,
+              );
+              orbit.hoverArmed = false;
+              orbit.hoverBreathPhaseRad = 0;
+            }
+          }
 
           let targetX: number;
           let targetY: number;
@@ -1296,9 +1331,15 @@ export function createArenaSimulation(
                 orbit.centerY + adaptation.preferredAltitudeShift * 0.8,
               ),
             );
+            const hoverBobY =
+              orbit.hoverPauseRemainingSec > 0
+                ? Math.sin(orbit.hoverBreathPhaseRad) * 0.09
+                : 0;
             targetX = orbit.centerX + Math.cos(orbit.phaseRad) * orbit.radiusX;
             targetY =
-              adaptedCenterY + Math.sin(orbit.phaseRad * 1.35) * orbit.radiusY;
+              adaptedCenterY +
+              Math.sin(orbit.phaseRad * 1.35) * orbit.radiusY +
+              hoverBobY;
           }
 
           const dx = targetX - cur.x;

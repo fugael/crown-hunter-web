@@ -160,7 +160,7 @@ describe('Paket B-2: Blind Bell Phase 2 Double-Dive, Anti-Stunlock, 0.60 Thresho
     // Dive 1 -> Parry!
     expect(triggerDiveAndWaitParryWindow(sim)).toBe(true);
     sim.beginDraw();
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 16; i++) {
       advanceFrames(sim, 1);
       if (sim.getSnapshot().charge.drawRatio >= 0.26) break;
     }
@@ -191,7 +191,7 @@ describe('Paket B-2: Blind Bell Phase 2 Double-Dive, Anti-Stunlock, 0.60 Thresho
     }
     expect(dive2Ready).toBe(true);
     sim.beginDraw();
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 16; i++) {
       advanceFrames(sim, 1);
       if (sim.getSnapshot().charge.drawRatio >= 0.26) break;
     }
@@ -255,7 +255,7 @@ describe('Paket B-2: Blind Bell Phase 2 Double-Dive, Anti-Stunlock, 0.60 Thresho
 
     expect(triggerDiveAndWaitParryWindow(sim)).toBe(true);
     sim.beginDraw();
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 16; i++) {
       advanceFrames(sim, 1);
       if (sim.getSnapshot().charge.drawRatio >= 0.26) break;
     }
@@ -293,7 +293,7 @@ describe('Paket B-2: Blind Bell Phase 2 Double-Dive, Anti-Stunlock, 0.60 Thresho
     // Phase 1: draw to ~0.63 -> must NOT alert Blind Bell
     sim.selectBow('hunter');
     sim.beginDraw();
-    for (let i = 0; i < 19; i++) advanceFrames(sim, 1); // 19/60 = 0.3167s -> 0.633 of 0.50s
+    for (let i = 0; i < 31; i++) advanceFrames(sim, 1); // 31/60 = 0.517s -> 0.63 of 0.82s
     expect(sim.getSnapshot().charge.drawRatio).toBeGreaterThanOrEqual(0.61);
     expect(sim.getSnapshot().charge.drawRatio).toBeLessThan(0.69);
     sim.cancelDraw();
@@ -322,9 +322,10 @@ describe('Paket B-2: Blind Bell Phase 2 Double-Dive, Anti-Stunlock, 0.60 Thresho
     advanceFrames(sim, 15);
     expect(locks).toEqual([]);
 
-    // Phase 2: draw to ~0.63 -> MUST trigger draw_creak sound_lock!
+    // Phase 2: draw to ~0.63 of active arrow's fullDrawTimeSec (twig=0.50s, steel=0.82s) -> MUST trigger draw_creak sound_lock!
     sim.beginDraw();
-    for (let i = 0; i < 19; i++) advanceFrames(sim, 1);
+    const phase2Ticks = Math.round(0.63 * sim.getSnapshot().charge.fullDrawTimeSec * 60);
+    for (let i = 0; i < phase2Ticks; i++) advanceFrames(sim, 1);
     expect(sim.getSnapshot().charge.drawRatio).toBeGreaterThanOrEqual(0.61);
     expect(sim.getSnapshot().charge.drawRatio).toBeLessThan(0.69);
     sim.cancelDraw();
@@ -351,22 +352,22 @@ describe('Paket B-2: Blind Bell Phase 2 Double-Dive, Anti-Stunlock, 0.60 Thresho
     // Combat Chess quick-swap: Bone (92 dmg) + Hunter (44 -> capped at 28) inside 3.2s deafen window triggers boss:stun_break!
     sim.selectBow('bone');
     sim.beginDraw();
-    for (let i = 0; i < 85; i++) advanceFrames(sim, 1);
+    for (let i = 0; i < 95; i++) advanceFrames(sim, 1);
     const bAim1 = sim.getSnapshot().boss!;
-    sim.setAimAngle(Math.atan2(bAim1.y - HUNTER_ORIGIN.y, bAim1.x - HUNTER_ORIGIN.x) + 0.04);
+    sim.setAimAngle(Math.atan2(bAim1.y - HUNTER_ORIGIN.y, bAim1.x - HUNTER_ORIGIN.x) + 0.05);
     expect(sim.releaseShot()).toBe(true);
-    advanceFrames(sim, 12);
+    advanceFrames(sim, 18);
 
     // Quick-swap to Hunter (0.15s cap) to beat the 3.2s deafen timer and hit the 120 HP Stun-Break cap
     sim.selectBow('hunter');
     advanceFrames(sim, 2);
     expect(sim.getSnapshot().boss?.isDeafened).toBe(true);
     sim.beginDraw();
-    for (let i = 0; i < 32; i++) advanceFrames(sim, 1);
+    for (let i = 0; i < 51; i++) advanceFrames(sim, 1);
     const bAim2 = sim.getSnapshot().boss!;
-    sim.setAimAngle(Math.atan2(bAim2.y - HUNTER_ORIGIN.y, bAim2.x - HUNTER_ORIGIN.x) + 0.04);
+    sim.setAimAngle(Math.atan2(bAim2.y - HUNTER_ORIGIN.y, bAim2.x - HUNTER_ORIGIN.x) + 0.05);
     expect(sim.releaseShot()).toBe(true);
-    advanceFrames(sim, 20);
+    advanceFrames(sim, 30);
     expect(stunBreakEvents).toBe(1);
 
     // Push to Phase 2 and verify periodic 14.0s minion refill never exceeds cap of 4

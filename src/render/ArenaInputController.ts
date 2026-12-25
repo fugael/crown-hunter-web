@@ -140,6 +140,12 @@ export function createArenaInputController(
           callbacks.onFocusChange(true);
         }
         break;
+      case 'KeyQ':
+        if (isDrawing) {
+          isDrawing = false;
+          callbacks.onDrawCancel();
+        }
+        break;
       case 'KeyR':
         callbacks.onRetry();
         break;
