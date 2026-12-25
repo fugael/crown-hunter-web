@@ -20,12 +20,12 @@ describe('ParryAndFocusSystem', () => {
     expect(sys.beginFocus()).toBe(true);
     expect(sys.getState().recommendedTimeScale).toBe(FOCUS_SLOW_MO_SCALE);
 
-    sys.step(1.4); // leaves 0.2s (< 25%)
+    sys.step(1.8); // leaves 0.3s (< 25% of 2.1s)
     sys.endFocus();
     expect(sys.getState().recommendedTimeScale).toBe(1.0);
     expect(sys.beginFocus()).toBe(false);
 
-    sys.step(1.0); // recharges by 0.45s -> 0.65s (> 25%)
+    sys.step(1.0); // recharges by 0.45s -> 0.75s (> 25%)
     expect(sys.beginFocus()).toBe(true);
     sys.step(1.0); // drains to 0 and deactivates
     expect(sys.getState().focusActive).toBe(false);
@@ -48,12 +48,12 @@ describe('ParryAndFocusSystem', () => {
     );
   });
 
-  it('triggers parry within 0.30s window with hit-stop and negative flash frames', () => {
+  it('triggers parry within 0.40s window with hit-stop and negative flash frames', () => {
     const sys = createParryAndFocusSystem();
 
     // Outside window
     const missed = sys.evaluateParryShot([
-      { threatId: 1, timeToImpactSec: 0.35 },
+      { threatId: 1, timeToImpactSec: 0.45 },
     ]);
     expect(missed.triggered).toBe(false);
     expect(missed.isParryShot).toBe(false);

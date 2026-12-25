@@ -65,7 +65,7 @@ describe('Paket A-4: Act I Nodes 1-3 Wave Cadence & Staggered Attack Token Rhyth
     expect(totalCrowsInEncounter(n4)).toBe(3);
   });
 
-  it('triggers the first dive/telegraph on Node 1 within <= 2.2s and caps active tokens at 1', () => {
+  it('triggers the first dive/telegraph on Node 1 after grace window (1.8-3.6s) and caps active tokens at 1', () => {
     const n1 = encountersConfig.encounters.find((e) => e.nodeId === 1)!;
     const sim = createArenaSimulation({
       seed: 111,
@@ -78,7 +78,7 @@ describe('Paket A-4: Act I Nodes 1-3 Wave Cadence & Staggered Attack Token Rhyth
     let firstTelegraphSec: number | null = null;
     let maxHolders = 0;
 
-    for (let tick = 1; tick <= Math.round(4.0 * 60); tick++) {
+    for (let tick = 1; tick <= Math.round(5.0 * 60); tick++) {
       sim.advanceFrame(1 / 60);
       const snap = sim.getSnapshot();
       const holders = snap.crows.filter((c) => c.hasAttackToken).length;
@@ -92,11 +92,12 @@ describe('Paket A-4: Act I Nodes 1-3 Wave Cadence & Staggered Attack Token Rhyth
     }
 
     expect(firstTelegraphSec).not.toBeNull();
-    expect(firstTelegraphSec!).toBeLessThanOrEqual(2.2);
+    expect(firstTelegraphSec!).toBeGreaterThanOrEqual(1.8);
+    expect(firstTelegraphSec!).toBeLessThanOrEqual(3.6);
     expect(maxHolders).toBeLessThanOrEqual(1);
   });
 
-  it('enforces >= 0.45s stagger between dual token grants on Node 2 and never exceeds maxActiveTokens = 2', () => {
+  it('enforces >= 0.95s stagger between dual token grants on Node 2 and never exceeds maxActiveTokens = 2', () => {
     // Unit-level guarantee even when globalDiveCooldownSec = 0
     const coord = createAttackTokenCoordinator({
       maxActiveTokens: 2,
@@ -124,7 +125,7 @@ describe('Paket A-4: Act I Nodes 1-3 Wave Cadence & Staggered Attack Token Rhyth
     const grantTimes: number[] = [];
     let maxHolders = 0;
 
-    for (let tick = 1; tick <= Math.round(6.0 * 60); tick++) {
+    for (let tick = 1; tick <= Math.round(10.0 * 60); tick++) {
       sim.advanceFrame(1 / 60);
       const snap = sim.getSnapshot();
       const currentHolders = new Set(
@@ -148,7 +149,7 @@ describe('Paket A-4: Act I Nodes 1-3 Wave Cadence & Staggered Attack Token Rhyth
     }
   });
 
-  it('prevents last remaining crow from stalling passively in the clouds (re-engages within <= 2.5s)', () => {
+  it('prevents last remaining crow from stalling passively in the clouds (re-engages within <= 3.5s)', () => {
     const soloEnc: EncounterProfile = {
       nodeId: 1,
       act: 1,
@@ -181,7 +182,7 @@ describe('Paket A-4: Act I Nodes 1-3 Wave Cadence & Staggered Attack Token Rhyth
     let firstDiveEndSec: number | null = null;
     let secondTelegraphSec: number | null = null;
 
-    for (let tick = 1; tick <= Math.round(12.0 * 60); tick++) {
+    for (let tick = 1; tick <= Math.round(16.0 * 60); tick++) {
       sim.advanceFrame(1 / 60);
       const snap = sim.getSnapshot();
       if (snap.outcome !== 'ongoing') break;
@@ -209,6 +210,6 @@ describe('Paket A-4: Act I Nodes 1-3 Wave Cadence & Staggered Attack Token Rhyth
     expect(sawFirstDive).toBe(true);
     expect(firstDiveEndSec).not.toBeNull();
     expect(secondTelegraphSec).not.toBeNull();
-    expect(secondTelegraphSec! - firstDiveEndSec!).toBeLessThanOrEqual(2.5);
+    expect(secondTelegraphSec! - firstDiveEndSec!).toBeLessThanOrEqual(3.5);
   });
 });

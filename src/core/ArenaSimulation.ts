@@ -316,9 +316,11 @@ interface CrowOrbitState {
 }
 
 const DEFAULT_HUNTER_ORIGIN: Vec2 = { x: 0, y: 1.5 };
-const DEFAULT_DIVE_TELEGRAPH_SEC = 0.82;
-const DEFAULT_DIVE_DURATION_SEC = 2.6;
-const DEFAULT_INITIAL_ORBIT_GRACE_SEC = 0.85;
+export const DEFAULT_DIVE_TELEGRAPH_SEC = 1.15;
+export const DEFAULT_DIVE_DURATION_SEC = 3.1;
+export const DEFAULT_INITIAL_ORBIT_GRACE_SEC = 1.85;
+export const DIVE_IMPACT_SEPARATION_SEC = 0.95;
+export const DIVE_BODY_HIT_BRAKE_PROGRESS = 0.1;
 const MICRO_HIT_STOP_SEC = 0.022;
 const PIN_SHATTER_HIT_STOP_SEC = 0.055;
 const PARRY_MAX_AIM_COS = Math.cos(Math.PI / 4); // <= 45 deg
@@ -448,7 +450,9 @@ export function createArenaSimulation(
       FUNERAL_DURATION_SEC + activeRelicModifiers.funeralDurationBonusSec,
   });
   const flockMemory = createFlockMemorySystem();
-  const waveManager = createWaveEncounterManager(encounter);
+  const waveManager = createWaveEncounterManager(encounter, {
+    maxRemainingToAdvanceWave: encounter.nodeId <= 2 ? 0 : 1,
+  });
   const blindBellBoss: BlindBellBoss | null =
     encounter.bossId === 'blind_bell'
       ? createBlindBellBoss({
@@ -575,7 +579,7 @@ export function createArenaSimulation(
       radiusX: rng.nextRange(1.2, 2.3),
       radiusY: rng.nextRange(0.45, 0.95),
       phaseRad: rng.nextRange(0, Math.PI * 2),
-      angularSpeed: rng.nextRange(0.75, 1.35),
+      angularSpeed: rng.nextRange(0.48, 0.85),
     });
     if (initialOrbitGraceSec > 0) {
       crowOrbitGraceRemaining.set(crowId, initialOrbitGraceSec);
@@ -1172,7 +1176,8 @@ export function createArenaSimulation(
             other.id !== crow.id &&
             (other.aiState === 'diving' || other.aiState === 'telegraph') &&
             Number.isFinite(other.timeToImpactSec) &&
-            Math.abs(other.timeToImpactSec - candidateImpactEta) < 0.45,
+            Math.abs(other.timeToImpactSec - candidateImpactEta) <
+              DIVE_IMPACT_SEPARATION_SEC,
         );
 
       if (
@@ -1744,6 +1749,12 @@ export function createArenaSimulation(
                 crowFeintFlags.delete(hit.targetId);
                 retreatingCrowIds.add(hit.targetId);
                 crowSystem.applyStun(hit.targetId, 0.45);
+              } else if (targetCrow.aiState === 'diving') {
+                crowSystem.staggerDive(
+                  hit.targetId,
+                  DIVE_BODY_HIT_BRAKE_PROGRESS,
+                  diveDurationSec,
+                );
               }
             }
 

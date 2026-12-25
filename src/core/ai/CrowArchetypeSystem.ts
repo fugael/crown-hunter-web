@@ -77,6 +77,11 @@ export interface CrowArchetypeSystem {
   applyStun(id: number, durationSec: number): boolean;
   applySilence(id: number, durationSec: number): boolean;
   beginDive(id: number, telegraphDurationSec: number): boolean;
+  staggerDive(
+    id: number,
+    retreatProgress: number,
+    diveDurationSec?: number,
+  ): boolean;
   stepCrow(
     id: number,
     dt: number,
@@ -268,6 +273,28 @@ export function createCrowArchetypeSystem(
     return true;
   };
 
+  const staggerDive = (
+    id: number,
+    retreatProgress: number,
+    diveDurationSec?: number,
+  ): boolean => {
+    const retreat = assertNonNegativeFinite(retreatProgress, 'retreatProgress');
+    const duration =
+      diveDurationSec !== undefined
+        ? assertPositiveFinite(diveDurationSec, 'diveDurationSec')
+        : DEFAULT_DIVE_DURATION_SEC;
+    const crow = crows.get(id);
+    if (!crow || crow.aiState !== 'diving') return false;
+
+    const profile = getProfile(crow.archetypeId);
+    crow.diveProgress = Math.max(0, crow.diveProgress - retreat);
+    crow.timeToImpactSec = Math.max(
+      0,
+      (1 - crow.diveProgress) * (duration / profile.tokenSpeedMultiplier),
+    );
+    return true;
+  };
+
   const stepCrow = (
     id: number,
     dt: number,
@@ -359,6 +386,7 @@ export function createCrowArchetypeSystem(
     applyStun,
     applySilence,
     beginDive,
+    staggerDive,
     stepCrow,
     removeCrow,
     reset,
