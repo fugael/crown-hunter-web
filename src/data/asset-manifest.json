@@ -262,5 +262,29 @@
     "hasAlpha": true,
     "bytes": 160337,
     "sha256": "9f1fbaa2865f65c224303241b5a94283d44d00b417acbd1e6c22915543f4529c"
+  },
+  {
+    "id": "backdrop-ashvalley-act1",
+    "path": "/assets/sprites/backdrop-ashvalley-act1.jpg",
+    "sourceUnityPath": "generated/paket-c4/backdrop-ashvalley-act1.jpg",
+    "role": "arena_backdrop_act1",
+    "width": 1920,
+    "height": 1080,
+    "colorType": 2,
+    "hasAlpha": false,
+    "bytes": 380645,
+    "sha256": "09774e0d435359f966a8ca5a3df1126f0acc55befbd9f56dead2b5d16fe39c16"
+  },
+  {
+    "id": "fg-branches",
+    "path": "/assets/sprites/fg-branches.png",
+    "sourceUnityPath": "generated/paket-c4/fg-branches.png",
+    "role": "arena_foreground_branches",
+    "width": 1920,
+    "height": 1080,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 753729,
+    "sha256": "6a54935e22e4bc25165fb388c7a61d1cf868c9ca564f2cbc28f97f5d316b289b"
   }
 ]

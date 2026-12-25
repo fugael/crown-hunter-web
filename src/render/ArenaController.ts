@@ -568,7 +568,7 @@ export function createArenaController(
     if (platformGroup) {
       platformGroup.scale.x = computePlatformMirrorLayout(mirrorHorizontal).groupScaleX;
     }
-    diorama.setMirrorHorizontal(mirrorHorizontal);
+    diorama.setNodeBackdropProfile(currentNodeId, mirrorHorizontal);
   };
 
   const ensureBlindBellTextures = (): void => {
