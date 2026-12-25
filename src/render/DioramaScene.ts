@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import {
+  type AtmosphereProfile,
+  computeAtmosphereProfile,
+  createGodRaysMaterial,
+  createValleyMistMaterial,
+  wrapAtmosphereScalar,
+} from './AtmosphereShaders';
+import {
   type PostProcessPipeline,
   createPostProcessPipeline,
 } from './PostProcessPipeline';
@@ -10,8 +17,11 @@ import {
 } from './dioramaConstants';
 
 export const DIORAMA_Z_SKY = -20;
+export const DIORAMA_Z_MID_MIST = -12;
 export const DIORAMA_Z_MID = -10;
+export const DIORAMA_Z_NEAR_MIST = -3;
 export const DIORAMA_Z_PLAY = 0;
+export const DIORAMA_Z_GOD_RAYS = 2.2;
 export const DIORAMA_Z_FORE = 4;
 
 export const MAX_RENDER_PIXEL_RATIO = MAX_DEVICE_PIXEL_RATIO;
@@ -290,7 +300,6 @@ export function createDioramaScene(
   const managedTextures = new Set<THREE.Texture>();
   const managedGeometries = new Set<THREE.BufferGeometry>();
   const managedMaterials = new Set<THREE.Material>();
-  const driftingLayers: { mesh: THREE.Mesh; speedX: number; wrapX: number }[] = [];
   const ashMotes: AshMote[] = [];
 
   let backdropMounted = false;
@@ -300,12 +309,58 @@ export function createDioramaScene(
     null;
   let foreMeshRef: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null =
     null;
+  let midMistMeshRef: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null =
+    null;
+  let nearMistMeshRef: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null =
+    null;
+  let godRaysMeshRef: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null =
+    null;
+  let midMistMatRef: THREE.ShaderMaterial | null = null;
+  let nearMistMatRef: THREE.ShaderMaterial | null = null;
+  let godRaysMatRef: THREE.ShaderMaterial | null = null;
   let hasBackdropTexture = false;
   let activeBackdropProfile: NodeBackdropProfile = computeNodeBackdropProfile(
     1,
     false,
   );
+  let activeAtmosphereProfile: AtmosphereProfile = computeAtmosphereProfile(
+    1,
+    false,
+  );
+  let atmosphereTime = 0;
+  let midMistDriftX = 0;
+  let nearMistDriftX = 0;
   let lastViewportAspect = initialWidth / initialHeight;
+
+  const applyAtmosphereUniforms = (): void => {
+    if (midMistMatRef) {
+      midMistMatRef.uniforms['uColor']!.value.setHex(
+        activeAtmosphereProfile.midMistColorHex,
+      );
+      midMistMatRef.uniforms['uOpacity']!.value =
+        activeAtmosphereProfile.midMistOpacity;
+    }
+    if (nearMistMatRef) {
+      nearMistMatRef.uniforms['uColor']!.value.setHex(
+        activeAtmosphereProfile.nearMistColorHex,
+      );
+      nearMistMatRef.uniforms['uOpacity']!.value =
+        activeAtmosphereProfile.nearMistOpacity;
+    }
+    if (godRaysMatRef) {
+      godRaysMatRef.uniforms['uColor']!.value.setHex(
+        activeAtmosphereProfile.godRayColorHex,
+      );
+      godRaysMatRef.uniforms['uIntensity']!.value =
+        activeAtmosphereProfile.godRayIntensity;
+      godRaysMatRef.uniforms['uSpread']!.value =
+        activeAtmosphereProfile.godRaySpread;
+      godRaysMatRef.uniforms['uLightOrigin']!.value.set(
+        activeAtmosphereProfile.moonOriginX,
+        activeAtmosphereProfile.moonOriginY,
+      );
+    }
+  };
 
   const updateCoverPlaneSizes = (): void => {
     const safeAspect = Math.max(0.5, lastViewportAspect);
@@ -327,6 +382,26 @@ export function createDioramaScene(
       skyMeshRef.material.color.setHex(
         hasBackdropTexture ? activeBackdropProfile.backdropTintHex : 0x26262c,
       );
+    }
+    if (midMistMeshRef) {
+      const dist = CAMERA_BASE_Z - DIORAMA_Z_MID_MIST;
+      const viewH = 2 * dist * Math.tan((CAMERA_BASE_FOV * Math.PI) / 360);
+      const viewW = viewH * safeAspect;
+      midMistMeshRef.scale.set(viewW * 1.18, viewH * 1.14, 1);
+    }
+    if (nearMistMeshRef) {
+      const dist = CAMERA_BASE_Z - DIORAMA_Z_NEAR_MIST;
+      const viewH = 2 * dist * Math.tan((CAMERA_BASE_FOV * Math.PI) / 360);
+      const viewW = viewH * safeAspect;
+      nearMistMeshRef.scale.set(viewW * 1.18, viewH * 1.14, 1);
+    }
+    if (godRaysMeshRef) {
+      const dist = CAMERA_BASE_Z - DIORAMA_Z_GOD_RAYS;
+      const viewH = 2 * dist * Math.tan((CAMERA_BASE_FOV * Math.PI) / 360);
+      const viewW = viewH * safeAspect;
+      const baseH = Math.max(viewH, viewW / BACKDROP_ASPECT);
+      const baseW = baseH * BACKDROP_ASPECT;
+      godRaysMeshRef.scale.set(baseW * 1.12, baseH * 1.12, 1);
     }
     if (foreMeshRef) {
       const foreDist = CAMERA_BASE_Z - DIORAMA_Z_FORE;
@@ -420,33 +495,6 @@ export function createDioramaScene(
       );
     });
 
-  const createSoftEdgeMaskTexture = (): THREE.CanvasTexture => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(0, 0, 256, 256);
-
-      // Smooth elliptical alpha mask that fades cloud/fog quad borders seamlessly to zero
-      const grad = ctx.createRadialGradient(128, 128, 34, 128, 128, 124);
-      grad.addColorStop(0.0, '#ffffff');
-      grad.addColorStop(0.58, '#dcdcdc');
-      grad.addColorStop(0.84, '#444444');
-      grad.addColorStop(1.0, '#000000');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 256, 256);
-    }
-
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.minFilter = THREE.LinearFilter;
-    texture.magFilter = THREE.LinearFilter;
-    texture.needsUpdate = true;
-    managedTextures.add(texture);
-    return texture;
-  };
-
   const createAbyssCliffSkirtTexture = (): THREE.CanvasTexture => {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
@@ -504,7 +552,6 @@ export function createDioramaScene(
 
     let platformTexture: THREE.Texture;
     let platformRocksTexture: THREE.Texture;
-    let fogTexture: THREE.Texture;
     let backdropTexture: THREE.Texture | null;
     let fgBranchesTexture: THREE.Texture | null;
     const backdropPaths = resolveDioramaBackdropPaths('/');
@@ -512,13 +559,11 @@ export function createDioramaScene(
       [
         platformTexture,
         platformRocksTexture,
-        fogTexture,
         backdropTexture,
         fgBranchesTexture,
       ] = await Promise.all([
         loadTexture4K('/assets/sprites/platform-000.png'),
         loadTexture4K('/assets/sprites/platform-rocks.png'),
-        loadTexture4K('/assets/sprites/fog-1.png'),
         loadTexture4K(backdropPaths.backdrop).catch(() => null),
         loadTexture4K(backdropPaths.foregroundBranches).catch(() => null),
       ]);
@@ -557,32 +602,48 @@ export function createDioramaScene(
     managedGeometries.add(skyGeometry);
     managedMaterials.add(skyMaterial);
 
-    // 2. midLayer (Z=-10): soft drifting valley mist wisps separating backdrop from Z=0 actors
-    const softEdgeAlphaMap = createSoftEdgeMaskTexture();
+    // 2. Single-pass 2-octave sine-free GLSL valley mist layers (MID_MIST Z=-12, NEAR_MIST Z=-3)
+    const midMistGeo = new THREE.PlaneGeometry(1, 1);
+    const midMistMat = createValleyMistMaterial({
+      colorHex: activeAtmosphereProfile.midMistColorHex,
+      opacity: activeAtmosphereProfile.midMistOpacity,
+      scale: 3.4,
+      bandBottom: 0.08,
+      bandTop: 0.68,
+    });
+    const midMistMesh = new THREE.Mesh(midMistGeo, midMistMat);
+    midMistMesh.name = 'midValleyMistLayer';
+    midMistMesh.position.set(0, CAMERA_BASE_Y, DIORAMA_Z_MID_MIST - DIORAMA_Z_MID);
+    midMistMesh.renderOrder = RENDER_ORDER.MID_MIST;
+    midMistMesh.frustumCulled = false;
+    midLayer.add(midMistMesh);
+    midMistMeshRef = midMistMesh;
+    midMistMatRef = midMistMat;
+    managedGeometries.add(midMistGeo);
+    managedMaterials.add(midMistMat);
 
-    const fogConfigs = [
-      { x: -15, y: -3.2, w: 21, h: 10.2, opacity: 0.22, speedX: -0.32 },
-      { x: -1, y: -2.5, w: 23, h: 11.0, opacity: 0.18, speedX: -0.22 },
-      { x: 12, y: -3.4, w: 22, h: 10.4, opacity: 0.2, speedX: -0.38 },
-      { x: 22, y: -2.9, w: 20, h: 9.6, opacity: 0.16, speedX: -0.28 },
-    ];
-    for (const cfg of fogConfigs) {
-      const geo = new THREE.PlaneGeometry(cfg.w, cfg.h);
-      const mat = new THREE.MeshBasicMaterial({
-        map: fogTexture,
-        alphaMap: softEdgeAlphaMap,
-        transparent: true,
-        opacity: cfg.opacity,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(cfg.x, cfg.y, 0.5);
-      mesh.renderOrder = RENDER_ORDER.NEAR_MIST;
-      midLayer.add(mesh);
-      managedGeometries.add(geo);
-      managedMaterials.add(mat);
-      driftingLayers.push({ mesh, speedX: cfg.speedX, wrapX: 33 });
-    }
+    const nearMistGeo = new THREE.PlaneGeometry(1, 1);
+    const nearMistMat = createValleyMistMaterial({
+      colorHex: activeAtmosphereProfile.nearMistColorHex,
+      opacity: activeAtmosphereProfile.nearMistOpacity,
+      scale: 4.4,
+      bandBottom: 0.02,
+      bandTop: 0.42,
+    });
+    const nearMistMesh = new THREE.Mesh(nearMistGeo, nearMistMat);
+    nearMistMesh.name = 'nearSilhouetteMistLayer';
+    nearMistMesh.position.set(
+      0,
+      CAMERA_BASE_Y,
+      DIORAMA_Z_NEAR_MIST - DIORAMA_Z_MID,
+    );
+    nearMistMesh.renderOrder = RENDER_ORDER.NEAR_MIST;
+    nearMistMesh.frustumCulled = false;
+    midLayer.add(nearMistMesh);
+    nearMistMeshRef = nearMistMesh;
+    nearMistMatRef = nearMistMat;
+    managedGeometries.add(nearMistGeo);
+    managedMaterials.add(nearMistMat);
 
     // 3. playLayer (Z=0): Heavy grounded cliff ledge (platform-000 + dual platform-rocks + soft skirt)
     // Subdivided vertical mesh allows upper gnarled branches (uv.y > 0.28) to sway gently
@@ -685,7 +746,30 @@ transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
 
     playLayer.add(platformGroup);
 
-    // 4. foreLayer (Z=+4): 1.25x parallax engraved deadwood branch frame (overscan >= 1.06)
+    // 4. foreLayer (Z=+4): single-pass moonlight god rays (world Z=+2.2) & 1.25x branch frame
+    const godRaysGeo = new THREE.PlaneGeometry(1, 1);
+    const godRaysMat = createGodRaysMaterial({
+      colorHex: activeAtmosphereProfile.godRayColorHex,
+      intensity: activeAtmosphereProfile.godRayIntensity,
+      spread: activeAtmosphereProfile.godRaySpread,
+      lightOriginX: activeAtmosphereProfile.moonOriginX,
+      lightOriginY: activeAtmosphereProfile.moonOriginY,
+    });
+    const godRaysMesh = new THREE.Mesh(godRaysGeo, godRaysMat);
+    godRaysMesh.name = 'moonlightGodRaysLayer';
+    godRaysMesh.position.set(
+      0,
+      CAMERA_BASE_Y,
+      DIORAMA_Z_GOD_RAYS - DIORAMA_Z_FORE,
+    );
+    godRaysMesh.renderOrder = RENDER_ORDER.GOD_RAYS;
+    godRaysMesh.frustumCulled = false;
+    foreLayer.add(godRaysMesh);
+    godRaysMeshRef = godRaysMesh;
+    godRaysMatRef = godRaysMat;
+    managedGeometries.add(godRaysGeo);
+    managedMaterials.add(godRaysMat);
+
     const foreBaseHeight = 9.22;
     const foreBaseWidth = foreBaseHeight * BACKDROP_ASPECT;
     const foreGeometry = new THREE.PlaneGeometry(foreBaseWidth, foreBaseHeight);
@@ -708,6 +792,7 @@ transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
     managedMaterials.add(foreMaterial);
 
     updateCoverPlaneSizes();
+    applyAtmosphereUniforms();
 
     // Pre-allocated foreground wind-borne ash particles (zero GC)
     const ashGeo = new THREE.PlaneGeometry(0.065, 0.028);
@@ -773,8 +858,10 @@ transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
     mirrorHorizontal: boolean,
   ): void => {
     activeBackdropProfile = computeNodeBackdropProfile(nodeId, mirrorHorizontal);
+    activeAtmosphereProfile = computeAtmosphereProfile(nodeId, mirrorHorizontal);
     setMirrorHorizontal(mirrorHorizontal);
     updateCoverPlaneSizes();
+    applyAtmosphereUniforms();
   };
 
   const update = (dt: number): void => {
@@ -783,6 +870,25 @@ transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
     swayElapsedSec += safeDt;
     treeSwayUniforms.uSwayTime.value = swayElapsedSec;
     treeSwayUniforms.uWindForce.value = currentWindForce;
+
+    atmosphereTime = wrapAtmosphereScalar(atmosphereTime + safeDt);
+    midMistDriftX = wrapAtmosphereScalar(
+      midMistDriftX + safeDt * (0.045 + currentWindForce * 0.018),
+    );
+    nearMistDriftX = wrapAtmosphereScalar(
+      nearMistDriftX + safeDt * (0.08 + currentWindForce * 0.065),
+    );
+    if (midMistMatRef) {
+      midMistMatRef.uniforms['uTime']!.value = atmosphereTime;
+      midMistMatRef.uniforms['uDriftX']!.value = midMistDriftX;
+    }
+    if (nearMistMatRef) {
+      nearMistMatRef.uniforms['uTime']!.value = atmosphereTime;
+      nearMistMatRef.uniforms['uDriftX']!.value = nearMistDriftX;
+    }
+    if (godRaysMatRef) {
+      godRaysMatRef.uniforms['uTime']!.value = atmosphereTime;
+    }
 
     const factor = 1 - Math.exp(-PARALLAX_DAMPING * safeDt);
     const desiredX =
@@ -835,17 +941,6 @@ transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
       );
       foreMeshRef.position.x = -currentOffsetX * foreBoost;
       foreMeshRef.position.y = CAMERA_BASE_Y - currentOffsetY * foreBoost * 0.6;
-    }
-
-    for (let i = 0; i < driftingLayers.length; i++) {
-      const layer = driftingLayers[i]!;
-      const effectiveSpeed = layer.speedX + currentWindForce * 0.08;
-      layer.mesh.position.x += effectiveSpeed * safeDt;
-      if (effectiveSpeed > 0 && layer.mesh.position.x > layer.wrapX) {
-        layer.mesh.position.x = -layer.wrapX;
-      } else if (effectiveSpeed < 0 && layer.mesh.position.x < -layer.wrapX) {
-        layer.mesh.position.x = layer.wrapX;
-      }
     }
 
     for (let i = 0; i < ashMotes.length; i++) {
@@ -909,10 +1004,15 @@ transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
     }
     managedTextures.clear();
 
-    driftingLayers.length = 0;
     ashMotes.length = 0;
     skyMeshRef = null;
     foreMeshRef = null;
+    midMistMeshRef = null;
+    nearMistMeshRef = null;
+    godRaysMeshRef = null;
+    midMistMatRef = null;
+    nearMistMatRef = null;
+    godRaysMatRef = null;
     renderer.domElement.removeEventListener(
       'webglcontextlost',
       onContextLost,
