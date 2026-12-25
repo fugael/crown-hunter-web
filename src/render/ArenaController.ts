@@ -637,7 +637,8 @@ export function createArenaController(
     dt: number,
   ): void => {
     for (let i = 0; i < FUNERAL_VISUAL_POOL_SIZE; i++) {
-      const rig = funeralVisualPool[i]!;
+      const rig = funeralVisualPool[i];
+      if (!rig) continue;
       const site = funerals[i];
       if (!site) {
         rig.group.visible = false;
@@ -1140,13 +1141,8 @@ export function createArenaController(
     clearCrowRigs();
     clearHazardVisuals();
     for (const rig of funeralVisualPool) {
-      diorama.playLayer.remove(rig.group);
-      rig.ringMat.dispose();
-      rig.featherMat.dispose();
+      rig.group.visible = false;
     }
-    funeralVisualPool.length = 0;
-    funeralRingGeo.dispose();
-    funeralFeatherGeo.dispose();
     vfxPool.syncArrows([]);
     vfxPool.clearParticles();
     if (blindBellRig) {
@@ -1252,6 +1248,9 @@ export function createArenaController(
     options.audio?.resetForRetry();
     vfxPool.syncArrows([]);
     vfxPool.clearParticles();
+    for (const rig of funeralVisualPool) {
+      rig.group.visible = false;
+    }
     if (blindBellRig) {
       blindBellRig.resetFeedback();
       blindBellRig.root.visible = false;

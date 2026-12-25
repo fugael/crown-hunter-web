@@ -181,6 +181,16 @@ describe('Paket D-5: 3-Layer Readability, Sekiro Parry Seal, Cyan Shatter Glow &
     );
     expect(ctrlSrc).toContain('crow.timeToImpactSec <= PARRY_WINDOW_SEC');
     expect(ctrlSrc).not.toContain('crow.timeToImpactSec <= 0.3');
+
+    // Regression guard: buildSimulation must only hide funeralVisualPool, never empty/dispose it
+    const buildStart = ctrlSrc.indexOf('const buildSimulation =');
+    const ensureCrowStart = ctrlSrc.indexOf('const ensureCrowRig =');
+    const buildBody = ctrlSrc.slice(buildStart, ensureCrowStart);
+    expect(buildBody).not.toContain('funeralVisualPool.length = 0');
+    expect(buildBody).not.toContain('funeralRingGeo.dispose()');
+    const disposeStart = ctrlSrc.indexOf('const dispose =');
+    expect(ctrlSrc.slice(disposeStart)).toContain('funeralVisualPool.length = 0');
+    expect(ctrlSrc.slice(disposeStart)).toContain('funeralRingGeo.dispose()');
   });
 
   it('plays stereo-panned chime cue once when a diving crow enters PARRY_WINDOW_SEC or showcase fires', () => {
