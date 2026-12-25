@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEATH_SKETCH_DURATION_SEC,
   DEFAULT_HUNTER_MAX_HP,
+  DEFAULT_IFRAME_DURATION_SEC,
   LAST_BREATH_CRIT_BONUS,
   createHunterHealthSystem,
 } from '../../src/core/combat/HunterHealthSystem';
@@ -23,8 +24,10 @@ describe('HunterHealthSystem', () => {
     const ignored = sys.takeDamage(1);
     expect(ignored.applied).toBe(false);
 
-    // Expire i-frames
+    // Still invulnerable at 0.8s; expires at 1.15s
     sys.step(0.8);
+    expect(sys.getState().isInvulnerable).toBe(true);
+    sys.step(DEFAULT_IFRAME_DURATION_SEC - 0.8);
     expect(sys.getState().isInvulnerable).toBe(false);
 
     // Take 2 damage -> 1 HP (Last Breath)

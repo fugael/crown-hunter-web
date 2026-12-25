@@ -127,6 +127,7 @@ export interface ArenaLaunchContext {
   readonly stolenRelicId?: string | null;
   readonly corruptionLevel?: number;
   readonly ironSealCount?: number;
+  readonly consecutiveNodeLosses?: number;
 }
 
 export interface ArenaControllerOptions {
@@ -973,6 +974,7 @@ export function createArenaController(
       upgradedRelicIds: context.upgradedRelicIds,
       relicsConfig,
       stolenRelicId: context.stolenRelicId ?? null,
+      consecutiveNodeLosses: context.consecutiveNodeLosses ?? 0,
     });
 
     simulation = sim;

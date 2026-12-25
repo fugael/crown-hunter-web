@@ -84,6 +84,11 @@ export function evaluateCubicBezierDerivative(
   };
 }
 
+export function warpDiveProgressForStoopSnap(linearProgress: number): number {
+  const t = clampUnitT(linearProgress);
+  return 0.68 * t + 0.32 * t * t * t;
+}
+
 export function sampleCubicBezier(
   curve: Readonly<CubicBezierCurve>,
   t: number,

@@ -46,6 +46,8 @@ export interface SweptArrowHitOptions {
   alreadyHitIds?: ReadonlySet<number>;
   maxHits?: number;
   fallbackAngleRad?: number;
+  bodyRadiusPadding?: number;
+  headRadiusPadding?: number;
 }
 
 function assertFinite(value: number, name: string): number {
@@ -169,16 +171,25 @@ export function testArrowAgainstTarget(
   end: Readonly<Vec2>,
   target: Readonly<CrowHitboxTarget>,
   fallbackAngleRad: number = 0,
+  bodyRadiusPadding: number = 0,
+  headRadiusPadding: number = 0,
 ): ArrowTargetHit | null {
   validateTarget(target);
   assertFinite(fallbackAngleRad, 'fallbackAngleRad');
+  const bodyPad = Math.max(0, assertFinite(bodyRadiusPadding, 'bodyRadiusPadding'));
+  const headPad = Math.max(0, assertFinite(headRadiusPadding, 'headRadiusPadding'));
   if (!target.active) return null;
 
-  const headCircle = computeCrowHeadCircle(target);
+  const baseHead = computeCrowHeadCircle(target);
+  const headCircle: CircleCollider = {
+    x: baseHead.x,
+    y: baseHead.y,
+    radius: baseHead.radius + headPad,
+  };
   const bodyCircle: CircleCollider = {
     x: target.x,
     y: target.y,
-    radius: target.bodyRadius,
+    radius: target.bodyRadius + bodyPad,
   };
 
   const headHit = intersectSegmentCircle(start, end, headCircle);
@@ -234,13 +245,22 @@ export function findSweptArrowHits(
   }
   const alreadyHitIds = options.alreadyHitIds;
   const fallbackAngleRad = options.fallbackAngleRad ?? 0;
+  const bodyRadiusPadding = options.bodyRadiusPadding ?? 0;
+  const headRadiusPadding = options.headRadiusPadding ?? 0;
 
   const hits: ArrowTargetHit[] = [];
   for (const target of targets) {
     if (!target.active) continue;
     if (alreadyHitIds?.has(target.id)) continue;
 
-    const hit = testArrowAgainstTarget(start, end, target, fallbackAngleRad);
+    const hit = testArrowAgainstTarget(
+      start,
+      end,
+      target,
+      fallbackAngleRad,
+      bodyRadiusPadding,
+      headRadiusPadding,
+    );
     if (hit) {
       hits.push(hit);
     }

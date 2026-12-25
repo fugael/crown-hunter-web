@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   OVERDRAW_MAX_SPREAD_DEG,
   OVERDRAW_THRESHOLD_SEC,
+  SWEET_SPOT_COYOTE_SEC,
   SWEET_SPOT_CRIT_BONUS,
   SWEET_SPOT_SPEED_MULTIPLIER,
   SWEET_SPOT_WINDOW_SEC,
@@ -64,7 +65,7 @@ describe('BowChargeSystem', () => {
     sys.beginDraw(0.55);
     sys.step(0.55); // enters sweet spot & full draw
     expect(sys.getState().phase).toBe('sweet_spot');
-    sys.step(SWEET_SPOT_WINDOW_SEC); // expires sweet spot
+    sys.step(SWEET_SPOT_WINDOW_SEC + SWEET_SPOT_COYOTE_SEC + 0.01); // expires sweet spot + coyote
     expect(sys.getState().sweetSpotActive).toBe(false);
     expect(sys.getState().phase).toBe('full_hold');
 

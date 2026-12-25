@@ -490,9 +490,13 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
     expect(steelAfterShot).toBe(2);
     for (let t = 0; t < 40; t++) thiefSim.stepFixedTick();
 
-    // Non-shatter Disruptor emits cause='normal' without onNormalKill() refund,
-    // so snapshot arrow-kill tracking before firing the finishing Disruptor.
+    // Disruptor 1-arrow Mini-Shatter now also refunds +1 steel arrow on kill,
+    // so track both arrow-kill and pin-shatter-kill refunds.
     const killedByArrowShot = thiefDiedByArrow;
+    let killedByMiniShatter = false;
+    thiefSim.events.on('disruptor:impact', (ev) => {
+      if (ev.triggeredPinShatter) killedByMiniShatter = true;
+    });
     const survivor = thiefSim.getSnapshot().crows[0];
     if (survivor) {
       thiefSim.fireDisruptor(Math.atan2(survivor.y - 1.5, survivor.x - 0));
@@ -502,7 +506,10 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
     expect(thiefSim.getSnapshot().crows.length).toBe(0);
     const expectedArrows = Math.min(
       5,
-      steelAfterShot + 1 + (killedByArrowShot ? 1 : 0) + parryBonus,
+      steelAfterShot +
+        1 +
+        (killedByArrowShot || killedByMiniShatter ? 1 : 0) +
+        parryBonus,
     );
     expect(thiefSim.getSnapshot().quiver.steelArrows).toBe(expectedArrows);
     expect(thiefSim.getSnapshot().quiver.steelArrows).toBeGreaterThanOrEqual(3);

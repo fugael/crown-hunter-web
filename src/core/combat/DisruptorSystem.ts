@@ -5,8 +5,14 @@ export const PIN_SHATTER_DAMAGE_PER_ARROW = 30;
 export const PIN_SHATTER_BASE_RADIUS_M = 3.5;
 export const PIN_SHATTER_SPLASH_DAMAGE = 20;
 export const PIN_SHATTER_SPLASH_STUN_SEC = 1.0;
+export const MINI_SHATTER_DAMAGE = 35;
+export const MINI_SHATTER_RADIUS_M = 2.2;
+export const MINI_SHATTER_SPLASH_DAMAGE = 12;
+export const MINI_SHATTER_SPLASH_STUN_SEC = 0.7;
 export const DISRUPTOR_BASE_DIRECT_DAMAGE = 10;
 export const DISRUPTOR_PROJECTILE_SPEED = 32;
+
+export type PinShatterTier = 'none' | 'mini' | 'full';
 
 const BOUNDARY_EPSILON = 1e-9;
 
@@ -67,6 +73,7 @@ export interface DisruptorImpactResult {
   readonly primaryStunSec: number;
   readonly exposesArmoredBack: boolean;
   readonly triggeredPinShatter: boolean;
+  readonly shatterTier: PinShatterTier;
   readonly consumedEmbeddedArrows: number;
   readonly primaryDamage: number;
   readonly shatterRadiusM: number;
@@ -234,12 +241,33 @@ export function createDisruptorSystem(
       'embeddedArrowCount',
     );
 
-    const triggeredPinShatter = embeddedCount >= minArrowsForShatter;
+    const isFullShatter = embeddedCount >= minArrowsForShatter;
+    const isMiniShatter =
+      !isFullShatter &&
+      embeddedCount === 1 &&
+      minArrowsForShatter <= PIN_SHATTER_DEFAULT_MIN_ARROWS;
+    const triggeredPinShatter = isFullShatter || isMiniShatter;
+    const shatterTier: PinShatterTier = isFullShatter
+      ? 'full'
+      : isMiniShatter
+        ? 'mini'
+        : 'none';
+    const activeRadiusM = isFullShatter
+      ? shatterRadiusM
+      : isMiniShatter
+        ? MINI_SHATTER_RADIUS_M
+        : 0;
+    const splashDmg = isFullShatter
+      ? PIN_SHATTER_SPLASH_DAMAGE
+      : MINI_SHATTER_SPLASH_DAMAGE;
+    const splashStun = isFullShatter
+      ? PIN_SHATTER_SPLASH_STUN_SEC
+      : MINI_SHATTER_SPLASH_STUN_SEC;
     const splashHits: DisruptorSplashHit[] = [];
     const silencedShriekerIds: number[] = [];
 
     if (triggeredPinShatter) {
-      const radiusSqr = shatterRadiusM * shatterRadiusM;
+      const radiusSqr = activeRadiusM * activeRadiusM;
 
       for (const target of input.nearbyTargets) {
         if (!target.active) continue;
@@ -257,8 +285,8 @@ export function createDisruptorSystem(
           splashHits.push({
             targetId: target.id,
             distanceM: Math.sqrt(distSqr),
-            damage: PIN_SHATTER_SPLASH_DAMAGE,
-            stunSec: PIN_SHATTER_SPLASH_STUN_SEC,
+            damage: splashDmg,
+            stunSec: splashStun,
             silencedSec:
               silenceShriekersSec > 0 && target.isShrieker === true
                 ? silenceShriekersSec
@@ -281,11 +309,14 @@ export function createDisruptorSystem(
       primaryStunSec: DISRUPTOR_STUN_DURATION_SEC,
       exposesArmoredBack: input.primaryHasFrontArmor,
       triggeredPinShatter,
+      shatterTier,
       consumedEmbeddedArrows: triggeredPinShatter ? embeddedCount : 0,
-      primaryDamage: triggeredPinShatter
+      primaryDamage: isFullShatter
         ? embeddedCount * PIN_SHATTER_DAMAGE_PER_ARROW
-        : DISRUPTOR_BASE_DIRECT_DAMAGE,
-      shatterRadiusM: triggeredPinShatter ? shatterRadiusM : 0,
+        : isMiniShatter
+          ? MINI_SHATTER_DAMAGE
+          : DISRUPTOR_BASE_DIRECT_DAMAGE,
+      shatterRadiusM: activeRadiusM,
       splashHits,
       silencedShriekerIds,
       triggerJuiceHeavy: triggeredPinShatter,

@@ -1,6 +1,7 @@
 export const MIN_RELEASE_DRAW_RATIO = 0.25;
 export const SWEET_SPOT_ENTRY_RATIO = 0.92;
 export const SWEET_SPOT_WINDOW_SEC = 0.55;
+export const SWEET_SPOT_COYOTE_SEC = 0.06;
 export const SWEET_SPOT_SPEED_MULTIPLIER = 1.12;
 export const SWEET_SPOT_CRIT_BONUS = 0.15;
 export const OVERDRAW_THRESHOLD_SEC = 3.4;
@@ -89,6 +90,7 @@ export function createBowChargeSystem(): BowChargeSystem {
   let drawRatio = 0;
   let sweetSpotTriggered = false;
   let sweetSpotRemainingSec = 0;
+  let sweetSpotExpiredElapsedSec = 0;
   let sweetSpotActive = false;
   let fullHoldElapsedSec = 0;
   let overdrawElapsedSec = 0;
@@ -103,6 +105,7 @@ export function createBowChargeSystem(): BowChargeSystem {
     drawRatio = 0;
     sweetSpotTriggered = false;
     sweetSpotRemainingSec = 0;
+    sweetSpotExpiredElapsedSec = 0;
     sweetSpotActive = false;
     fullHoldElapsedSec = 0;
     overdrawElapsedSec = 0;
@@ -149,8 +152,15 @@ export function createBowChargeSystem(): BowChargeSystem {
     if (!sweetSpotTriggered && drawRatio >= SWEET_SPOT_ENTRY_RATIO) {
       sweetSpotTriggered = true;
       sweetSpotRemainingSec = SWEET_SPOT_WINDOW_SEC;
+      sweetSpotExpiredElapsedSec = 0;
     } else if (sweetSpotTriggered) {
+      const prevRemaining = sweetSpotRemainingSec;
       sweetSpotRemainingSec = Math.max(0, sweetSpotRemainingSec - stepDt);
+      if (prevRemaining <= BOUNDARY_EPSILON) {
+        sweetSpotExpiredElapsedSec += stepDt;
+      } else if (sweetSpotRemainingSec <= BOUNDARY_EPSILON) {
+        sweetSpotExpiredElapsedSec += Math.max(0, stepDt - prevRemaining);
+      }
     }
 
     sweetSpotActive =
@@ -196,6 +206,10 @@ export function createBowChargeSystem(): BowChargeSystem {
 
     let result: BowReleaseResult;
 
+    const inSweetSpotCoyote =
+      sweetSpotTriggered &&
+      sweetSpotExpiredElapsedSec <= SWEET_SPOT_COYOTE_SEC + BOUNDARY_EPSILON;
+
     if (drawRatio < MIN_RELEASE_DRAW_RATIO) {
       result = {
         quality: 'weak',
@@ -218,7 +232,7 @@ export function createBowChargeSystem(): BowChargeSystem {
         aimDeviationRad: tremorAngleRad,
         overdrawElapsedSec,
       };
-    } else if (sweetSpotActive) {
+    } else if (sweetSpotActive || inSweetSpotCoyote) {
       result = {
         quality: 'sweet_spot',
         drawRatio,

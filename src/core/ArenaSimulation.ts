@@ -14,6 +14,7 @@ import {
   type CubicBezierCurve,
   createDiveCurve,
   sampleCubicBezier,
+  warpDiveProgressForStoopSnap,
 } from './ai/BezierFlightPath';
 import {
   type CrowDeathCause,
@@ -271,6 +272,7 @@ export interface ArenaSimulationOptions {
   stolenRelicId?: string | null;
   initialArmorCharges?: number;
   spawnBossImmediately?: boolean;
+  consecutiveNodeLosses?: number;
 }
 
 export interface ArenaSimulation {
@@ -325,7 +327,61 @@ export const DEFAULT_INITIAL_ORBIT_GRACE_SEC = 3.6;
 export const DIVE_IMPACT_SEPARATION_SEC = 1.2;
 export const ORBIT_HOVER_PAUSE_MIN_SEC = 1.3;
 export const ORBIT_HOVER_PAUSE_MAX_SEC = 1.8;
+export const SCOUT_HOVER_PAUSE_MULTIPLIER = 0.75;
 export const DIVE_BODY_HIT_BRAKE_PROGRESS = 0.1;
+export const ARROW_BODY_PADDING_NORMAL_M = 0.03;
+export const ARROW_BODY_PADDING_BONE_M = 0.05;
+export const ARROW_BODY_PADDING_PARRY_M = 0.1;
+export const ARROW_HEAD_PADDING_M = 0.025;
+export const HEADSHOT_HIT_STOP_SEC = 0.038;
+export const HEADSHOT_FOCUS_REFUND_SEC = 0.45;
+
+export interface InvisibleMercyModifiers {
+  readonly active: boolean;
+  readonly diveDurationMultiplier: number;
+  readonly extraOrbitGraceSec: number;
+  readonly extraArrowRefundOnKill: boolean;
+}
+
+export function computeNodeHoverPauseRange(
+  nodeId: number,
+  archetypeId: CrowId,
+): { minSec: number; maxSec: number } {
+  let minSec = ORBIT_HOVER_PAUSE_MIN_SEC;
+  let maxSec = ORBIT_HOVER_PAUSE_MAX_SEC;
+  if (nodeId === 2) {
+    minSec = 1.0;
+    maxSec = 1.4;
+  } else if (nodeId >= 3) {
+    minSec = 0.85;
+    maxSec = 1.2;
+  }
+  if (archetypeId === 'scout') {
+    minSec *= SCOUT_HOVER_PAUSE_MULTIPLIER;
+    maxSec *= SCOUT_HOVER_PAUSE_MULTIPLIER;
+  }
+  return { minSec, maxSec };
+}
+
+export function computeInvisibleMercyModifiers(
+  consecutiveNodeLosses: number,
+): InvisibleMercyModifiers {
+  if (!Number.isFinite(consecutiveNodeLosses) || consecutiveNodeLosses < 2) {
+    return {
+      active: false,
+      diveDurationMultiplier: 1.0,
+      extraOrbitGraceSec: 0,
+      extraArrowRefundOnKill: false,
+    };
+  }
+  const losses = Math.floor(consecutiveNodeLosses);
+  return {
+    active: true,
+    diveDurationMultiplier: Math.min(1.18, 1.1 + (losses - 2) * 0.04),
+    extraOrbitGraceSec: 0.6,
+    extraArrowRefundOnKill: losses >= 3,
+  };
+}
 const MICRO_HIT_STOP_SEC = 0.022;
 const PIN_SHATTER_HIT_STOP_SEC = 0.055;
 const PARRY_MAX_AIM_COS = Math.cos(Math.PI / 4); // <= 45 deg
@@ -372,13 +428,22 @@ export function createArenaSimulation(
     ? { x: options.hunterOrigin.x, y: options.hunterOrigin.y }
     : { ...DEFAULT_HUNTER_ORIGIN };
   const shotOrigin: Vec2 = { x: hunterOrigin.x, y: hunterOrigin.y };
+  const mercy = encounter.bossId
+    ? computeInvisibleMercyModifiers(0)
+    : computeInvisibleMercyModifiers(options.consecutiveNodeLosses ?? 0);
   const diveTelegraphSec = options.diveTelegraphSec ?? DEFAULT_DIVE_TELEGRAPH_SEC;
-  const diveDurationSec = options.diveDurationSec ?? DEFAULT_DIVE_DURATION_SEC;
-  const initialOrbitGraceSec =
+  const diveDurationSec =
+    (options.diveDurationSec ?? DEFAULT_DIVE_DURATION_SEC) *
+    mercy.diveDurationMultiplier;
+  const baseInitialOrbitGraceSec =
     options.initialOrbitGraceSec ??
     (options.diveTelegraphSec !== undefined && options.diveTelegraphSec < 0.2
       ? 0
       : DEFAULT_INITIAL_ORBIT_GRACE_SEC);
+  const initialOrbitGraceSec =
+    options.initialOrbitGraceSec === undefined && baseInitialOrbitGraceSec > 0
+      ? baseInitialOrbitGraceSec + mercy.extraOrbitGraceSec
+      : baseInitialOrbitGraceSec;
 
   const baseEquippedIds = options.equippedRelicIds
     ? [...options.equippedRelicIds]
@@ -723,11 +788,27 @@ export function createArenaSimulation(
     drawStartedAsTwig = false;
 
     const bow = bowInventory.getActiveBow();
-    const shotSpec = quiver.consumeArrowForShot(
-      bow.steelAmmoCost,
-      lockedTwigDraw,
-    );
-    if (!shotSpec) return false;
+    const isWeakRelease = releaseResult.quality === 'weak';
+    let shotSpec: NonNullable<ReturnType<typeof quiver.consumeArrowForShot>>;
+    if (isWeakRelease) {
+      if (!quiver.canShootNow()) return false;
+      shotSpec = {
+        material: lockedTwigDraw ? 'twig' : 'steel',
+        damageMultiplier: lockedTwigDraw ? 0.5 : 1,
+        windSensitivityMultiplier: lockedTwigDraw ? 1.8 : 1,
+        wobbleMaxDeg: lockedTwigDraw ? 2.0 : 0,
+        canPierceArmor: false,
+        steelSpent: 0,
+        fullCostPaid: false,
+      };
+    } else {
+      const consumed = quiver.consumeArrowForShot(
+        bow.steelAmmoCost,
+        lockedTwigDraw,
+      );
+      if (!consumed) return false;
+      shotSpec = consumed;
+    }
 
     const aimDirX = Math.cos(aimAngleRad);
     const aimDirY = Math.sin(aimAngleRad);
@@ -875,7 +956,7 @@ export function createArenaSimulation(
       isParryShot: parryResult.isParryShot,
       quality: releaseResult.quality,
     });
-    if (!isTwig && bow.recoveryLockSec > 0) {
+    if (!isWeakRelease && !isTwig && bow.recoveryLockSec > 0) {
       globalRecoveryRemainingSec = bow.recoveryLockSec;
       bowSpecificLockSec[bow.id] = bow.recoveryLockSec;
       recoveryLockTotalSec = bow.recoveryLockSec;
@@ -1105,6 +1186,10 @@ export function createArenaSimulation(
         if (bossEvents.struckHunter && bossEvents.damageToHunter > 0) {
           const dmg = hunterHealth.takeDamage(bossEvents.damageToHunter);
           if (dmg.applied) {
+            if (dmg.enteredLastBreath && !dmg.died) {
+              parryAndFocus.setLastBreathBonus(true);
+              parryAndFocus.refillFocusFull();
+            }
             events.emit('hunter:damaged', {
               damageTaken: dmg.damageTaken,
               absorbedByArmor: dmg.absorbedByArmor,
@@ -1237,7 +1322,10 @@ export function createArenaSimulation(
       if (stepped.aiState === 'diving') {
         const curve = diveCurves.get(crow.id);
         if (curve) {
-          const sample = sampleCubicBezier(curve, stepped.diveProgress);
+          const sample = sampleCubicBezier(
+            curve,
+            warpDiveProgressForStoopSnap(stepped.diveProgress),
+          );
           crowPositions.set(crow.id, { x: sample.x, y: sample.y });
         }
         if (stepped.diveProgress >= 1) {
@@ -1257,6 +1345,10 @@ export function createArenaSimulation(
           if (profile.damageToHunter > 0) {
             const dmg = hunterHealth.takeDamage(profile.damageToHunter);
             if (dmg.applied) {
+              if (dmg.enteredLastBreath && !dmg.died) {
+                parryAndFocus.setLastBreathBonus(true);
+                parryAndFocus.refillFocusFull();
+              }
               events.emit('hunter:damaged', {
                 damageTaken: dmg.damageTaken,
                 absorbedByArmor: dmg.absorbedByArmor,
@@ -1303,9 +1395,13 @@ export function createArenaSimulation(
             if (absCos < 0.72) {
               orbit.hoverArmed = true;
             } else if (orbit.hoverArmed && absCos >= 0.96) {
+              const hoverRange = computeNodeHoverPauseRange(
+                encounter.nodeId,
+                crow.archetypeId,
+              );
               orbit.hoverPauseRemainingSec = rng.nextRange(
-                ORBIT_HOVER_PAUSE_MIN_SEC,
-                ORBIT_HOVER_PAUSE_MAX_SEC,
+                hoverRange.minSec,
+                hoverRange.maxSec,
               );
               orbit.hoverArmed = false;
               orbit.hoverBreathPhaseRad = 0;
@@ -1617,6 +1713,14 @@ export function createArenaSimulation(
             alreadyHitIds: arrow.alreadyHitIds,
             maxHits: arrow.maxHits - arrow.alreadyHitIds.size,
             fallbackAngleRad: arrow.body.angleRad,
+            bodyRadiusPadding: arrow.isDisruptor
+              ? 0
+              : arrow.isParryShot
+                ? ARROW_BODY_PADDING_PARRY_M
+                : arrow.bowId === 'bone'
+                  ? ARROW_BODY_PADDING_BONE_M
+                  : ARROW_BODY_PADDING_NORMAL_M,
+            headRadiusPadding: arrow.isDisruptor ? 0 : ARROW_HEAD_PADDING_M,
           });
 
           for (const hit of hits) {
@@ -1799,9 +1903,12 @@ export function createArenaSimulation(
               }
             }
 
-            if (
+            if (!armorRes.ricocheted && hit.zone === 'head') {
+              parryAndFocus.triggerMicroHitStop(HEADSHOT_HIT_STOP_SEC);
+              parryAndFocus.refundFocus(HEADSHOT_FOCUS_REFUND_SEC);
+            } else if (
               !armorRes.ricocheted &&
-              (hit.zone === 'head' || arrow.isCrit || armorRes.shattersArmor)
+              (arrow.isCrit || armorRes.shattersArmor)
             ) {
               parryAndFocus.triggerMicroHitStop(MICRO_HIT_STOP_SEC);
             }
@@ -1839,6 +1946,12 @@ export function createArenaSimulation(
                 dmgOut.spawnedMiniCount,
               );
               quiver.onNormalKill();
+              if (
+                mercy.extraArrowRefundOnKill &&
+                quiver.getState().steelArrows <= 1
+              ) {
+                quiver.refundArrows(1);
+              }
               targetsDirty = true;
             }
 

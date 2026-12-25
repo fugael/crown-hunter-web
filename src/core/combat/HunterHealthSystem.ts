@@ -1,5 +1,5 @@
 export const DEFAULT_HUNTER_MAX_HP = 3;
-export const DEFAULT_IFRAME_DURATION_SEC = 0.8;
+export const DEFAULT_IFRAME_DURATION_SEC = 1.15;
 export const DEATH_SKETCH_DURATION_SEC = 1.5;
 export const INSTANT_RETRY_DELAY_SEC = 0.2;
 export const LAST_BREATH_CRIT_BONUS = 0.25;

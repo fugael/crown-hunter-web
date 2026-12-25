@@ -160,6 +160,7 @@ if (app && !isRigLabMode) {
         stolenRelicId: stolenHere,
         corruptionLevel: snap.corruptionLevel,
         ironSealCount: snap.ironSealCount,
+        consecutiveNodeLosses: snap.consecutiveLossesByNode[String(nodeId)] ?? 0,
       };
     };
 

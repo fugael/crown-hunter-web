@@ -188,13 +188,11 @@ describe('Paket A-3: 2-Steel-Arrow Bone Bow Economy & Twig Limits', () => {
     expect(sim.beginDraw()).toBe(true);
     advanceSeconds(sim, 1.6);
     const armored = sim.getSnapshot().crows.find((c) => c.archetypeId === 'armored')!;
-    const carrion = sim.getSnapshot().crows.find((c) => c.archetypeId === 'carrion')!;
-    const dx = carrion.x - armored.x;
-    const slope = (carrion.y - armored.y) / (Math.abs(dx) < 0.2 ? 0.2 : dx);
-    const ox = armored.x - 1.1;
-    const oy = armored.y - slope * 1.1;
+    const frontDir = armored.facingX;
+    const ox = armored.x + frontDir * 0.72;
+    const oy = armored.y;
     sim.setShotOrigin(ox, oy);
-    sim.setAimAngle(Math.atan2(armored.y - oy, armored.x - ox));
+    sim.setAimAngle(frontDir < 0 ? 0 : Math.PI);
     expect(sim.releaseShot()).toBe(true);
     expect(sim.getSnapshot().quiver.steelArrows).toBe(0);
 
