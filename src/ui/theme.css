@@ -2450,3 +2450,120 @@ body {
     transition: opacity 0.08s linear;
   }
 }
+
+/* Paket D-3: Primary Menu CTA, Pause Hunter Controls Card & World-Anchored Micro-Cue */
+.ch-btn--primary-cta {
+  padding: 0.92rem 2.1rem;
+  font-size: 1.08rem;
+  letter-spacing: 0.14em;
+  box-shadow: 0 0 24px rgba(201, 164, 92, 0.22);
+}
+
+.ch-controls-card {
+  margin-top: 1.15rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid rgba(201, 164, 92, 0.28);
+}
+
+.ch-controls-title {
+  margin: 0 0 0.65rem;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-align: center;
+  color: var(--color-old-gold);
+}
+
+.ch-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.42rem 0.9rem;
+}
+
+.ch-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 0.48rem;
+  min-width: 0;
+}
+
+.ch-controls-kbd {
+  flex: 0 0 auto;
+  padding: 0.14rem 0.36rem;
+  border: 1px solid rgba(201, 164, 92, 0.55);
+  background: rgba(14, 14, 16, 0.92);
+  color: var(--color-paper-white);
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 0.64rem;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.ch-controls-label {
+  font-family: 'EB Garamond', Georgia, serif;
+  font-size: 0.86rem;
+  color: var(--color-brush-light);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ch-micro-cue {
+  position: fixed;
+  z-index: 42;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.28rem 0.62rem;
+  background: rgba(14, 14, 16, 0.88);
+  border: 1px solid rgba(242, 239, 233, 0.45);
+  color: var(--color-paper-white);
+  font-family: 'EB Garamond', Georgia, serif;
+  font-size: 0.9rem;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(14, 14, 16, 0.55);
+}
+
+.ch-micro-cue[hidden] {
+  display: none;
+}
+
+.ch-micro-cue--gold {
+  border-color: rgba(201, 164, 92, 0.85);
+}
+
+.ch-micro-cue--cyan {
+  border-color: rgba(41, 182, 201, 0.85);
+}
+
+.ch-micro-cue--paper {
+  border-color: rgba(242, 239, 233, 0.65);
+}
+
+.ch-micro-cue--quiver {
+  left: 1.5rem;
+  bottom: 7.4rem;
+  top: auto;
+  transform: none;
+}
+
+.ch-micro-cue-key {
+  padding: 0.08rem 0.32rem;
+  border: 1px solid rgba(201, 164, 92, 0.65);
+  background: rgba(14, 14, 16, 0.95);
+  color: var(--color-old-gold);
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+}
+
+.ch-micro-cue--cyan .ch-micro-cue-key {
+  border-color: rgba(41, 182, 201, 0.75);
+  color: var(--color-ice-cyan);
+}
+
+.ch-micro-cue-text {
+  line-height: 1.1;
+}

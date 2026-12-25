@@ -3,6 +3,7 @@ import { type TranslationKey, getLocale, setLocale, subscribeLocale, t } from '.
 
 export interface SettingsModalCallbacks {
   onChange: (settings: AudioAndDisplaySettings) => void;
+  onResetTutorials?: () => void;
   onClose?: () => void;
 }
 
@@ -43,6 +44,7 @@ export function createSettingsModal(
     shaderEnabled: true,
     shaderIntensity: 1,
     screenShakeIntensity: 1,
+    tutorialsEnabled: true,
   };
 
   const emitChange = (): void => {
@@ -153,7 +155,45 @@ export function createSettingsModal(
   });
   langRow.append(langLabel, langToggleBtn);
 
-  body.append(shaderRow, muteRow, langRow);
+  // Toggle row: Tutorial Cues On/Off
+  const tutorialRow = document.createElement('div');
+  tutorialRow.className = 'ch-settings-row';
+  const tutorialLabel = document.createElement('span');
+  tutorialLabel.className = 'ch-settings-label';
+  const tutorialToggleBtn = document.createElement('button');
+  tutorialToggleBtn.type = 'button';
+  tutorialToggleBtn.className = 'ch-btn ch-btn--compact';
+  tutorialToggleBtn.addEventListener('click', () => {
+    current = { ...current, tutorialsEnabled: !current.tutorialsEnabled };
+    renderValues();
+    emitChange();
+  });
+  tutorialRow.append(tutorialLabel, tutorialToggleBtn);
+
+  // Action row: Reset Tutorial Cues (keeps campaign progress intact)
+  const resetRow = document.createElement('div');
+  resetRow.className = 'ch-settings-row';
+  const resetLabel = document.createElement('span');
+  resetLabel.className = 'ch-settings-label';
+  const resetTutorialsBtn = document.createElement('button');
+  resetTutorialsBtn.type = 'button';
+  resetTutorialsBtn.className = 'ch-btn ch-btn--compact';
+  let resetFeedbackActive = false;
+  let resetFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+  resetTutorialsBtn.addEventListener('click', () => {
+    callbacks.onResetTutorials?.();
+    current = { ...current, tutorialsEnabled: true };
+    resetFeedbackActive = true;
+    renderValues();
+    if (resetFeedbackTimer !== null) clearTimeout(resetFeedbackTimer);
+    resetFeedbackTimer = setTimeout(() => {
+      resetFeedbackActive = false;
+      renderValues();
+    }, 1500);
+  });
+  resetRow.append(resetLabel, resetTutorialsBtn);
+
+  body.append(shaderRow, muteRow, langRow, tutorialRow, resetRow);
 
   const footer = document.createElement('div');
   footer.className = 'ch-modal-footer';
@@ -190,6 +230,14 @@ export function createSettingsModal(
       : t('settings.off');
     langLabel.textContent = t('menu.language');
     langToggleBtn.textContent = getLocale().toUpperCase();
+    tutorialLabel.textContent = t('settings.tutorialsToggle');
+    tutorialToggleBtn.textContent = current.tutorialsEnabled
+      ? t('settings.on')
+      : t('settings.off');
+    resetLabel.textContent = t('settings.resetTutorials');
+    resetTutorialsBtn.textContent = resetFeedbackActive
+      ? t('settings.tutorialsResetDone')
+      : t('settings.resetTutorialsBtn');
 
     for (const ref of sliderRefs) {
       ref.labelEl.textContent = t(ref.localeKey);
@@ -226,6 +274,10 @@ export function createSettingsModal(
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    if (resetFeedbackTimer !== null) {
+      clearTimeout(resetFeedbackTimer);
+      resetFeedbackTimer = null;
+    }
     unsubLocale();
     backdrop.remove();
   };

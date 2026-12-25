@@ -40,6 +40,16 @@ export interface HudLocalizedText {
   readonly params?: Record<string, string | number>;
 }
 
+export interface HudMicroCueView {
+  readonly lessonId: string;
+  readonly text: string;
+  readonly keyBadge?: string;
+  readonly anchor: 'reticle' | 'world' | 'quiver';
+  readonly screenX?: number;
+  readonly screenY?: number;
+  readonly accent: 'gold' | 'cyan' | 'paper';
+}
+
 export interface ArenaHud {
   update(snapshot: ArenaSnapshot, meta?: ArenaHudContextMeta): void;
   setVisible(visible: boolean): void;
@@ -50,6 +60,7 @@ export interface ArenaHud {
     localized?: HudLocalizedText | null,
   ): void;
   setUseExternalVictoryCard(enabled: boolean): void;
+  setMicroCue(cue: HudMicroCueView | null): void;
   onSelectNode(cb: (nodeId: number) => void): void;
   onSelectBow(cb: (bowId: BowId) => void): void;
   onRetry(cb: () => void): void;
@@ -557,6 +568,18 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   whisperEl.className = 'ch-whisper-subtitle';
   whisperEl.setAttribute('aria-live', 'polite');
 
+  // Diegetic world/reticle/quiver-anchored micro-cue (OnboardingDirector)
+  const microCueEl = document.createElement('div');
+  microCueEl.className = 'ch-micro-cue';
+  microCueEl.hidden = true;
+  microCueEl.setAttribute('aria-live', 'polite');
+  const microCueKey = document.createElement('kbd');
+  microCueKey.className = 'ch-micro-cue-key';
+  microCueKey.hidden = true;
+  const microCueText = document.createElement('span');
+  microCueText.className = 'ch-micro-cue-text';
+  microCueEl.append(microCueKey, microCueText);
+
   // Boss-only top-center gothic engraving bar (NEVER shown for regular crows)
   const bossBar = document.createElement('section');
   bossBar.className = 'ch-boss-bar';
@@ -598,6 +621,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     bossBar,
     topRight,
     whisperEl,
+    microCueEl,
     bottomLeft,
     bottomCenter,
     controlsHint,
@@ -1094,6 +1118,54 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     useExternalVictoryCard = enabled;
   };
 
+  let lastMicroCueKey = '';
+  const setMicroCue = (cue: HudMicroCueView | null): void => {
+    if (!cue) {
+      if (!microCueEl.hidden) {
+        microCueEl.hidden = true;
+        lastMicroCueKey = '';
+      }
+      return;
+    }
+    const sig = `${cue.lessonId}|${cue.text}|${cue.keyBadge ?? ''}|${cue.accent}|${cue.anchor}`;
+    if (sig !== lastMicroCueKey) {
+      lastMicroCueKey = sig;
+      microCueText.textContent = cue.text;
+      if (cue.keyBadge) {
+        microCueKey.textContent = cue.keyBadge;
+        microCueKey.hidden = false;
+      } else {
+        microCueKey.hidden = true;
+      }
+      microCueEl.classList.remove(
+        'ch-micro-cue--gold',
+        'ch-micro-cue--cyan',
+        'ch-micro-cue--paper',
+        'ch-micro-cue--quiver',
+      );
+      microCueEl.classList.add(`ch-micro-cue--${cue.accent}`);
+      if (cue.anchor === 'quiver') {
+        microCueEl.classList.add('ch-micro-cue--quiver');
+      }
+    }
+    if (cue.anchor === 'quiver') {
+      microCueEl.style.left = '';
+      microCueEl.style.top = '';
+      microCueEl.style.transform = '';
+    } else {
+      const w = typeof window !== 'undefined' ? window.innerWidth : 1280;
+      const h = typeof window !== 'undefined' ? window.innerHeight : 720;
+      const rawX = cue.screenX ?? w * 0.5;
+      const rawY = cue.screenY ?? h * 0.5;
+      const clampedX = Math.max(92, Math.min(w - 92, rawX));
+      const clampedY = Math.max(64, Math.min(h - 72, rawY));
+      microCueEl.style.left = '0px';
+      microCueEl.style.top = '0px';
+      microCueEl.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) translate(-50%, -100%)`;
+    }
+    microCueEl.hidden = false;
+  };
+
   return {
     update,
     setVisible,
@@ -1101,6 +1173,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     setUnlockedNodeIds,
     setDefeatDetails,
     setUseExternalVictoryCard,
+    setMicroCue,
     onSelectNode: (cb) => {
       selectNodeCb = cb;
     },

@@ -28,6 +28,9 @@ export interface AppShell {
   hasExistingSave(): boolean;
   getCampaignSnapshot(): CampaignSnapshot;
   getSettings(): AudioAndDisplaySettings;
+  getCompletedLessons(): readonly string[];
+  markLessonCompleted(lessonId: string): boolean;
+  resetTutorialLessons(): void;
   getSeenNotebookCount(): number;
   markNotebookSeen(): void;
   hasUnreadNotebookEntries(): boolean;
@@ -84,9 +87,38 @@ export function createAppShell(adapter: StorageAdapter): AppShell {
     saveData = saveManager.fromCampaignState(campaign.exportState(), {
       playerHabitMetrics: saveData.playerHabitMetrics,
       audioAndDisplaySettings: saveData.audioAndDisplaySettings,
+      completedLessons: saveData.completedLessons,
     });
     hasSave = true;
     return saveManager.save(saveData);
+  };
+
+  const getCompletedLessons = (): readonly string[] => [
+    ...saveData.completedLessons,
+  ];
+
+  const markLessonCompleted = (lessonId: string): boolean => {
+    if (!lessonId || saveData.completedLessons.includes(lessonId)) {
+      return false;
+    }
+    saveData = {
+      ...saveData,
+      completedLessons: [...saveData.completedLessons, lessonId],
+    };
+    saveManager.save(saveData);
+    return true;
+  };
+
+  const resetTutorialLessons = (): void => {
+    saveData = {
+      ...saveData,
+      completedLessons: [],
+      audioAndDisplaySettings: {
+        ...saveData.audioAndDisplaySettings,
+        tutorialsEnabled: true,
+      },
+    };
+    saveManager.save(saveData);
   };
 
   const startNewExpedition = (): CampaignSnapshot => {
@@ -97,6 +129,7 @@ export function createAppShell(adapter: StorageAdapter): AppShell {
     });
     saveData = saveManager.fromCampaignState(campaign.exportState(), {
       audioAndDisplaySettings: keepSettings,
+      completedLessons: [],
     });
     seenNotebookCount = 0;
     persist();
@@ -189,6 +222,9 @@ export function createAppShell(adapter: StorageAdapter): AppShell {
     hasExistingSave: () => hasSave,
     getCampaignSnapshot: () => campaign.getSnapshot(),
     getSettings: () => ({ ...saveData.audioAndDisplaySettings }),
+    getCompletedLessons,
+    markLessonCompleted,
+    resetTutorialLessons,
     getSeenNotebookCount: () => seenNotebookCount,
     markNotebookSeen: () => {
       seenNotebookCount = campaign.getSnapshot().discoveredNotebookEntries.length;

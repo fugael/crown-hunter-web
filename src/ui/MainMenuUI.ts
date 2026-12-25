@@ -84,6 +84,9 @@ export function createMainMenuUI(
   newGameBtn.addEventListener('click', () => {
     if (currentState.hasSave) {
       confirmBackdrop.hidden = false;
+      if (typeof confirmCancelBtn.focus === 'function') {
+        confirmCancelBtn.focus();
+      }
     } else {
       callbacks.onNewGame();
     }
@@ -180,9 +183,23 @@ export function createMainMenuUI(
     mistLayer.style.transform = `translate3d(${(-nx * 24).toFixed(1)}px, ${(-ny * 12).toFixed(1)}px, 0)`;
   };
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (!root.hidden && !confirmBackdrop.hidden && event.code === 'Escape') {
+    if (root.hidden) return;
+    if (!confirmBackdrop.hidden && event.code === 'Escape') {
       event.preventDefault();
       confirmBackdrop.hidden = true;
+      return;
+    }
+    if (
+      confirmBackdrop.hidden &&
+      event.code === 'Enter' &&
+      !(event.target instanceof HTMLElement && event.target.closest('button'))
+    ) {
+      event.preventDefault();
+      if (currentState.hasSave) {
+        callbacks.onContinue();
+      } else {
+        callbacks.onNewGame();
+      }
     }
   };
   window.addEventListener('pointermove', onPointerMove, { passive: true });
@@ -202,7 +219,12 @@ export function createMainMenuUI(
     confirmCancelBtn.textContent = t('menu.confirmCancel');
     versionEl.textContent = t('app.versionLabel', { version: ENGINE_VERSION });
 
+    continueBtn.hidden = !currentState.hasSave;
     continueBtn.disabled = !currentState.hasSave;
+    continueBtn.classList.toggle('ch-btn--gold', currentState.hasSave);
+    continueBtn.classList.toggle('ch-btn--primary-cta', currentState.hasSave);
+    newGameBtn.classList.toggle('ch-btn--gold', !currentState.hasSave);
+    newGameBtn.classList.toggle('ch-btn--primary-cta', !currentState.hasSave);
     ironBadge.textContent = currentState.unlockedIronQuiverMode
       ? t('menu.ironQuiverUnlocked')
       : t('menu.ironQuiverLocked');

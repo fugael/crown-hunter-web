@@ -7,6 +7,7 @@ import {
 } from './audio/ArenaAudioBridge';
 import type { AudioChannel } from './audio/AudioEngine';
 import { isValidSfxId } from './audio/SfxLibrary';
+import { createOnboardingDirector } from './core/onboarding/OnboardingDirector';
 import type { AudioAndDisplaySettings } from './core/save/SaveManager';
 import openingCutsceneRaw from './data/cutscenes/c01_opening.json';
 import act1EndCutsceneRaw from './data/cutscenes/c02_act1_end.json';
@@ -178,11 +179,34 @@ if (app && !isRigLabMode) {
         uVignetteStrength: 0.28 * saved.shaderIntensity,
       });
       controller?.setScreenShakeIntensity(saved.screenShakeIntensity);
+      onboardingDirector.setEnabled(saved.tutorialsEnabled);
     };
 
     let isArenaPaused = false;
     let isSandboxPreview = false;
     let launchedAsPreviewOnly = false;
+    let lastPointerX = typeof window !== 'undefined' ? window.innerWidth * 0.5 : 640;
+    let lastPointerY = typeof window !== 'undefined' ? window.innerHeight * 0.5 : 360;
+    const cueScreenOut = { x: 0, y: 0 };
+    const onboardingDirector = createOnboardingDirector({
+      completedLessons: shell.getCompletedLessons(),
+      tutorialsEnabled: shell.getSettings().tutorialsEnabled,
+      onLessonCompleted: (lessonId) => {
+        if (
+          shouldPersistArenaOutcome(
+            isSandboxPreview,
+            Boolean(controller?.isUnlockAllForPlaytest()),
+          )
+        ) {
+          shell.markLessonCompleted(lessonId);
+        }
+      },
+    });
+    const onTrackPointer = (event: PointerEvent): void => {
+      lastPointerX = event.clientX;
+      lastPointerY = event.clientY;
+    };
+    window.addEventListener('pointermove', onTrackPointer, { passive: true });
 
     const buildPreviewLaunchContext = (nodeId: number): ArenaLaunchContext => ({
       unlockedBows: nodeId >= 3 ? ['hunter', 'bone'] : ['hunter'],
@@ -202,6 +226,8 @@ if (app && !isRigLabMode) {
           isArenaPaused = false;
           pauseMenuUI?.close();
           hud?.setDefeatDetails(null);
+          hud?.setMicroCue(null);
+          onboardingDirector.beginNode(targetNodeId);
           controller?.retry(
             isSandboxPreview
               ? buildPreviewLaunchContext(targetNodeId)
@@ -298,6 +324,8 @@ if (app && !isRigLabMode) {
       shell.setScreen('arena');
       activeAudio.enterScene('arena');
       hud?.setDefeatDetails(null);
+      hud?.setMicroCue(null);
+      onboardingDirector.beginNode(nodeId);
       hud?.setUseExternalVictoryCard(!effectiveSandbox);
       hud?.setNodeSelectorVisible(effectiveSandbox);
       hud?.setUnlockedNodeIds(
@@ -400,12 +428,85 @@ if (app && !isRigLabMode) {
       onRetryRequested: (nodeId) => {
         retryActiveArena(nodeId);
       },
+      onOnboardingAction: (action) => {
+        onboardingDirector.recordAction(action);
+      },
       onSnapshot: (snapshot, meta) => {
         hud?.update(snapshot, meta);
         reticle?.update(
           snapshot,
           meta?.recoveryLockRatio ?? snapshot.recoveryLockRatio,
         );
+        if (
+          shell.getScreen() !== 'arena' ||
+          isArenaPaused ||
+          snapshot.outcome !== 'ongoing'
+        ) {
+          hud?.setMicroCue(null);
+          return;
+        }
+        const lanternHazard =
+          snapshot.hazards.find((h) => h.kind === 'lantern') ?? null;
+        const cue = onboardingDirector.step(1 / 60, {
+          nodeId: controller?.getCurrentNodeId() ?? 1,
+          elapsedSec: snapshot.elapsedSimTime,
+          isDrawing: snapshot.charge.isDrawing,
+          steelArrows: snapshot.quiver.steelArrows,
+          activeBowId: snapshot.activeBowId,
+          disruptorUnlocked: snapshot.disruptor.unlocked,
+          disruptorReady: snapshot.disruptor.ready,
+          crows: snapshot.crows.map((c) => ({
+            id: c.id,
+            x: c.x,
+            y: c.y,
+            aiState: c.aiState,
+            timeToImpactSec: c.timeToImpactSec,
+            embeddedCount: snapshot.embeddedCounts[c.id] ?? 0,
+          })),
+          funerals: snapshot.funerals.map((f) => ({ x: f.x, y: f.y })),
+          lantern: lanternHazard
+            ? {
+                x: lanternHazard.x,
+                y: lanternHazard.y,
+                triggered: lanternHazard.triggered,
+              }
+            : null,
+          boss: snapshot.boss
+            ? {
+                active: snapshot.boss.active,
+                isDeafened: snapshot.boss.isDeafened,
+                bellX: snapshot.boss.bellX,
+                bellY: snapshot.boss.bellY,
+              }
+            : null,
+        });
+        if (!cue) {
+          hud?.setMicroCue(null);
+          return;
+        }
+        let screenX: number | undefined;
+        let screenY: number | undefined;
+        if (cue.anchor === 'reticle') {
+          screenX = lastPointerX;
+          screenY = lastPointerY + 48;
+        } else if (
+          cue.anchor === 'world' &&
+          cue.worldX !== undefined &&
+          cue.worldY !== undefined &&
+          controller?.projectWorldToScreen(cue.worldX, cue.worldY, cueScreenOut)
+        ) {
+          screenX = cueScreenOut.x;
+          screenY = cueScreenOut.y;
+        }
+        hud?.setMicroCue({
+          lessonId: cue.lessonId,
+          text: t(cue.i18nKey as TranslationKey),
+          keyBadge: cue.keyBadge,
+          anchor: cue.anchor,
+          screenX,
+          screenY,
+          accent: cue.accent,
+        });
       },
       onOutcome: ({ nodeId, outcome }) => {
         if (shell.getScreen() !== 'arena') return;
@@ -639,6 +740,12 @@ if (app && !isRigLabMode) {
     settingsModal = createSettingsModal(stage, {
       onChange: (next) => {
         applyAudioAndDisplaySettings(next);
+      },
+      onResetTutorials: () => {
+        shell.resetTutorialLessons();
+        onboardingDirector.resetLessons();
+        onboardingDirector.setEnabled(true);
+        settingsModal?.syncSettings(shell.getSettings());
       },
     });
 
@@ -1019,6 +1126,7 @@ if (app && !isRigLabMode) {
         window.cancelAnimationFrame(rafId);
         window.removeEventListener('resize', onResize);
         window.removeEventListener('keydown', onGlobalKeyDown);
+        window.removeEventListener('pointermove', onTrackPointer);
         stage.removeEventListener('click', onUiButtonClick);
         stage.removeEventListener('pointerenter', onUiButtonHover, true);
         unsubLocale();

@@ -70,7 +70,42 @@ export function createPauseMenuUI(
   });
 
   nav.append(resumeBtn, settingsBtn, notebookBtn, mapBtn, menuBtn);
-  card.append(titleEl, nav);
+
+  // Compact 2-column Hunter Controls card (zero innerHTML, 1:1 TR/EN)
+  const controlsSection = document.createElement('div');
+  controlsSection.className = 'ch-controls-card';
+  const controlsTitle = document.createElement('h3');
+  controlsTitle.className = 'ch-controls-title';
+  const controlsGrid = document.createElement('div');
+  controlsGrid.className = 'ch-controls-grid';
+
+  const controlSpecs = [
+    { key: 'LMB', labelKey: 'controls.drawRelease' },
+    { key: 'Q', labelKey: 'controls.cancelDraw' },
+    { key: 'RMB', labelKey: 'controls.disruptor' },
+    { key: 'SPACE / SHIFT', labelKey: 'controls.focus' },
+    { key: '1 / 2 / 3', labelKey: 'controls.bows' },
+    { key: 'R', labelKey: 'controls.retry' },
+    { key: 'M', labelKey: 'controls.mute' },
+    { key: 'ESC', labelKey: 'controls.pause' },
+  ] as const;
+
+  const controlLabelRefs: { el: HTMLSpanElement; key: (typeof controlSpecs)[number]['labelKey'] }[] = [];
+  for (const spec of controlSpecs) {
+    const row = document.createElement('div');
+    row.className = 'ch-controls-row';
+    const kbd = document.createElement('kbd');
+    kbd.className = 'ch-controls-kbd';
+    kbd.textContent = spec.key;
+    const label = document.createElement('span');
+    label.className = 'ch-controls-label';
+    row.append(kbd, label);
+    controlsGrid.appendChild(row);
+    controlLabelRefs.push({ el: label, key: spec.labelKey });
+  }
+  controlsSection.append(controlsTitle, controlsGrid);
+
+  card.append(titleEl, nav, controlsSection);
   backdrop.append(card);
   container.appendChild(backdrop);
 
@@ -83,6 +118,10 @@ export function createPauseMenuUI(
     notebookBtn.textContent = t('pause.notebook');
     mapBtn.textContent = t('pause.returnMap');
     menuBtn.textContent = t('pause.mainMenu');
+    controlsTitle.textContent = t('controls.title');
+    for (const ref of controlLabelRefs) {
+      ref.el.textContent = t(ref.key);
+    }
   };
 
   const unsubLocale = subscribeLocale(renderLabels);

@@ -3,6 +3,7 @@ import {
   type CampaignSerializableState,
   createDefaultCampaignSerializableState,
 } from '../campaign/CampaignState';
+import { ACT1_NODE1_CORE_LESSONS } from '../onboarding/OnboardingDirector';
 
 export const CURRENT_SAVE_VERSION = 2;
 export const DEFAULT_SAVE_STORAGE_KEY = 'crown_hunter_save_v2';
@@ -32,6 +33,7 @@ export const AudioAndDisplaySettingsSchema = z.object({
   shaderEnabled: z.boolean(),
   shaderIntensity: z.number().min(0).max(1).default(1),
   screenShakeIntensity: z.number().min(0).max(1).default(1),
+  tutorialsEnabled: z.boolean().default(true),
 });
 
 export const StolenRelicStateSchema = z.object({
@@ -57,6 +59,7 @@ export const SaveDataSchema = z.object({
   corruptionLevel: z.number().min(0).max(1),
   audioAndDisplaySettings: AudioAndDisplaySettingsSchema,
   unlockedIronQuiverMode: z.boolean(),
+  completedLessons: z.array(z.string().min(1)).default([]),
 });
 
 export type PlayerHabitMetrics = z.infer<typeof PlayerHabitMetricsSchema>;
@@ -87,6 +90,7 @@ export interface SaveManager {
     overrides?: {
       playerHabitMetrics?: Partial<PlayerHabitMetrics>;
       audioAndDisplaySettings?: Partial<AudioAndDisplaySettings>;
+      completedLessons?: readonly string[];
     },
   ): SaveData;
 }
@@ -126,8 +130,10 @@ export function createDefaultSaveData(): SaveData {
       shaderEnabled: true,
       shaderIntensity: 1,
       screenShakeIntensity: 1,
+      tutorialsEnabled: true,
     },
     unlockedIronQuiverMode: campaign.unlockedIronQuiverMode,
+    completedLessons: [],
   };
 }
 
@@ -185,6 +191,10 @@ function sanitizeLoadedSaveData(data: SaveData): SaveData {
   );
 
   const discoveredNotebookEntries = dedupeList(data.discoveredNotebookEntries);
+  let completedLessons = dedupeList(data.completedLessons);
+  if (completedLessons.length === 0 && clearedNodeIds.includes(1)) {
+    completedLessons = [...ACT1_NODE1_CORE_LESSONS];
+  }
 
   return {
     ...data,
@@ -196,6 +206,7 @@ function sanitizeLoadedSaveData(data: SaveData): SaveData {
     equippedRelicIds,
     upgradedRelicIds,
     discoveredNotebookEntries,
+    completedLessons,
   };
 }
 
@@ -401,6 +412,7 @@ export function createSaveManager(
     overrides?: {
       playerHabitMetrics?: Partial<PlayerHabitMetrics>;
       audioAndDisplaySettings?: Partial<AudioAndDisplaySettings>;
+      completedLessons?: readonly string[];
     },
   ): SaveData => {
     const defaults = createDefaultSaveData();
@@ -423,6 +435,9 @@ export function createSaveManager(
       yarimSesAffinity: campaign.yarimSesAffinity,
       corruptionLevel: campaign.corruptionLevel,
       unlockedIronQuiverMode: campaign.unlockedIronQuiverMode,
+      completedLessons: overrides?.completedLessons
+        ? [...overrides.completedLessons]
+        : [],
       playerHabitMetrics: {
         ...defaults.playerHabitMetrics,
         ...(overrides?.playerHabitMetrics ?? {}),

@@ -13,60 +13,60 @@
       "asset": "/assets/sprites/platform-000.png",
       "zDepth": -8,
       "opacity": 0.9,
-      "durationSec": 0.8
+      "durationSec": 0.4
     },
     {
       "type": "showLayer",
       "asset": "/assets/sprites/lore-000.png",
       "zDepth": -4,
       "opacity": 0.92,
-      "durationSec": 0.6
+      "durationSec": 0.3
     },
     {
       "type": "inkReveal",
       "maskCenterX": 0.5,
       "maskCenterY": 0.52,
-      "durationSec": 2.4
+      "durationSec": 1.6
     },
     {
       "type": "showSubtitle",
       "i18nKey": "c01.awakening",
       "style": "narrator",
-      "durationSec": 5.5
+      "durationSec": 2.6
     },
     {
       "type": "showSubtitle",
       "i18nKey": "c01.decree",
       "style": "notebook",
-      "durationSec": 6.5
+      "durationSec": 3.0
     },
     {
       "type": "showLayer",
       "asset": "/assets/sprites/menu-000.png",
       "zDepth": -10,
       "opacity": 0.94,
-      "durationSec": 1.2
+      "durationSec": 0.6
     },
     {
       "type": "showLayer",
       "asset": "/assets/sprites/lore-000.png",
       "zDepth": -4,
       "opacity": 0.0,
-      "durationSec": 0.8
+      "durationSec": 0.4
     },
     {
       "type": "tweenCamera",
       "x": 0.04,
       "y": -0.05,
       "z": 1.12,
-      "durationSec": 7.0,
+      "durationSec": 2.2,
       "easing": "easeInOut"
     },
     {
       "type": "showSubtitle",
       "i18nKey": "c01.threeShadows",
       "style": "narrator",
-      "durationSec": 5.5
+      "durationSec": 2.4
     },
     {
       "type": "playVoice",
@@ -75,13 +75,13 @@
       "semitoneShift": 2.2,
       "syllables": [0.24, 0.3],
       "i18nKey": "c01.crowWhisper",
-      "durationSec": 4.2
+      "durationSec": 2.2
     },
     {
       "type": "showSubtitle",
       "i18nKey": "c01.drawCliff",
       "style": "whisper",
-      "durationSec": 4.5
+      "durationSec": 1.8
     },
     {
       "type": "playSfx",

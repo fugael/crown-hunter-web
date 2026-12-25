@@ -10,6 +10,7 @@ import {
   createArenaSimulation,
 } from '../core/ArenaSimulation';
 import { DEFAULT_GRAVITY } from '../core/ballistics/BallisticsEngine';
+import type { OnboardingAction } from '../core/onboarding/OnboardingDirector';
 import type { EmbeddedArrowRecord } from '../core/combat/EmbeddedArrowSystem';
 import type { ArenaHazard } from '../core/combat/EnvironmentHazardSystem';
 import {
@@ -139,6 +140,7 @@ export interface ArenaControllerOptions {
   onOutcome?: (event: { nodeId: number; outcome: 'victory' | 'defeat' }) => void;
   onRelicRecovered?: (relicId: string) => void;
   onRetryRequested?: (nodeId: number) => void;
+  onOnboardingAction?: (action: OnboardingAction) => void;
 }
 
 export function canTriggerRetryKey(outcome: string, paused: boolean): boolean {
@@ -162,6 +164,11 @@ export interface ArenaController {
   setScreenShakeIntensity(scale: number): void;
   setUnlockAllForPlaytest(enabled: boolean): void;
   isUnlockAllForPlaytest(): boolean;
+  projectWorldToScreen(
+    worldX: number,
+    worldY: number,
+    out: { x: number; y: number },
+  ): boolean;
   retry(context?: ArenaLaunchContext): void;
   dispose(): void;
 }
@@ -506,6 +513,8 @@ export function createArenaController(
   const liveArrowIdsSet = new Set<number>();
   const tmpAimPivot = new THREE.Vector3();
   const tmpMuzzle = new THREE.Vector3();
+  const tmpProjVec = new THREE.Vector3();
+  let lastFocusActiveForOnboarding = false;
 
   const clearCrowRigs = (): void => {
     for (const rig of crowRigs.values()) {
@@ -643,6 +652,14 @@ export function createArenaController(
 
     simUnsubscribes.push(
       sim.events.on('arrow:fired', (e) => {
+        if (e.quality === 'weak') {
+          options.onOnboardingAction?.('weak_tap');
+        } else {
+          options.onOnboardingAction?.('valid_shot');
+          if (e.quality === 'sweet_spot') {
+            options.onOnboardingAction?.('sweet_spot_shot');
+          }
+        }
         firedArrowMeta.set(e.arrowId, {
           bowId: e.bowId,
           material: e.material,
@@ -671,6 +688,7 @@ export function createArenaController(
         const crowRig = crowRigs.get(e.targetId);
 
         if (e.ricocheted) {
+          options.onOnboardingAction?.('armor_ricochet');
           vfxPool.spawnResistantSpark(pos.x, pos.y);
           crowRig?.triggerHitFlinch(0.35);
           shakeIntensity = Math.max(shakeIntensity, 0.08);
@@ -683,6 +701,7 @@ export function createArenaController(
             bSnap?.isDeafened || bSnap?.isParryStaggered || e.isCrit,
           );
           if (!isBossExposed) {
+            options.onOnboardingAction?.('boss_resisted_hit');
             vfxPool.spawnResistantSpark(pos.x, pos.y);
             blindBellRig?.triggerResistantHitShudder();
             shakeIntensity = Math.max(shakeIntensity, 0.045);
@@ -698,7 +717,11 @@ export function createArenaController(
           return;
         }
 
+        if (e.zone === 'head') {
+          options.onOnboardingAction?.('headshot');
+        }
         if (e.armorBroken) {
+          options.onOnboardingAction?.('armor_broken');
           vfxPool.spawnArmorShatter(pos.x, pos.y);
         } else {
           vfxPool.spawnHitBurst(pos.x, pos.y, {
@@ -737,6 +760,7 @@ export function createArenaController(
           crowRigs.get(e.primaryTargetId)?.triggerHitFlash(ICE_CYAN_HEX, 0.11);
         }
         if (e.triggeredPinShatter) {
+          options.onOnboardingAction?.('pin_shatter');
           vfxPool.spawnShockwave(pos.x, pos.y, 3.5, ICE_CYAN_HEX);
           flashFramesRemaining = Math.max(flashFramesRemaining, 2);
           shakeIntensity = Math.max(shakeIntensity, 0.28);
@@ -750,6 +774,7 @@ export function createArenaController(
     simUnsubscribes.push(
       sim.events.on('hazard:triggered', (e) => {
         if (e.kind === 'lantern') {
+          options.onOnboardingAction?.('lantern_triggered');
           vfxPool.spawnShockwave(e.x, e.y, 3.5, OLD_GOLD_HEX);
           vfxPool.spawnLanternSmokeCloud(e.x, e.y, 4.0);
           shakeIntensity = Math.max(shakeIntensity, 0.22);
@@ -763,6 +788,7 @@ export function createArenaController(
 
     simUnsubscribes.push(
       sim.events.on('parry:triggered', (e) => {
+        options.onOnboardingAction?.('parry');
         const pos = resolveHitPosition(
           e.threatId,
           hunterOriginX + currentFacingX * 1.4,
@@ -776,6 +802,7 @@ export function createArenaController(
 
     simUnsubscribes.push(
       sim.events.on('crow:died', (e) => {
+        options.onOnboardingAction?.('arrow_refund');
         const pos = lastCrowPositions.get(e.crowId) ?? { x: 0, y: 2.0 };
         const facingX = crowFacingMap.get(e.crowId) ?? -1;
         // Tumble Death Arc: crow spins downward shedding feathers & ink-wash puffs
@@ -844,6 +871,7 @@ export function createArenaController(
 
     simUnsubscribes.push(
       sim.events.on('boss:deafened', (e) => {
+        options.onOnboardingAction?.('boss_deafened');
         blindBellRig?.triggerHitFlash(ICE_CYAN_HEX, 0.14);
         vfxPool.spawnShockwave(e.x, e.y, 4.5, ICE_CYAN_HEX);
         vfxPool.spawnSparks(e.x, e.y, 16, OLD_GOLD_HEX);
@@ -1022,7 +1050,9 @@ export function createArenaController(
   };
 
   const selectBow = (bowId: BowId): void => {
-    simulation?.selectBow(bowId);
+    if (simulation?.selectBow(bowId) && bowId === 'bone') {
+      options.onOnboardingAction?.('bone_selected');
+    }
   };
 
   const cycleBow = (direction: 1 | -1): void => {
@@ -1182,6 +1212,10 @@ export function createArenaController(
     syncShotOriginFromMuzzle();
     simulation.advanceFrame(safeDt);
     const snapshot = simulation.getSnapshot();
+    if (snapshot.focusAndParry.focusActive && !lastFocusActiveForOnboarding) {
+      options.onOnboardingAction?.('focus_used');
+    }
+    lastFocusActiveForOnboarding = snapshot.focusAndParry.focusActive;
 
     // Update Archer rig with diegetic bow & steel/twig arrow state
     if (archerRig) {
@@ -1386,6 +1420,24 @@ export function createArenaController(
     atlasLoader.dispose();
   };
 
+  const projectWorldToScreen = (
+    worldX: number,
+    worldY: number,
+    out: { x: number; y: number },
+  ): boolean => {
+    if (disposed) return false;
+    const rect = diorama.renderer.domElement.getBoundingClientRect();
+    const width = rect.width || (typeof window !== 'undefined' ? window.innerWidth : 1280);
+    const height = rect.height || (typeof window !== 'undefined' ? window.innerHeight : 720);
+    if (width <= 0 || height <= 0) return false;
+    tmpProjVec.set(worldX, worldY, 0);
+    tmpProjVec.project(diorama.camera);
+    if (tmpProjVec.z < -1 || tmpProjVec.z > 1) return false;
+    out.x = rect.left + (tmpProjVec.x * 0.5 + 0.5) * width;
+    out.y = rect.top + (-tmpProjVec.y * 0.5 + 0.5) * height;
+    return true;
+  };
+
   return {
     start,
     update,
@@ -1414,6 +1466,7 @@ export function createArenaController(
       buildSimulation(currentNodeId, currentLaunchContext);
     },
     isUnlockAllForPlaytest: () => unlockAllForPlaytest,
+    projectWorldToScreen,
     retry,
     dispose,
   };
