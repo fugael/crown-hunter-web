@@ -334,27 +334,27 @@ describe('Paket D-1b: Slow Sniper Archery Profile, Hover Pauses, Q Let-Down & Cu
     expect(headwind.tipLocalX).toBeLessThan(calm.tipLocalX);
   });
 
-  it('keeps Act I Nodes 1-3 calm (8/12/13 crows, breather delays, >= 1.5s intervals) and leaves Node 4 untouched', () => {
+  it('preserves Act I escalation counts (8/15/14 crows, breathers, >= 1.2s intervals) and leaves Node 4 untouched', () => {
     const n1 = encountersConfig.encounters.find((e) => e.nodeId === 1)!;
     const n2 = encountersConfig.encounters.find((e) => e.nodeId === 2)!;
     const n3 = encountersConfig.encounters.find((e) => e.nodeId === 3)!;
     const n4 = encountersConfig.encounters.find((e) => e.nodeId === 4)!;
 
     expect(totalCrowsInEncounter(n1)).toBe(8);
-    expect(totalCrowsInEncounter(n2)).toBe(12);
-    expect(totalCrowsInEncounter(n3)).toBe(13);
+    expect(totalCrowsInEncounter(n2)).toBe(15);
+    expect(totalCrowsInEncounter(n3)).toBe(14);
 
     for (let w = 1; w < n1.waves.length; w++) {
       expect(n1.waves[w]!.delaySec).toBeGreaterThanOrEqual(2.2);
     }
     for (const enc of [n2, n3]) {
-      expect(enc.waves[1]!.delaySec).toBeGreaterThanOrEqual(3.0);
-      expect(enc.waves[2]!.delaySec).toBeGreaterThanOrEqual(3.0);
+      expect(enc.waves[1]!.delaySec).toBeGreaterThanOrEqual(2.0);
+      expect(enc.waves[2]!.delaySec).toBeGreaterThanOrEqual(2.0);
     }
     for (const enc of [n1, n2, n3]) {
       for (const w of enc.waves) {
         for (const s of w.spawns) {
-          expect(s.intervalSec).toBeGreaterThanOrEqual(1.5);
+          expect(s.intervalSec).toBeGreaterThanOrEqual(enc.nodeId === 1 ? 1.5 : 1.2);
         }
       }
     }

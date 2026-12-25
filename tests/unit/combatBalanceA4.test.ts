@@ -51,12 +51,12 @@ describe('Paket A-4: Act I Nodes 1-3 Wave Cadence & Staggered Attack Token Rhyth
     expect(n2.waves).toHaveLength(3);
     expect(n2.maxActiveTokens).toBe(2);
     expect(n2.mirrorHorizontal).toBe(false);
-    expect(totalCrowsInEncounter(n2)).toBe(12);
+    expect(totalCrowsInEncounter(n2)).toBe(15);
 
     expect(n3.waves).toHaveLength(3);
     expect(n3.maxActiveTokens).toBe(2);
     expect(n3.mirrorHorizontal).toBe(true);
-    expect(totalCrowsInEncounter(n3)).toBe(13);
+    expect(totalCrowsInEncounter(n3)).toBe(14);
     expect(countByCrowId(n3, 'armored')).toBe(4);
 
     // Node 4 Boss I stays untouched

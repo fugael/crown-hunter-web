@@ -59,8 +59,8 @@ describe('Paket D-4: Node 1 4-Beat Kishotenketsu & Protected 0.20x Parry Showcas
       { crowId: 'scout', count: 2, intervalSec: 1.5 },
     ]);
 
-    expect(countTotal(n2)).toBe(12);
-    expect(countTotal(n3)).toBe(13);
+    expect(countTotal(n2)).toBe(15);
+    expect(countTotal(n3)).toBe(14);
     expect(n4.bossId).toBe('blind_bell');
     expect(countTotal(n4)).toBe(3);
   });

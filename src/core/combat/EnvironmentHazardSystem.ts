@@ -97,6 +97,7 @@ export interface EnvironmentHazardOptions {
   rng: SeededRng;
   hazards?: readonly Omit<ArenaHazard, 'triggered'>[];
   gustForce?: number;
+  calmDurationSec?: number;
   lanternFogClearSec?: number;
 }
 
@@ -139,6 +140,10 @@ export function createEnvironmentHazardSystem(
     options.gustForce ?? DEFAULT_WIND_GUST_FORCE,
     'gustForce',
   );
+  const calmDurationSec = assertPositiveFinite(
+    options.calmDurationSec ?? DEFAULT_WIND_CALM_DURATION_SEC,
+    'calmDurationSec',
+  );
   let lanternFogClearSec = assertPositiveFinite(
     options.lanternFogClearSec ?? LANTERN_FOG_CLEAR_SEC,
     'lanternFogClearSec',
@@ -155,7 +160,7 @@ export function createEnvironmentHazardSystem(
   }));
 
   let phase: WindPhase = windEnabled ? 'calm' : 'disabled';
-  let phaseRemainingSec = windEnabled ? DEFAULT_WIND_CALM_DURATION_SEC : 0;
+  let phaseRemainingSec = windEnabled ? calmDurationSec : 0;
   let upcomingDirection: 1 | -1 = 1;
   let currentForce = DEFAULT_WIND_BASE_FORCE;
   let fogClearRemainingSec = 0;
@@ -188,7 +193,7 @@ export function createEnvironmentHazardSystem(
       currentForce = upcomingDirection * gustForce;
     } else {
       phase = 'calm';
-      phaseRemainingSec = DEFAULT_WIND_CALM_DURATION_SEC;
+      phaseRemainingSec = calmDurationSec;
       currentForce = DEFAULT_WIND_BASE_FORCE;
     }
   };
@@ -310,7 +315,7 @@ export function createEnvironmentHazardSystem(
 
   const reset = (): void => {
     phase = windEnabled ? 'calm' : 'disabled';
-    phaseRemainingSec = windEnabled ? DEFAULT_WIND_CALM_DURATION_SEC : 0;
+    phaseRemainingSec = windEnabled ? calmDurationSec : 0;
     upcomingDirection = 1;
     currentForce = DEFAULT_WIND_BASE_FORCE;
     fogClearRemainingSec = 0;

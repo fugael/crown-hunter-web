@@ -353,6 +353,82 @@ export interface InvisibleMercyModifiers {
   readonly extraArrowRefundOnKill: boolean;
 }
 
+export interface NodePacingProfile {
+  readonly orbitGraceSec: number;
+  readonly telegraphSec: number;
+  readonly diveDurationSec: number;
+  readonly globalCooldownSec: number;
+  readonly grantStaggerSec: number;
+  readonly postReleaseLockoutSec: number;
+  readonly maxRemainingToAdvanceWave: number;
+  readonly windGustForce: number;
+  readonly windCalmDurationSec: number;
+  readonly shriekerFirstCrySec: number;
+  readonly scoutBaseFeintChance: number;
+}
+
+export function computeNodePacingProfile(nodeId: number): NodePacingProfile {
+  if (nodeId <= 1) {
+    return {
+      orbitGraceSec: 2.8,
+      telegraphSec: 1.45,
+      diveDurationSec: 3.7,
+      globalCooldownSec: 2.5,
+      grantStaggerSec: 1.5,
+      postReleaseLockoutSec: 3.4,
+      maxRemainingToAdvanceWave: 0,
+      windGustForce: 4.5,
+      windCalmDurationSec: 4.0,
+      shriekerFirstCrySec: 4.5,
+      scoutBaseFeintChance: 0.25,
+    };
+  }
+  if (nodeId === 2) {
+    return {
+      orbitGraceSec: 1.8,
+      telegraphSec: 1.2,
+      diveDurationSec: 3.0,
+      globalCooldownSec: 1.75,
+      grantStaggerSec: 1.05,
+      postReleaseLockoutSec: 2.6,
+      maxRemainingToAdvanceWave: 1,
+      windGustForce: 5.8,
+      windCalmDurationSec: 2.6,
+      shriekerFirstCrySec: 2.8,
+      scoutBaseFeintChance: 0.34,
+    };
+  }
+  if (nodeId === 3) {
+    return {
+      orbitGraceSec: 1.55,
+      telegraphSec: 1.12,
+      diveDurationSec: 2.8,
+      globalCooldownSec: 1.55,
+      grantStaggerSec: 0.95,
+      postReleaseLockoutSec: 2.4,
+      maxRemainingToAdvanceWave: 1,
+      windGustForce: 6.4,
+      windCalmDurationSec: 2.3,
+      shriekerFirstCrySec: 2.6,
+      scoutBaseFeintChance: 0.38,
+    };
+  }
+  // Keep Node 4+ (Boss I) minion/wind pacing untouched
+  return {
+    orbitGraceSec: DEFAULT_INITIAL_ORBIT_GRACE_SEC,
+    telegraphSec: DEFAULT_DIVE_TELEGRAPH_SEC,
+    diveDurationSec: DEFAULT_DIVE_DURATION_SEC,
+    globalCooldownSec: 2.8,
+    grantStaggerSec: 1.6,
+    postReleaseLockoutSec: 3.8,
+    maxRemainingToAdvanceWave: 1,
+    windGustForce: 4.5,
+    windCalmDurationSec: 4.0,
+    shriekerFirstCrySec: 6.0,
+    scoutBaseFeintChance: 0.25,
+  };
+}
+
 export function computeNodeHoverPauseRange(
   nodeId: number,
   archetypeId: CrowId,
@@ -438,18 +514,19 @@ export function createArenaSimulation(
     ? { x: options.hunterOrigin.x, y: options.hunterOrigin.y }
     : { ...DEFAULT_HUNTER_ORIGIN };
   const shotOrigin: Vec2 = { x: hunterOrigin.x, y: hunterOrigin.y };
+  const nodePacing = computeNodePacingProfile(encounter.nodeId);
   const mercy = encounter.bossId
     ? computeInvisibleMercyModifiers(0)
     : computeInvisibleMercyModifiers(options.consecutiveNodeLosses ?? 0);
-  const diveTelegraphSec = options.diveTelegraphSec ?? DEFAULT_DIVE_TELEGRAPH_SEC;
+  const diveTelegraphSec = options.diveTelegraphSec ?? nodePacing.telegraphSec;
   const diveDurationSec =
-    (options.diveDurationSec ?? DEFAULT_DIVE_DURATION_SEC) *
+    (options.diveDurationSec ?? nodePacing.diveDurationSec) *
     mercy.diveDurationMultiplier;
   const baseInitialOrbitGraceSec =
     options.initialOrbitGraceSec ??
     (options.diveTelegraphSec !== undefined && options.diveTelegraphSec < 0.2
       ? 0
-      : DEFAULT_INITIAL_ORBIT_GRACE_SEC);
+      : nodePacing.orbitGraceSec);
   const initialOrbitGraceSec =
     options.initialOrbitGraceSec === undefined && baseInitialOrbitGraceSec > 0
       ? baseInitialOrbitGraceSec + mercy.extraOrbitGraceSec
@@ -518,10 +595,15 @@ export function createArenaSimulation(
     windEnabled: encounter.windEnabled,
     rng,
     hazards: resolvedHazards,
+    gustForce: nodePacing.windGustForce,
+    calmDurationSec: nodePacing.windCalmDurationSec,
     lanternFogClearSec: activeRelicModifiers.lanternFogClearSec,
   });
   const tokenCoordinator = createAttackTokenCoordinator({
     maxActiveTokens: encounter.maxActiveTokens,
+    globalDiveCooldownSec: nodePacing.globalCooldownSec,
+    grantStaggerSec: nodePacing.grantStaggerSec,
+    postReleaseLockoutSec: nodePacing.postReleaseLockoutSec,
   });
   const crowSystem = createCrowArchetypeSystem(options.crowsConfig);
   const specialBehaviors = createSpecialCrowBehaviors();
@@ -531,7 +613,7 @@ export function createArenaSimulation(
   });
   const flockMemory = createFlockMemorySystem();
   const waveManager = createWaveEncounterManager(encounter, {
-    maxRemainingToAdvanceWave: encounter.nodeId <= 2 ? 0 : 1,
+    maxRemainingToAdvanceWave: nodePacing.maxRemainingToAdvanceWave,
   });
   const blindBellBoss: BlindBellBoss | null =
     encounter.bossId === 'blind_bell'
@@ -673,7 +755,7 @@ export function createArenaSimulation(
       crowOrbitGraceRemaining.set(crowId, initialOrbitGraceSec);
     }
     if (archetypeId === 'shrieker') {
-      specialBehaviors.registerShrieker(crowId);
+      specialBehaviors.registerShrieker(crowId, nodePacing.shriekerFirstCrySec);
     }
     if (
       archetypeId === 'thief' &&
@@ -1315,7 +1397,12 @@ export function createArenaSimulation(
           const profile = crowSystem.getProfile(crow.archetypeId);
           const willFeint =
             profile.canFeint &&
-            rng.chance(Math.min(0.65, 0.25 + adaptation.extraFeintChance));
+            rng.chance(
+              Math.min(
+                0.65,
+                nodePacing.scoutBaseFeintChance + adaptation.extraFeintChance,
+              ),
+            );
           crowFeintFlags.set(crow.id, willFeint);
 
           const startPos = crowPositions.get(crow.id) ?? { x: crow.x, y: crow.y };

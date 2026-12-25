@@ -51,8 +51,8 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
     expect(PARRY_WINDOW_SEC).toBe(0.4);
   });
 
-  it('strictly gates Node 1 and Node 2 waves until 0 crows remain before starting Wave 2 breather', () => {
-    for (const nodeId of [1, 2] as const) {
+  it('strictly gates Node 1 waves until 0 crows remain before starting Wave 2 breather', () => {
+    for (const nodeId of [1] as const) {
       const enc = encountersConfig.encounters.find((e) => e.nodeId === nodeId)!;
       const singleWaveEnc: EncounterProfile = {
         ...enc,
@@ -124,10 +124,12 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
       for (let w = 0; w < enc.waves.length; w++) {
         const wave = enc.waves[w]!;
         if (w >= 1) {
-          expect(wave.delaySec).toBeGreaterThanOrEqual(nodeId === 1 ? 2.2 : 3.0);
+          expect(wave.delaySec).toBeGreaterThanOrEqual(2.0);
         }
         for (const group of wave.spawns) {
-          expect(group.intervalSec).toBeGreaterThanOrEqual(1.5);
+          expect(group.intervalSec).toBeGreaterThanOrEqual(
+            nodeId === 1 ? 1.5 : 1.2,
+          );
         }
       }
     }
