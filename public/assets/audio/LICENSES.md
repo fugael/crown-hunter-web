@@ -1,7 +1,9 @@
 # Crown Hunter — Real Acoustic Foley & Ambience License Catalog (CC0 / Public Domain)
 
 All audio assets in `public/assets/audio/` are **100% real recorded CC0 1.0 / Public Domain** acoustic recordings,
-trimmed, loudness-normalized (`~ -14 LUFS`), and encoded to Ogg Vorbis (`44.1 kHz`) via FFmpeg.
+remastered via `scripts/remasterAudioComfort.py` (FFmpeg `imageio-ffmpeg` + `numpy`) for ear comfort:
+true-peak guarded (`<= -1.4 dBFS`), click-free edge fades, 2–5 kHz harshness softened, and prime-length
+stereo equal-power seamless ambience loops (`wind_cliff_loop ~22.65s`, `dark_drone_loop ~18.65s`, `campfire_loop ~16.65s`).
 Zero synthetic oscillator SFX or robotic formant synthesis is used.
 
 | Asset Path | Size | Role | Source Pack | License & URL |

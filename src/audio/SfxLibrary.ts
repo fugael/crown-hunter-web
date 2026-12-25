@@ -80,8 +80,8 @@ interface SfxMixProfile extends PolyphonyOptions {
 }
 
 const SFX_PROFILES: Readonly<Record<SfxId, SfxMixProfile>> = {
-  sweet_spot_chime: { maxConcurrent: 1, cooldownMs: 120, autoReleaseMs: 420, baseVolume: 0.42, reverbSend: 0.22, pitchJitter: 0.03 },
-  overdraw_strain: { maxConcurrent: 1, cooldownMs: 420, autoReleaseMs: 360, baseVolume: 0.5, reverbSend: 0.14, pitchJitter: 0.06 },
+  sweet_spot_chime: { maxConcurrent: 1, cooldownMs: 140, autoReleaseMs: 420, baseVolume: 0.52, reverbSend: 0.2, pitchJitter: 0.03 },
+  overdraw_strain: { maxConcurrent: 1, cooldownMs: 480, autoReleaseMs: 360, baseVolume: 0.42, reverbSend: 0.14, pitchJitter: 0.06 },
   bow_release_hunter: { maxConcurrent: 3, cooldownMs: 45, autoReleaseMs: 360, baseVolume: 0.78, reverbSend: 0.16, pitchJitter: 0.08 },
   bow_release_willow: { maxConcurrent: 4, cooldownMs: 35, autoReleaseMs: 300, baseVolume: 0.7, reverbSend: 0.14, pitchJitter: 0.08 },
   bow_release_bone: { maxConcurrent: 2, cooldownMs: 65, autoReleaseMs: 520, baseVolume: 0.92, reverbSend: 0.2, pitchJitter: 0.07 },
@@ -89,7 +89,7 @@ const SFX_PROFILES: Readonly<Record<SfxId, SfxMixProfile>> = {
   twig_release: { maxConcurrent: 3, cooldownMs: 45, autoReleaseMs: 320, baseVolume: 0.64, reverbSend: 0.14, pitchJitter: 0.08 },
   arrow_hit_body: { maxConcurrent: 5, cooldownMs: 25, autoReleaseMs: 350, baseVolume: 0.82, reverbSend: 0.18, pitchJitter: 0.08 },
   arrow_hit_head: { maxConcurrent: 4, cooldownMs: 25, autoReleaseMs: 400, baseVolume: 0.92, reverbSend: 0.2, pitchJitter: 0.08 },
-  arrow_ricochet: { maxConcurrent: 4, cooldownMs: 30, autoReleaseMs: 400, baseVolume: 0.76, reverbSend: 0.22, pitchJitter: 0.08 },
+  arrow_ricochet: { maxConcurrent: 4, cooldownMs: 35, autoReleaseMs: 400, baseVolume: 0.64, reverbSend: 0.2, pitchJitter: 0.08 },
   armor_break: { maxConcurrent: 3, cooldownMs: 45, autoReleaseMs: 520, baseVolume: 0.9, reverbSend: 0.22, pitchJitter: 0.08 },
   disruptor_fire: { maxConcurrent: 2, cooldownMs: 80, autoReleaseMs: 380, baseVolume: 0.72, reverbSend: 0.18, pitchJitter: 0.06 },
   disruptor_hit: { maxConcurrent: 3, cooldownMs: 30, autoReleaseMs: 420, baseVolume: 0.82, reverbSend: 0.22, pitchJitter: 0.08 },
@@ -97,8 +97,8 @@ const SFX_PROFILES: Readonly<Record<SfxId, SfxMixProfile>> = {
   parry_trigger: { maxConcurrent: 1, cooldownMs: 100, autoReleaseMs: 620, baseVolume: 0.94, reverbSend: 0.22, pitchJitter: 0.05 },
   hazard_lantern: { maxConcurrent: 2, cooldownMs: 80, autoReleaseMs: 820, baseVolume: 0.9, reverbSend: 0.22, pitchJitter: 0.06 },
   hazard_rock: { maxConcurrent: 2, cooldownMs: 80, autoReleaseMs: 820, baseVolume: 0.92, reverbSend: 0.22, pitchJitter: 0.06 },
-  crow_wing_flap: { maxConcurrent: 4, cooldownMs: 85, autoReleaseMs: 420, baseVolume: 0.45, reverbSend: 0.2, pitchJitter: 0.08 },
-  crow_dive_telegraph: { maxConcurrent: 2, cooldownMs: 160, autoReleaseMs: 620, baseVolume: 0.62, reverbSend: 0.22, pitchJitter: 0.08 },
+  crow_wing_flap: { maxConcurrent: 3, cooldownMs: 180, autoReleaseMs: 420, baseVolume: 0.28, reverbSend: 0.22, pitchJitter: 0.14 },
+  crow_dive_telegraph: { maxConcurrent: 2, cooldownMs: 180, autoReleaseMs: 620, baseVolume: 0.62, reverbSend: 0.22, pitchJitter: 0.08 },
   hunter_damage: { maxConcurrent: 1, cooldownMs: 120, autoReleaseMs: 550, baseVolume: 0.88, reverbSend: 0.14, pitchJitter: 0.06 },
   hunter_death: { maxConcurrent: 1, cooldownMs: 300, autoReleaseMs: 1600, baseVolume: 0.88, reverbSend: 0.26, pitchJitter: 0.02 },
   victory_toll: { maxConcurrent: 1, cooldownMs: 300, autoReleaseMs: 1800, baseVolume: 0.84, reverbSend: 0.28, pitchJitter: 0.02 },
@@ -107,8 +107,8 @@ const SFX_PROFILES: Readonly<Record<SfxId, SfxMixProfile>> = {
   boss_sound_lock: { maxConcurrent: 2, cooldownMs: 180, autoReleaseMs: 560, baseVolume: 0.78, reverbSend: 0.22, pitchJitter: 0.06 },
   ui_page_turn: { maxConcurrent: 2, cooldownMs: 60, autoReleaseMs: 420, baseVolume: 0.64, reverbSend: 0.04, pitchJitter: 0.06 },
   ui_charcoal_draw: { maxConcurrent: 2, cooldownMs: 90, autoReleaseMs: 700, baseVolume: 0.56, reverbSend: 0.04, pitchJitter: 0.06 },
-  ui_click: { maxConcurrent: 3, cooldownMs: 35, autoReleaseMs: 200, baseVolume: 0.52, reverbSend: 0.05, pitchJitter: 0.05 },
-  ui_hover: { maxConcurrent: 2, cooldownMs: 55, autoReleaseMs: 160, baseVolume: 0.26, reverbSend: 0.02, pitchJitter: 0.04 },
+  ui_click: { maxConcurrent: 3, cooldownMs: 35, autoReleaseMs: 200, baseVolume: 0.48, reverbSend: 0.04, pitchJitter: 0.05 },
+  ui_hover: { maxConcurrent: 2, cooldownMs: 55, autoReleaseMs: 160, baseVolume: 0.18, reverbSend: 0.02, pitchJitter: 0.04 },
   ui_relic_equip: { maxConcurrent: 2, cooldownMs: 70, autoReleaseMs: 480, baseVolume: 0.68, reverbSend: 0.1, pitchJitter: 0.05 },
   ui_relic_upgrade: { maxConcurrent: 1, cooldownMs: 120, autoReleaseMs: 900, baseVolume: 0.78, reverbSend: 0.18, pitchJitter: 0.04 },
 };
@@ -231,13 +231,24 @@ export function createSfxLibrary(engine: AudioEngine): SfxLibrary {
 
     const startWithBuffer = (buf: AudioBuffer): void => {
       if (disposed || !drawCreakActive || drawCreakHandle) return;
+      const startOffsetSec =
+        buf.duration > 0.4
+          ? Math.max(
+              0,
+              Math.min(
+                buf.duration - 0.15,
+                engine.nextPitchMultiplier(0.5, 0.45) * buf.duration * 0.72,
+              ),
+            )
+          : 0;
       drawCreakHandle = engine.playBuffer(buf, {
         bus: 'sfx',
-        volume: 0.22,
+        volume: 0.18,
         playbackRate: 0.9,
         pan,
         reverbSend: 0.14,
         loop: true,
+        startOffsetSec,
       });
     };
 
@@ -263,7 +274,7 @@ export function createSfxLibrary(engine: AudioEngine): SfxLibrary {
       0.035,
     );
     drawCreakHandle.gain.gain.setTargetAtTime(
-      0.16 + clamped * 0.28,
+      0.12 + clamped * 0.22,
       now,
       0.035,
     );

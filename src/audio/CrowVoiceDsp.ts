@@ -1,13 +1,13 @@
 import type { AudioEngine } from './AudioEngine';
 
 export const CROW_DSP_BANDPASS_HZ = 1100;
-export const CROW_DSP_BANDPASS_Q = 2.8;
+export const CROW_DSP_BANDPASS_Q = 1.85;
 export const CROW_DSP_MIN_SEMITONES = 1.5;
 export const CROW_DSP_MAX_SEMITONES = 3.0;
 export const CROW_DSP_ECHO_DELAY_SEC = 0.24;
 export const CROW_DSP_ECHO_FEEDBACK = 0.34;
 export const CROW_DSP_DEESSER_HZ = 3400;
-export const CROW_DSP_DEESSER_GAIN_DB = -4.5;
+export const CROW_DSP_DEESSER_GAIN_DB = -7.0;
 
 export const REAL_CROW_VOICE_PATHS: readonly string[] = Object.freeze([
   'voices/raven_call_1.ogg',
@@ -83,7 +83,7 @@ export function computeCrowVoiceMix(
 /** Gentle warm asymmetric waveshaper curve (no harsh digital clipping). */
 function createSoftRaspCurve(samples = 256): Float32Array<ArrayBuffer> {
   const curve = new Float32Array(new ArrayBuffer(samples * 4));
-  const drive = 2.4;
+  const drive = 1.6;
   for (let i = 0; i < samples; i++) {
     const x = (i * 2) / (samples - 1) - 1;
     curve[i] = Math.tanh((x + 0.05 * x * x) * drive) / Math.tanh(drive);
@@ -255,7 +255,7 @@ export function createCrowVoiceDsp(engine: AudioEngine): CrowVoiceDsp {
 
       const echoLp = ctx.createBiquadFilter();
       echoLp.type = 'lowpass';
-      echoLp.frequency.value = 1400;
+      echoLp.frequency.value = 1150;
 
       const echoReturn = ctx.createGain();
       echoReturn.gain.value = 0.35;

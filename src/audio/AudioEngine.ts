@@ -38,6 +38,8 @@ export interface PlayBufferOptions {
   /** Shared valley reverb send ratio (0..1; arena SFX defaults to 0.18). */
   reverbSend?: number;
   loop?: boolean;
+  /** Optional start offset in seconds for randomized loop/texture entry. */
+  startOffsetSec?: number;
 }
 
 export interface PlayingBufferHandle {
@@ -105,9 +107,9 @@ export interface AudioEngine {
 export const DEFAULT_CHANNEL_VOLUMES: Readonly<AudioChannelVolumes> =
   Object.freeze({
     master: 0.85,
-    sfx: 0.9,
-    ambience: 0.72,
-    voice: 0.92,
+    sfx: 0.84,
+    ambience: 0.58,
+    voice: 0.86,
   });
 
 export const DEFAULT_MAX_GLOBAL_VOICES = 24;
@@ -363,9 +365,9 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
 
       masterBus = ctx.createGain();
       masterLimiter = ctx.createDynamicsCompressor();
-      masterLimiter.threshold.value = -6;
-      masterLimiter.knee.value = 6;
-      masterLimiter.ratio.value = 12;
+      masterLimiter.threshold.value = -3;
+      masterLimiter.knee.value = 10;
+      masterLimiter.ratio.value = 6;
       masterLimiter.attack.value = 0.002;
       masterLimiter.release.value = 0.09;
 
@@ -654,7 +656,17 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
 
     source.onended = disconnectNodes;
 
-    source.start(ctx.currentTime);
+    const offsetSec =
+      playOpts.startOffsetSec !== undefined &&
+      Number.isFinite(playOpts.startOffsetSec)
+        ? clamp(
+            playOpts.startOffsetSec,
+            0,
+            Math.max(0, (buffer.duration || 0) - 0.05),
+            0,
+          )
+        : 0;
+    source.start(ctx.currentTime, offsetSec);
 
     const activeCtx = ctx;
     return {

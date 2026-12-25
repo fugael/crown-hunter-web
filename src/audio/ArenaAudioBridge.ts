@@ -80,8 +80,9 @@ export interface ArenaAudioBridge {
 }
 
 const WHISPER_COOLDOWN_SEC = 5.5;
-const OVERDRAW_STRAIN_INTERVAL_SEC = 0.65;
-const WING_FLAP_INTERVAL_SEC = 1.15;
+const OVERDRAW_STRAIN_INTERVAL_SEC = 0.95;
+export const WING_FLAP_MIN_INTERVAL_SEC = 2.8;
+export const WING_FLAP_MAX_INTERVAL_SEC = 5.0;
 
 export function createArenaAudioBridge(
   engineOptions: AudioEngineOptions = {},
@@ -102,12 +103,17 @@ export function createArenaAudioBridge(
   let whisperCooldownSec = 0;
   let whisperSeq = 0;
 
+  const nextOrganicInterval = (minSec: number, maxSec: number): number => {
+    const t = Math.max(0, Math.min(1, engine.nextPitchMultiplier(0.5, 0.5)));
+    return minSec + t * (maxSec - minSec);
+  };
+
   let prevSweetSpot = false;
   let prevSteelArrows = 5;
   let prevOutcome: ArenaSnapshot['outcome'] = 'ongoing';
   let overdrawPulseTimer = 0;
-  let wingFlapTimer = 0.6;
-  let ambientRavenTimer = 7.5;
+  let wingFlapTimer = 2.2;
+  let ambientRavenTimer = 14.0;
   const telegraphCrowIds = new Set<number>();
   const parryWindowCrowIds = new Set<number>();
   const hazardHadTargetIds = new Set<number>();
@@ -213,9 +219,9 @@ export function createArenaAudioBridge(
     if (scene === 'campaign_map') {
       sfx.play('ui_page_turn', { volumeScale: 0.75 });
     } else if (scene === 'camp') {
-      ambientRavenTimer = 4.5;
+      ambientRavenTimer = 8.5;
     } else if (scene === 'main_menu') {
-      ambientRavenTimer = 8.0;
+      ambientRavenTimer = 14.0;
     }
   };
 
@@ -251,16 +257,16 @@ export function createArenaAudioBridge(
       if (ambientRavenTimer <= 0) {
         ambientRavenTimer =
           currentScene === 'camp'
-            ? 11.5
+            ? nextOrganicInterval(19, 29)
             : currentScene === 'campaign_map'
-              ? 8.5
-              : 12.5;
+              ? nextOrganicInterval(16, 24)
+              : nextOrganicInterval(22, 34);
         const pan = ((whisperSeq++ % 2 === 0 ? 1 : -1) * 0.55);
         crowVoice.playPhrase({
           dryWet: currentScene === 'camp' ? 0.35 : 0.78,
-          semitoneShift: 1.8,
+          semitoneShift: 1.7,
           pan,
-          volumeScale: currentScene === 'camp' ? 0.42 : 0.32,
+          volumeScale: currentScene === 'camp' ? 0.3 : 0.24,
         });
       }
     }
@@ -469,8 +475,8 @@ export function createArenaAudioBridge(
       sim.events.on('onboarding:parry_showcase', (e) => {
         playPitchedBossSfx(
           'sweet_spot_chime',
-          1.24,
-          0.6,
+          1.06,
+          0.4,
           worldXToStereoPan(e.x),
           0.22,
         );
@@ -553,8 +559,8 @@ export function createArenaAudioBridge(
         if (!parryWindowCrowIds.has(crow.id)) {
           playPitchedBossSfx(
             'sweet_spot_chime',
-            1.24,
-            0.52,
+            1.04,
+            0.34,
             worldXToStereoPan(crow.x),
             0.16,
           );
@@ -573,10 +579,13 @@ export function createArenaAudioBridge(
     if (snapshot.crows.length > 0 && snapshot.outcome === 'ongoing') {
       wingFlapTimer -= safeDt;
       if (wingFlapTimer <= 0) {
-        wingFlapTimer = WING_FLAP_INTERVAL_SEC;
+        wingFlapTimer = nextOrganicInterval(
+          WING_FLAP_MIN_INTERVAL_SEC,
+          WING_FLAP_MAX_INTERVAL_SEC,
+        );
         const sampleCrow = snapshot.crows[whisperSeq % snapshot.crows.length]!;
         sfx.play('crow_wing_flap', {
-          volumeScale: 0.72,
+          volumeScale: 0.55,
           pan: worldXToStereoPan(sampleCrow.x),
         });
       }
@@ -599,7 +608,7 @@ export function createArenaAudioBridge(
             hazardAlertCooldownById.set(h.id, 3.5);
             const pan = worldXToStereoPan(h.x);
             if (h.kind === 'lantern') {
-              playPitchedBossSfx('sweet_spot_chime', 0.86, 0.34, pan, 0.22);
+              playPitchedBossSfx('sweet_spot_chime', 0.8, 0.26, pan, 0.22);
             } else {
               playPitchedBossSfx('twig_craft', 0.72, 0.42, pan, 0.2);
             }
@@ -660,7 +669,10 @@ export function createArenaAudioBridge(
     hazardAlertCooldownById.clear();
     lastCrowX.clear();
     overdrawPulseTimer = 0;
-    wingFlapTimer = 0;
+    wingFlapTimer = nextOrganicInterval(
+      WING_FLAP_MIN_INTERVAL_SEC * 0.7,
+      WING_FLAP_MAX_INTERVAL_SEC * 0.7,
+    );
     whisperCooldownSec = 1.2;
   };
 

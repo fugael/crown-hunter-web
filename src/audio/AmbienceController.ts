@@ -93,6 +93,7 @@ export function createAmbienceController(
   let bossDroneGain = 0.36;
   let currentWindPhase: AmbienceWindPhase = 'calm';
   let windIntensity = 0.25;
+  let breathTimeSec = 0;
 
   // Real looping .ogg Web Audio handles
   let windHandle: PlayingBufferHandle | null = null;
@@ -218,11 +219,20 @@ export function createAmbienceController(
       sfxLowpassHz: Math.max(280, sfxLowpassHz),
     });
 
+    const windBreath = paused
+      ? 1.0
+      : 0.88 +
+        0.12 * Math.sin(breathTimeSec * 0.27) +
+        0.05 * Math.sin(breathTimeSec * 0.11);
     windHandle?.gain.gain.setTargetAtTime(
-      Math.max(0.0001, windLayerGain),
+      Math.max(0.0001, windLayerGain * windBreath),
       now,
       tauSec,
     );
+    if (windHandle && !paused) {
+      const pitchDrift = 1.0 + 0.015 * Math.sin(breathTimeSec * 0.19);
+      windHandle.source.playbackRate.setTargetAtTime(pitchDrift, now, 0.45);
+    }
     campfireHandle?.gain.gain.setTargetAtTime(
       Math.max(0.0001, campfireLayerGain),
       now,
@@ -234,7 +244,7 @@ export function createAmbienceController(
       tauSec,
     );
     heartbeatHandle?.gain.gain.setTargetAtTime(
-      heartbeatActive && !paused ? 0.56 : 0.0001,
+      heartbeatActive && !paused ? 0.42 : 0.0001,
       now,
       0.22,
     );
@@ -250,41 +260,41 @@ export function createAmbienceController(
     switch (activeScene) {
       case 'main_menu':
         return {
-          wind: 0.42,
+          wind: 0.34,
           fire: 0.0,
-          drone: 0.36,
+          drone: 0.26,
           ambLp: NORMAL_LOWPASS_HZ,
           sfxLp: NORMAL_LOWPASS_HZ,
         };
       case 'cutscene':
         return {
-          wind: 0.32,
+          wind: 0.26,
           fire: 0.0,
-          drone: 0.42,
+          drone: 0.32,
           ambLp: NORMAL_LOWPASS_HZ,
           sfxLp: NORMAL_LOWPASS_HZ,
         };
       case 'campaign_map':
         return {
-          wind: 0.24,
+          wind: 0.2,
           fire: 0.0,
-          drone: 0.32,
+          drone: 0.24,
           ambLp: MAP_LOWPASS_HZ,
           sfxLp: NORMAL_LOWPASS_HZ,
         };
       case 'camp':
         return {
           wind: 0.14,
-          fire: 0.68,
-          drone: 0.18,
+          fire: 0.64,
+          drone: 0.14,
           ambLp: NORMAL_LOWPASS_HZ,
           sfxLp: NORMAL_LOWPASS_HZ,
         };
       case 'arena':
         return {
-          wind: 0.26 + windIntensity * 0.38,
+          wind: 0.2 + windIntensity * 0.3,
           fire: 0.0,
-          drone: bossTensionActive ? 0.44 : 0.08,
+          drone: bossTensionActive ? 0.36 : 0.05,
           ambLp: lastBreathActive ? LAST_BREATH_AMBIENCE_LP_HZ : NORMAL_LOWPASS_HZ,
           sfxLp: lastBreathActive ? LAST_BREATH_SFX_LP_HZ : NORMAL_LOWPASS_HZ,
         };
@@ -293,6 +303,7 @@ export function createAmbienceController(
 
   const stepTargets = (safeDt: number, drawRatio: number, isDrawing: boolean): void => {
     ensureLoopBeds();
+    breathTimeSec += safeDt;
 
     // Bow draw -3 dB ducking (Arena only)
     const clampedDraw =
