@@ -55,14 +55,60 @@ import {
 import { RENDER_ORDER } from './dioramaConstants';
 
 const BOW_ORDER: readonly BowId[] = ['hunter', 'willow', 'bone'];
+const PURE_WHITE_HEX = 0xffffff;
 const PAPER_WHITE_HEX = 0xf2efe9;
 const BRUSH_DARK_HEX = 0x6b6b70;
 const BLOOD_RED_HEX = 0xb81d24;
 const ICE_CYAN_HEX = 0x29b6c9;
 const OLD_GOLD_HEX = 0xc9a45c;
 const INK_BLACK_HEX = 0x0e0e10;
+const FALLBACK_LANTERN_HEX = 0x2b2622;
+const FALLBACK_CHAIN_HEX = 0x1d1a18;
+const FALLBACK_ROCK_HEX = 0x52504d;
+
+const PROP_LANTERN_REL_PATH = 'assets/sprites/prop-lantern.png';
+const PROP_CRACKED_ROCK_REL_PATH = 'assets/sprites/prop-cracked-rock.png';
+
+// Measured from optimized 768x1024 gothic lantern engraving (flame at v=0.6347 from top)
+export const LANTERN_SPRITE_WIDTH = 2.68;
+export const LANTERN_SPRITE_HEIGHT = LANTERN_SPRITE_WIDTH * (1024 / 768);
+export const LANTERN_CEILING_OFFSET_Y = 4.6;
+const LANTERN_FLAME_DEPTH_FROM_TOP = LANTERN_SPRITE_HEIGHT * (1462.3 / 2304);
+const LANTERN_FLAME_OFFSET_X = 0.025;
+const LANTERN_CHAIN_EXTENSION_WIDTH = 0.075;
+
+// Measured from optimized 800x479 cropped cracked rock ledge engraving
+export const CRACKED_ROCK_SPRITE_WIDTH = 3.25;
+export const CRACKED_ROCK_SPRITE_HEIGHT =
+  CRACKED_ROCK_SPRITE_WIDTH * (479 / 800);
 
 const EMPTY_EMBEDDED: readonly EmbeddedArrowRecord[] = Object.freeze([]);
+
+function normalizeBaseUrl(rawBase: string | undefined): string {
+  const base = rawBase && rawBase.length > 0 ? rawBase : '/';
+  return base.endsWith('/') ? base : `${base}/`;
+}
+
+export function resolveHazardPropSpritePaths(
+  baseUrl?: string,
+): Readonly<{
+  lanternPath: string;
+  crackedRockPath: string;
+}> {
+  const normalizedBase = normalizeBaseUrl(baseUrl ?? import.meta.env.BASE_URL);
+  return {
+    lanternPath: `${normalizedBase}${PROP_LANTERN_REL_PATH}`,
+    crackedRockPath: `${normalizedBase}${PROP_CRACKED_ROCK_REL_PATH}`,
+  };
+}
+
+export function computeCrackedRockMirrorScaleX(
+  mirrorHorizontal: boolean,
+): 1 | -1 {
+  // Artwork cliff wall attaches to left edge and juts right:
+  // Node 3 (mirrorHorizontal=true, x=-4.2) keeps +1; normal nodes (x=+4.2) flip -1.
+  return mirrorHorizontal ? 1 : -1;
+}
 
 export interface ArenaHudMeta {
   readonly unlockedBowIds: readonly BowId[];
@@ -120,16 +166,6 @@ export interface ArenaController {
   dispose(): void;
 }
 
-interface HazardVisualEntry {
-  readonly kind: 'lantern' | 'cracked_rock';
-  readonly group: THREE.Group;
-  readonly pendulumPivot?: THREE.Group;
-  readonly flameMesh?: THREE.Mesh;
-  readonly haloMesh?: THREE.Mesh;
-  readonly geometries: THREE.BufferGeometry[];
-  readonly materials: THREE.Material[];
-}
-
 const bowsConfig = parseBowsConfig(bowsRaw);
 const crowsConfig = parseCrowsConfig(crowsRaw);
 const encountersConfig = parseEncountersConfig(encountersRaw);
@@ -156,112 +192,253 @@ function resolveEncounterForNode(nodeId: number): EncounterProfile {
   };
 }
 
-function buildHazardVisual(hazard: ArenaHazard): HazardVisualEntry {
+export interface HazardPropTextures {
+  readonly lanternTexture?: THREE.Texture | null;
+  readonly crackedRockTexture?: THREE.Texture | null;
+}
+
+export interface HazardVisualEntry {
+  readonly kind: 'lantern' | 'cracked_rock';
+  readonly group: THREE.Group;
+  readonly propMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  readonly pendulumPivot?: THREE.Group;
+  readonly chainExtensionMesh?: THREE.Mesh<
+    THREE.PlaneGeometry,
+    THREE.MeshBasicMaterial
+  >;
+  readonly candleGlowMesh?: THREE.Mesh<
+    THREE.PlaneGeometry,
+    THREE.MeshBasicMaterial
+  >;
+  readonly hasTexture: boolean;
+  readonly baseOpacity: number;
+  readonly baseGlowOpacity: number;
+  readonly geometries: THREE.BufferGeometry[];
+  readonly materials: THREE.Material[];
+  readonly ownedTextures: THREE.Texture[];
+}
+
+function createSoftCandleGlowTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0.0, 'rgba(201, 164, 92, 0.72)');
+  grad.addColorStop(0.38, 'rgba(201, 164, 92, 0.30)');
+  grad.addColorStop(0.75, 'rgba(201, 164, 92, 0.08)');
+  grad.addColorStop(1.0, 'rgba(201, 164, 92, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function buildHazardVisual(
+  hazard: ArenaHazard,
+  textures: HazardPropTextures = {},
+): HazardVisualEntry {
   const group = new THREE.Group();
   group.name = `Hazard:${hazard.kind}:${hazard.id}`;
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const ownedTextures: THREE.Texture[] = [];
 
   if (hazard.kind === 'lantern') {
-    // Anchor at top chain ceiling so the lantern physically swings like a pendulum in the wind!
-    const chainLen = 4.2;
-    group.position.set(hazard.x, hazard.y + chainLen, 0.03);
+    const lanternTex = textures.lanternTexture ?? null;
+    if (lanternTex) {
+      lanternTex.colorSpace = THREE.SRGBColorSpace;
+    }
+
+    // Anchor at top ceiling above viewport so chain + gothic lantern swing as one pendulum
+    group.position.set(hazard.x, hazard.y + LANTERN_CEILING_OFFSET_Y, 0.03);
 
     const pendulumPivot = new THREE.Group();
+    pendulumPivot.name = `Hazard:LanternPivot:${hazard.id}`;
     group.add(pendulumPivot);
 
-    const chainGeo = new THREE.PlaneGeometry(0.05, chainLen);
+    const spriteTopY = -(LANTERN_CEILING_OFFSET_Y - LANTERN_FLAME_DEPTH_FROM_TOP);
+    const spriteCenterY = spriteTopY - LANTERN_SPRITE_HEIGHT * 0.5;
+    const extHeight = Math.max(0.2, Math.abs(spriteTopY) + 0.14);
+
+    const chainGeo = new THREE.PlaneGeometry(
+      LANTERN_CHAIN_EXTENSION_WIDTH,
+      extHeight,
+    );
     const chainMat = new THREE.MeshBasicMaterial({
-      color: BRUSH_DARK_HEX,
+      color: FALLBACK_CHAIN_HEX,
       transparent: true,
-      opacity: 1,
+      opacity: 0.96,
       depthWrite: false,
     });
-    const chain = new THREE.Mesh(chainGeo, chainMat);
-    chain.position.set(0, -chainLen * 0.5, -0.01);
-    chain.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 4;
+    const chainExt = new THREE.Mesh(chainGeo, chainMat);
+    chainExt.name = 'Hazard:LanternChainExtension';
+    chainExt.position.set(0, -extHeight * 0.5 + 0.04, -0.01);
+    chainExt.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS;
 
-    const frameGeo = new THREE.PlaneGeometry(0.46, 0.62);
-    const frameMat = new THREE.MeshBasicMaterial({
-      color: INK_BLACK_HEX,
+    const baseOpacity = lanternTex ? 1 : 0.88;
+    const spriteGeo = new THREE.PlaneGeometry(
+      LANTERN_SPRITE_WIDTH,
+      LANTERN_SPRITE_HEIGHT,
+    );
+    const spriteMat = new THREE.MeshBasicMaterial({
+      map: lanternTex,
+      color: lanternTex ? PURE_WHITE_HEX : FALLBACK_LANTERN_HEX,
       transparent: true,
-      opacity: 1,
-      depthWrite: false,
-    });
-    const frame = new THREE.Mesh(frameGeo, frameMat);
-    frame.position.set(0, -chainLen, 0);
-    frame.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 4;
-
-    const flameGeo = new THREE.CircleGeometry(0.22, 12);
-    const flameMat = new THREE.MeshBasicMaterial({
-      color: OLD_GOLD_HEX,
-      transparent: true,
-      opacity: 0.94,
-      depthWrite: false,
-    });
-    const flame = new THREE.Mesh(flameGeo, flameMat);
-    flame.position.set(0, -chainLen, 0.01);
-    flame.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 5;
-
-    const haloGeo = new THREE.RingGeometry(0.32, 0.62, 22);
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: OLD_GOLD_HEX,
-      transparent: true,
-      opacity: 0.36,
+      opacity: baseOpacity,
+      alphaTest: lanternTex ? 0.03 : 0,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    const halo = new THREE.Mesh(haloGeo, haloMat);
-    halo.position.set(0, -chainLen, 0.005);
-    halo.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 5;
+    const lanternMesh = new THREE.Mesh(spriteGeo, spriteMat);
+    lanternMesh.name = 'Hazard:LanternSprite';
+    lanternMesh.position.set(0, spriteCenterY, 0);
+    lanternMesh.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS;
 
-    pendulumPivot.add(chain, frame, flame, halo);
-    geometries.push(chainGeo, frameGeo, flameGeo, haloGeo);
-    materials.push(chainMat, frameMat, flameMat, haloMat);
+    const glowTex = createSoftCandleGlowTexture();
+    if (glowTex) {
+      ownedTextures.push(glowTex);
+    }
+    const baseGlowOpacity = glowTex ? 0.52 : 0.18;
+    const glowGeo = new THREE.PlaneGeometry(1.18, 1.32);
+    const glowMat = new THREE.MeshBasicMaterial({
+      map: glowTex,
+      color: glowTex ? PURE_WHITE_HEX : OLD_GOLD_HEX,
+      transparent: true,
+      opacity: baseGlowOpacity,
+      depthWrite: false,
+    });
+    const candleGlow = new THREE.Mesh(glowGeo, glowMat);
+    candleGlow.name = 'Hazard:LanternGlow';
+    candleGlow.position.set(
+      LANTERN_FLAME_OFFSET_X,
+      -LANTERN_CEILING_OFFSET_Y,
+      0.01,
+    );
+    candleGlow.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS;
+
+    pendulumPivot.add(chainExt, lanternMesh, candleGlow);
+    geometries.push(chainGeo, spriteGeo, glowGeo);
+    materials.push(chainMat, spriteMat, glowMat);
 
     return {
       kind: 'lantern',
       group,
+      propMesh: lanternMesh,
       pendulumPivot,
-      flameMesh: flame,
-      haloMesh: halo,
+      chainExtensionMesh: chainExt,
+      candleGlowMesh: candleGlow,
+      hasTexture: lanternTex !== null,
+      baseOpacity,
+      baseGlowOpacity,
       geometries,
       materials,
+      ownedTextures,
     };
   } else {
+    const rockTex = textures.crackedRockTexture ?? null;
+    if (rockTex) {
+      rockTex.colorSpace = THREE.SRGBColorSpace;
+    }
+
     group.position.set(hazard.x, hazard.y, 0.03);
-    const rockGeo = new THREE.CircleGeometry(0.68, 7);
+    const baseOpacity = rockTex ? 1 : 0.9;
+    const rockGeo = new THREE.PlaneGeometry(
+      CRACKED_ROCK_SPRITE_WIDTH,
+      CRACKED_ROCK_SPRITE_HEIGHT,
+    );
     const rockMat = new THREE.MeshBasicMaterial({
-      color: BRUSH_DARK_HEX,
+      map: rockTex,
+      color: rockTex ? PURE_WHITE_HEX : FALLBACK_ROCK_HEX,
       transparent: true,
-      opacity: 1,
+      opacity: baseOpacity,
+      alphaTest: rockTex ? 0.03 : 0,
+      side: THREE.DoubleSide,
       depthWrite: false,
     });
-    const rock = new THREE.Mesh(rockGeo, rockMat);
-    rock.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 4;
+    const rockMesh = new THREE.Mesh(rockGeo, rockMat);
+    rockMesh.name = 'Hazard:CrackedRockSprite';
+    rockMesh.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS;
 
-    const crackGeo = new THREE.PlaneGeometry(0.88, 0.07);
-    const crackMat = new THREE.MeshBasicMaterial({
-      color: PAPER_WHITE_HEX,
-      transparent: true,
-      opacity: 1,
-      depthWrite: false,
-    });
-    const crackA = new THREE.Mesh(crackGeo, crackMat);
-    crackA.rotation.z = 0.45;
-    crackA.position.z = 0.01;
-    crackA.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 5;
+    group.add(rockMesh);
+    geometries.push(rockGeo);
+    materials.push(rockMat);
+    return {
+      kind: 'cracked_rock',
+      group,
+      propMesh: rockMesh,
+      hasTexture: rockTex !== null,
+      baseOpacity,
+      baseGlowOpacity: 0,
+      geometries,
+      materials,
+      ownedTextures,
+    };
+  }
+}
 
-    const crackB = new THREE.Mesh(crackGeo, crackMat);
-    crackB.rotation.z = -0.58;
-    crackB.position.set(0.12, -0.1, 0.01);
-    crackB.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 5;
+export function syncHazardVisualState(
+  entry: HazardVisualEntry,
+  hazard: ArenaHazard,
+  elapsedSec: number,
+  windForce: number,
+  mirrorHorizontal: boolean,
+): void {
+  const intact = !hazard.triggered;
+  entry.group.visible = intact;
 
-    group.add(rock, crackA, crackB);
-    geometries.push(rockGeo, crackGeo);
-    materials.push(rockMat, crackMat);
-    return { kind: 'cracked_rock', group, geometries, materials };
+  if (entry.kind === 'lantern') {
+    entry.group.position.x = hazard.x;
+    entry.group.position.y = hazard.y + LANTERN_CEILING_OFFSET_Y;
+
+    if (!intact) {
+      entry.propMesh.material.opacity = 0;
+      if (entry.chainExtensionMesh) {
+        entry.chainExtensionMesh.material.opacity = 0;
+      }
+      if (entry.candleGlowMesh) {
+        entry.candleGlowMesh.material.opacity = 0;
+      }
+      return;
+    }
+
+    entry.propMesh.material.opacity = entry.baseOpacity;
+    if (entry.chainExtensionMesh) {
+      entry.chainExtensionMesh.material.opacity = 0.96;
+    }
+
+    if (entry.pendulumPivot) {
+      const safeWind = Number.isFinite(windForce) ? windForce : 0;
+      const safeTime = Number.isFinite(elapsedSec) ? elapsedSec : 0;
+      const windTilt = safeWind * 0.032;
+      const ambientSway = Math.sin(safeTime * 1.9 + hazard.x) * 0.07;
+      entry.pendulumPivot.rotation.z = windTilt + ambientSway;
+
+      if (entry.candleGlowMesh) {
+        const flicker =
+          0.92 +
+          Math.sin(safeTime * 14.3) * 0.06 +
+          Math.sin(safeTime * 23.7) * 0.04;
+        entry.candleGlowMesh.scale.setScalar(flicker);
+        entry.candleGlowMesh.material.opacity = Math.max(
+          0,
+          Math.min(1, entry.baseGlowOpacity * (0.82 + (flicker - 0.82) * 1.1)),
+        );
+      }
+    }
+  } else {
+    entry.group.position.x = hazard.x;
+    entry.group.position.y = hazard.y;
+    entry.propMesh.scale.x = computeCrackedRockMirrorScaleX(mirrorHorizontal);
+    entry.propMesh.material.opacity = intact ? entry.baseOpacity : 0;
   }
 }
 
@@ -289,6 +466,8 @@ export function createArenaController(
   let blindBellTexturesLoading = false;
   let blindBellRigHasTextures = false;
   let crowHelmTexture: THREE.Texture | null = null;
+  let lanternPropTexture: THREE.Texture | null = null;
+  let crackedRockPropTexture: THREE.Texture | null = null;
   let inputController: ArenaInputController | null = null;
   let simulation: ArenaSimulation | null = null;
   let currentNodeId = options.initialNodeId ?? 1;
@@ -343,19 +522,33 @@ export function createArenaController(
       diorama.playLayer.remove(entry.group);
       for (const geo of entry.geometries) geo.dispose();
       for (const mat of entry.materials) mat.dispose();
+      for (const tex of entry.ownedTextures) tex.dispose();
     }
     hazardVisuals.clear();
   };
 
-  const syncHazardVisuals = (hazards: readonly ArenaHazard[]): void => {
+  const syncHazardVisuals = (
+    hazards: readonly ArenaHazard[],
+    windForce = 0,
+  ): void => {
+    const mirrorHorizontal = currentFacingX === -1;
     for (const hazard of hazards) {
       let entry = hazardVisuals.get(hazard.id);
       if (!entry) {
-        entry = buildHazardVisual(hazard);
+        entry = buildHazardVisual(hazard, {
+          lanternTexture: lanternPropTexture,
+          crackedRockTexture: crackedRockPropTexture,
+        });
         diorama.playLayer.add(entry.group);
         hazardVisuals.set(hazard.id, entry);
       }
-      entry.group.visible = !hazard.triggered;
+      syncHazardVisualState(
+        entry,
+        hazard,
+        elapsedSec,
+        windForce,
+        mirrorHorizontal,
+      );
     }
   };
 
@@ -877,17 +1070,23 @@ export function createArenaController(
   };
 
   const start = async (): Promise<void> => {
-    const [, loadedHelm, loadedArcher] = await Promise.all([
-      diorama.mountDefaultArenaBackdrop(),
-      diorama.loadTexture4K('/assets/sprites/crow-helm.png').catch(() => null),
-      createArcherRig(atlasLoader),
-    ]);
+    const propPaths = resolveHazardPropSpritePaths('/');
+    const [, loadedHelm, loadedLantern, loadedRock, loadedArcher] =
+      await Promise.all([
+        diorama.mountDefaultArenaBackdrop(),
+        diorama.loadTexture4K('/assets/sprites/crow-helm.png').catch(() => null),
+        diorama.loadTexture4K(propPaths.lanternPath).catch(() => null),
+        diorama.loadTexture4K(propPaths.crackedRockPath).catch(() => null),
+        createArcherRig(atlasLoader),
+      ]);
     if (disposed) {
       loadedArcher.dispose();
       return;
     }
 
     crowHelmTexture = loadedHelm;
+    lanternPropTexture = loadedLantern;
+    crackedRockPropTexture = loadedRock;
     archerRig = loadedArcher;
 
     diorama.playLayer.add(archerRig.root);
@@ -999,23 +1198,7 @@ export function createArenaController(
       archerRig.update(safeDt);
     }
 
-    syncHazardVisuals(snapshot.hazards);
-
-    // Animate hanging lantern pendulum sway & organic candlelight flicker
-    for (const entry of hazardVisuals.values()) {
-      if (entry.kind === 'lantern' && entry.group.visible && entry.pendulumPivot) {
-        const windTilt = snapshot.wind.currentForce * 0.032;
-        const ambientSway = Math.sin(elapsedSec * 1.9 + entry.group.position.x) * 0.07;
-        entry.pendulumPivot.rotation.z = windTilt + ambientSway;
-
-        const flicker =
-          0.92 +
-          Math.sin(elapsedSec * 14.3) * 0.06 +
-          Math.sin(elapsedSec * 23.7) * 0.04;
-        entry.flameMesh?.scale.setScalar(flicker);
-        entry.haloMesh?.scale.setScalar(0.95 + (flicker - 0.92) * 1.4);
-      }
-    }
+    syncHazardVisuals(snapshot.hazards, snapshot.wind.currentForce);
 
     // Sync active crows & remove dead ones (reusable Set, zero per-frame allocations)
     activeIdsSet.clear();

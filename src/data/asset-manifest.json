@@ -214,5 +214,29 @@
     "hasAlpha": true,
     "bytes": 1161297,
     "sha256": "ccdfaa5e2c77cac8d01fee5254e63878ed48b9d36f0b32799bc27f52a191f7a3"
+  },
+  {
+    "id": "prop-lantern",
+    "path": "/assets/sprites/prop-lantern.png",
+    "sourceUnityPath": "generated/paket-c3/prop-lantern.png",
+    "role": "hazard_prop_lantern",
+    "width": 768,
+    "height": 1024,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 494974,
+    "sha256": "03cf327ed20804b31aea3207c1a0397de497dbbe3938eee82c5eb7f9b5888813"
+  },
+  {
+    "id": "prop-cracked-rock",
+    "path": "/assets/sprites/prop-cracked-rock.png",
+    "sourceUnityPath": "generated/paket-c3/prop-cracked-rock.png",
+    "role": "hazard_prop_cracked_rock",
+    "width": 800,
+    "height": 479,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 662237,
+    "sha256": "1a3f081567f2ddb27ad410af50d84697d526ef141577f7c7e4c8fbbdd489dd80"
   }
 ]
