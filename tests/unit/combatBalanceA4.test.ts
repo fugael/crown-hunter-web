@@ -43,10 +43,10 @@ describe('Paket A-4: Act I Nodes 1-3 Wave Cadence & Staggered Attack Token Rhyth
     const n3 = encountersConfig.encounters.find((e) => e.nodeId === 3)!;
     const n4 = encountersConfig.encounters.find((e) => e.nodeId === 4)!;
 
-    expect(n1.waves).toHaveLength(3);
+    expect(n1.waves).toHaveLength(4);
     expect(n1.maxActiveTokens).toBe(1);
     expect(n1.mirrorHorizontal).toBe(false);
-    expect(totalCrowsInEncounter(n1)).toBe(9);
+    expect(totalCrowsInEncounter(n1)).toBe(8);
 
     expect(n2.waves).toHaveLength(3);
     expect(n2.maxActiveTokens).toBe(2);
@@ -65,13 +65,17 @@ describe('Paket A-4: Act I Nodes 1-3 Wave Cadence & Staggered Attack Token Rhyth
     expect(totalCrowsInEncounter(n4)).toBe(3);
   });
 
-  it('triggers the first dive/telegraph on Node 1 after grace window (3.4-6.2s) and caps active tokens at 1', () => {
+  it('triggers the first dive/telegraph on a hostile Node 1 wave after grace window (3.4-6.2s) and caps active tokens at 1', () => {
     const n1 = encountersConfig.encounters.find((e) => e.nodeId === 1)!;
+    const hostileN1: EncounterProfile = {
+      ...n1,
+      waves: [n1.waves[1]!],
+    };
     const sim = createArenaSimulation({
       seed: 111,
       bowsConfig,
       crowsConfig,
-      encounter: n1,
+      encounter: hostileN1,
       hunterOrigin: { x: -5.2, y: 1.5 },
     });
 

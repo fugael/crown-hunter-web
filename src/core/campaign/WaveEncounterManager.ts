@@ -11,6 +11,8 @@ export interface WaveSpawnCommand {
   readonly crowId: CrowId;
   readonly waveIndex: number;
   readonly spawnIndex: number;
+  readonly nonHostile: boolean;
+  readonly parryShowcase: boolean;
 }
 
 export interface WaveManagerState {
@@ -46,6 +48,8 @@ interface WaveSpawnEntry {
 interface CompiledWave {
   readonly waveIndex: number;
   readonly delaySec: number;
+  readonly nonHostile: boolean;
+  readonly parryShowcase: boolean;
   readonly entries: readonly WaveSpawnEntry[];
 }
 
@@ -84,6 +88,8 @@ function compileWaves(encounter: Readonly<EncounterProfile>): CompiledWave[] {
     waves.push({
       waveIndex: w,
       delaySec: wave.delaySec,
+      nonHostile: wave.nonHostile === true,
+      parryShowcase: wave.parryShowcase === true,
       entries,
     });
   }
@@ -183,6 +189,8 @@ export function createWaveEncounterManager(
         crowId: entry.crowId,
         waveIndex: wave.waveIndex,
         spawnIndex: entry.spawnIndex,
+        nonHostile: wave.nonHostile,
+        parryShowcase: wave.parryShowcase,
       });
       nextEntryIndex += 1;
       spawnedTotal += 1;

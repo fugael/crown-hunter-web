@@ -90,6 +90,7 @@ import {
 } from './combat/HunterHealthSystem';
 import {
   type FocusAndParryState,
+  PARRY_WINDOW_SEC,
   createParryAndFocusSystem,
 } from './combat/ParryAndFocusSystem';
 import {
@@ -121,6 +122,8 @@ import type {
 export const BOSS_PARRY_THREAT_ID = -999;
 export const QUICK_SWAP_RECOVERY_CAP_SEC = 0.15;
 export const TWIG_MAX_DRAW_TIME_SEC = 0.5;
+export const PARRY_SHOWCASE_TIME_SCALE = 0.2;
+export const PARRY_SHOWCASE_MAX_REAL_SEC = 1.4;
 
 export type ArenaOutcome = 'ongoing' | 'victory' | 'defeat';
 
@@ -161,6 +164,11 @@ export type ArenaEventMap = BossEventMap & {
   'parry:triggered': {
     threatId: number;
     arrowRefundCount: number;
+  };
+  'onboarding:parry_showcase': {
+    crowId: number;
+    x: number;
+    y: number;
   };
   'crow:spawned': {
     crowId: number;
@@ -251,6 +259,7 @@ export interface ArenaSnapshot {
   readonly stolenRelicId: string | null;
   readonly relicCarrierCrowId: number | null;
   readonly boss: BlindBellSnapshot | null;
+  readonly parryShowcaseActive: boolean;
 }
 
 export interface ArenaSimulationOptions {
@@ -273,6 +282,7 @@ export interface ArenaSimulationOptions {
   initialArmorCharges?: number;
   spawnBossImmediately?: boolean;
   consecutiveNodeLosses?: number;
+  enableParryShowcase?: boolean;
 }
 
 export interface ArenaSimulation {
@@ -622,6 +632,11 @@ export function createArenaSimulation(
   const crowOrbitGraceRemaining = new Map<number, number>();
   const retreatingCrowIds = new Set<number>();
   const crowFeintFlags = new Map<number, boolean>();
+  const nonHostileCrowIds = new Set<number>();
+  const parryShowcaseCrowIds = new Set<number>();
+  const enableParryShowcase = options.enableParryShowcase ?? true;
+  let parryShowcaseTriggered = false;
+  let parryShowcaseRemainingRealSec = 0;
 
   const setOutcome = (nextOutcome: 'victory' | 'defeat'): void => {
     if (outcome !== 'ongoing') return;
@@ -686,6 +701,10 @@ export function createArenaSimulation(
     crowOrbitGraceRemaining.delete(crowId);
     retreatingCrowIds.delete(crowId);
     crowFeintFlags.delete(crowId);
+    nonHostileCrowIds.delete(crowId);
+    if (parryShowcaseCrowIds.delete(crowId)) {
+      parryShowcaseRemainingRealSec = 0;
+    }
     embeddedArrows.consumeAllArrows(crowId);
     specialBehaviors.unregisterShrieker(crowId);
     crowSystem.removeCrow(crowId);
@@ -789,6 +808,9 @@ export function createArenaSimulation(
 
     const bow = bowInventory.getActiveBow();
     const isWeakRelease = releaseResult.quality === 'weak';
+    if (!isWeakRelease && parryShowcaseRemainingRealSec > 0) {
+      parryShowcaseRemainingRealSec = 0;
+    }
     let shotSpec: NonNullable<ReturnType<typeof quiver.consumeArrowForShot>>;
     if (isWeakRelease) {
       if (!quiver.canShootNow()) return false;
@@ -1112,7 +1134,13 @@ export function createArenaSimulation(
       const baseX = rng.nextRange(5.8, 9.8);
       const x = encounter.mirrorHorizontal ? -baseX : baseX;
       const y = rng.nextRange(2.6, 5.8);
-      spawnCrowAt(cmd.crowId, x, y);
+      const spawned = spawnCrowAt(cmd.crowId, x, y);
+      if (cmd.nonHostile) {
+        nonHostileCrowIds.add(spawned.id);
+      }
+      if (cmd.parryShowcase) {
+        parryShowcaseCrowIds.add(spawned.id);
+      }
     }
 
     // If a relic was stolen on this node, ensure a Thief crow is carrying it in-arena
@@ -1275,6 +1303,7 @@ export function createArenaSimulation(
 
       if (
         crow.aiState === 'orbit' &&
+        !nonHostileCrowIds.has(crow.id) &&
         !isRetreating &&
         !isAtFuneral &&
         !inInitialGrace &&
@@ -1320,6 +1349,28 @@ export function createArenaSimulation(
       }
 
       if (stepped.aiState === 'diving') {
+        if (
+          enableParryShowcase &&
+          !parryShowcaseTriggered &&
+          parryShowcaseCrowIds.has(crow.id) &&
+          stepped.timeToImpactSec > 0 &&
+          stepped.timeToImpactSec <= PARRY_WINDOW_SEC
+        ) {
+          parryShowcaseTriggered = true;
+          parryShowcaseRemainingRealSec = PARRY_SHOWCASE_MAX_REAL_SEC;
+          if (quiver.getState().steelArrows === 0) {
+            quiver.refundArrows(1);
+          }
+          const scPos = crowPositions.get(crow.id) ?? {
+            x: stepped.x,
+            y: stepped.y,
+          };
+          events.emit('onboarding:parry_showcase', {
+            crowId: crow.id,
+            x: scPos.x,
+            y: scPos.y,
+          });
+        }
         const curve = diveCurves.get(crow.id);
         if (curve) {
           const sample = sampleCubicBezier(
@@ -1345,6 +1396,7 @@ export function createArenaSimulation(
           if (profile.damageToHunter > 0) {
             const dmg = hunterHealth.takeDamage(profile.damageToHunter);
             if (dmg.applied) {
+              parryShowcaseRemainingRealSec = 0;
               if (dmg.enteredLastBreath && !dmg.died) {
                 parryAndFocus.setLastBreathBonus(true);
                 parryAndFocus.refillFocusFull();
@@ -2003,8 +2055,25 @@ export function createArenaSimulation(
     if (Number.isFinite(rawDeltaSec) && rawDeltaSec > 0) {
       const clampedRealDt = Math.min(rawDeltaSec, DEFAULT_MAX_FRAME_DELTA);
       parryAndFocus.stepRealTime(clampedRealDt);
+      if (parryShowcaseRemainingRealSec > 0) {
+        if (bowCharge.getState().isDrawing) {
+          // Keep hunter's draw responsive in real time while the diving crow hangs at 0.20x
+          bowCharge.step(clampedRealDt * (1 - PARRY_SHOWCASE_TIME_SCALE));
+        }
+        parryShowcaseRemainingRealSec = Math.max(
+          0,
+          parryShowcaseRemainingRealSec - clampedRealDt,
+        );
+      }
     }
-    clock.setTimeScale(parryAndFocus.getState().recommendedTimeScale);
+    const baseScale = parryAndFocus.getState().recommendedTimeScale;
+    const effectiveScale =
+      baseScale === 0
+        ? 0
+        : parryShowcaseRemainingRealSec > 0
+          ? Math.min(PARRY_SHOWCASE_TIME_SCALE, baseScale)
+          : baseScale;
+    clock.setTimeScale(effectiveScale);
     const epochAtStart = resetEpoch;
     inAdvanceFrame = true;
     try {
@@ -2058,6 +2127,10 @@ export function createArenaSimulation(
     bowSpecificLockSec.hunter = 0;
     bowSpecificLockSec.willow = 0;
     bowSpecificLockSec.bone = 0;
+    nonHostileCrowIds.clear();
+    parryShowcaseCrowIds.clear();
+    parryShowcaseTriggered = false;
+    parryShowcaseRemainingRealSec = 0;
   };
 
   const getSnapshot = (): ArenaSnapshot => {
@@ -2105,6 +2178,7 @@ export function createArenaSimulation(
       relicCarrierCrowId,
       boss:
         blindBellBoss && bossHasSpawned ? blindBellBoss.getSnapshot() : null,
+      parryShowcaseActive: parryShowcaseRemainingRealSec > 0,
     };
   };
 

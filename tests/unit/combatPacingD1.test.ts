@@ -117,14 +117,14 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
     }
   });
 
-  it('sets Node 1-3 breather delays >= 3.0s and spawn intervals >= 1.5s while preserving Node 4', () => {
+  it('sets Node 1 (4-beat Kishotenketsu) and Node 2-3 breather delays and spawn intervals >= 1.5s while preserving Node 4', () => {
     for (const nodeId of [1, 2, 3] as const) {
       const enc = encountersConfig.encounters.find((e) => e.nodeId === nodeId)!;
-      expect(enc.waves).toHaveLength(3);
+      expect(enc.waves).toHaveLength(nodeId === 1 ? 4 : 3);
       for (let w = 0; w < enc.waves.length; w++) {
         const wave = enc.waves[w]!;
         if (w >= 1) {
-          expect(wave.delaySec).toBeGreaterThanOrEqual(3.0);
+          expect(wave.delaySec).toBeGreaterThanOrEqual(nodeId === 1 ? 2.2 : 3.0);
         }
         for (const group of wave.spawns) {
           expect(group.intervalSec).toBeGreaterThanOrEqual(1.5);

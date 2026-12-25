@@ -129,6 +129,7 @@ export interface ArenaLaunchContext {
   readonly corruptionLevel?: number;
   readonly ironSealCount?: number;
   readonly consecutiveNodeLosses?: number;
+  readonly enableParryShowcase?: boolean;
 }
 
 export interface ArenaControllerOptions {
@@ -801,6 +802,13 @@ export function createArenaController(
     );
 
     simUnsubscribes.push(
+      sim.events.on('onboarding:parry_showcase', (e) => {
+        vfxPool.spawnShockwave(e.x, e.y, 1.9, OLD_GOLD_HEX);
+        vfxPool.spawnSparks(e.x, e.y, 8, OLD_GOLD_HEX);
+      }),
+    );
+
+    simUnsubscribes.push(
       sim.events.on('crow:died', (e) => {
         options.onOnboardingAction?.('arrow_refund');
         const pos = lastCrowPositions.get(e.crowId) ?? { x: 0, y: 2.0 };
@@ -1003,6 +1011,7 @@ export function createArenaController(
       relicsConfig,
       stolenRelicId: context.stolenRelicId ?? null,
       consecutiveNodeLosses: context.consecutiveNodeLosses ?? 0,
+      enableParryShowcase: context.enableParryShowcase,
     });
 
     simulation = sim;

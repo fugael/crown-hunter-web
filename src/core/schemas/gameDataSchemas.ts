@@ -155,6 +155,8 @@ export const EncounterWaveSpawnSchema = z.object({
 export const EncounterWaveSchema = z.object({
   delaySec: z.number().min(0),
   spawns: z.array(EncounterWaveSpawnSchema).min(1),
+  nonHostile: z.boolean().optional(),
+  parryShowcase: z.boolean().optional(),
 });
 
 export const EncounterProfileSchema = z.object({

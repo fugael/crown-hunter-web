@@ -162,6 +162,9 @@ if (app && !isRigLabMode) {
         corruptionLevel: snap.corruptionLevel,
         ironSealCount: snap.ironSealCount,
         consecutiveNodeLosses: snap.consecutiveLossesByNode[String(nodeId)] ?? 0,
+        enableParryShowcase:
+          onboardingDirector.isEnabled() &&
+          !onboardingDirector.isLessonCompleted('focus_parry'),
       };
     };
 
@@ -216,6 +219,9 @@ if (app && !isRigLabMode) {
       stolenRelicId: null,
       corruptionLevel: 0,
       ironSealCount: shell.getCampaignSnapshot().ironSealCount,
+      enableParryShowcase:
+        onboardingDirector.isEnabled() &&
+        !onboardingDirector.isLessonCompleted('focus_parry'),
     });
 
     const retryActiveArena = (nodeId?: number): void => {

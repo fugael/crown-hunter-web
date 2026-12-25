@@ -12,20 +12,27 @@
       "interactiveHazards": [],
       "waves": [
         {
-          "delaySec": 0.8,
+          "delaySec": 0.6,
+          "nonHostile": true,
+          "spawns": [
+            { "crowId": "carrion", "count": 1, "intervalSec": 1.5 }
+          ]
+        },
+        {
+          "delaySec": 2.2,
           "spawns": [
             { "crowId": "carrion", "count": 2, "intervalSec": 1.6 }
           ]
         },
         {
-          "delaySec": 3.0,
+          "delaySec": 2.6,
+          "parryShowcase": true,
           "spawns": [
-            { "crowId": "carrion", "count": 2, "intervalSec": 1.6 },
             { "crowId": "scout", "count": 1, "intervalSec": 1.5 }
           ]
         },
         {
-          "delaySec": 3.0,
+          "delaySec": 2.8,
           "spawns": [
             { "crowId": "carrion", "count": 2, "intervalSec": 1.5 },
             { "crowId": "scout", "count": 2, "intervalSec": 1.5 }
