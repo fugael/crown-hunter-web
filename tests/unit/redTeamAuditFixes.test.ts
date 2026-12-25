@@ -92,7 +92,7 @@ describe('Red-Team Audit Fixes — Render Layering, Fallback & Shader Safety', (
 
   it('keeps BlindBellRig visible on null fallback textures, parents sound rings to bellPivot, and aligns parry ring inside body hitbox', () => {
     const rig = createBlindBellRig();
-    const body = rig.root.getObjectByName('BlindBell:Body') as THREE.Mesh<
+    const body = rig.root.getObjectByName('BlindBell:Torso') as THREE.SkinnedMesh<
       THREE.PlaneGeometry,
       THREE.MeshBasicMaterial
     >;
@@ -108,6 +108,8 @@ describe('Red-Team Audit Fixes — Render Layering, Fallback & Shader Safety', (
     ) as THREE.Mesh;
 
     expect(body.material.opacity).toBeGreaterThan(0.5);
+    expect(rig.parts.wingBack.material.opacity).toBeGreaterThan(0.5);
+    expect(rig.parts.wingFront.material.opacity).toBeGreaterThan(0.5);
     expect(bell.material.opacity).toBeGreaterThan(0.5);
     expect(bellPivot.getObjectByName('BlindBell:SoundRing')).toBeDefined();
     expect(bellPivot.getObjectByName('BlindBell:DeafenRing')).toBeDefined();

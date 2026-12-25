@@ -41,10 +41,10 @@ function readPngIhdr(buf: Buffer): {
 describe('asset-manifest integrity', () => {
   const manifest = loadManifest();
 
-  it('contains exactly 23 unique ids and 23 unique paths', () => {
-    expect(manifest).toHaveLength(23);
-    expect(new Set(manifest.map((entry) => entry.id)).size).toBe(23);
-    expect(new Set(manifest.map((entry) => entry.path)).size).toBe(23);
+  it('contains exactly 22 unique ids and 22 unique paths', () => {
+    expect(manifest).toHaveLength(22);
+    expect(new Set(manifest.map((entry) => entry.id)).size).toBe(22);
+    expect(new Set(manifest.map((entry) => entry.path)).size).toBe(22);
   });
 
   it('matches disk files, PNG magic bytes, IHDR metadata, byte size, and SHA-256', () => {

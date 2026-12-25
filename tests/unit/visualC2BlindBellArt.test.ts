@@ -9,8 +9,6 @@ import {
   type BlindBellSnapshot,
 } from '../../src/core/ai/bosses/BlindBellBoss';
 import {
-  BLIND_BELL_BELL_TEXTURE_PATH,
-  BLIND_BELL_BODY_TEXTURE_PATH,
   createBlindBellRig,
   resolveBlindBellSpritePaths,
 } from '../../src/render/BlindBellRig';
@@ -63,17 +61,17 @@ function makeSnapshot(
   };
 }
 
-describe('PAKET C-2: Blind Bell 2-part gothic engraving PNG rig', () => {
-  it('verifies both Blind Bell PNGs exist (>10 KB, valid PNG header) and match asset-manifest.json hashes', () => {
+describe('PAKET C-2/C-2b-3: Blind Bell multi-part gothic engraving PNG rig', () => {
+  it('verifies all 4 Blind Bell PNGs exist (>10 KB, valid PNG header) and match asset-manifest.json hashes', () => {
     const manifest = JSON.parse(
       fs.readFileSync(MANIFEST_PATH, 'utf8'),
     ) as AssetManifestEntry[];
-    const paths = resolveBlindBellSpritePaths();
-    expect(paths.bodyPath).toBe(BLIND_BELL_BODY_TEXTURE_PATH);
-    expect(paths.bellPath).toBe(BLIND_BELL_BELL_TEXTURE_PATH);
+    const paths = resolveBlindBellSpritePaths('/');
 
     for (const [id, assetPath] of [
-      ['boss-blind-bell-body', paths.bodyPath],
+      ['boss-blind-bell-torso', paths.torsoPath],
+      ['boss-blind-bell-wing-front', paths.wingFrontPath],
+      ['boss-blind-bell-wing-back', paths.wingBackPath],
       ['boss-blind-bell-bell', paths.bellPath],
     ] as const) {
       const entry = manifest.find((m) => m.id === id);
@@ -98,38 +96,54 @@ describe('PAKET C-2: Blind Bell 2-part gothic engraving PNG rig', () => {
     expect(RENDER_ORDER.ACTORS).toBe(60);
 
     const rig = createBlindBellRig();
-    const body = rig.root.getObjectByName('BlindBell:Body') as THREE.Mesh;
+    const wingBack = rig.root.getObjectByName(
+      'BlindBell:WingBack',
+    ) as THREE.SkinnedMesh;
+    const torso = rig.root.getObjectByName(
+      'BlindBell:Torso',
+    ) as THREE.SkinnedMesh;
+    const wingFront = rig.root.getObjectByName(
+      'BlindBell:WingFront',
+    ) as THREE.SkinnedMesh;
     const bellPivot = rig.root.getObjectByName(
       'BlindBell:BellPivot',
     ) as THREE.Group;
     const bell = rig.root.getObjectByName('BlindBell:Bell') as THREE.Mesh;
 
-    expect(body).toBeDefined();
+    expect(wingBack).toBeDefined();
+    expect(torso).toBeDefined();
+    expect(wingFront).toBeDefined();
     expect(bellPivot).toBeDefined();
     expect(bell).toBeDefined();
     expect(bellPivot.position.y).toBe(BLIND_BELL_PIVOT_OFFSET_Y);
+    expect(wingBack.renderOrder).toBe(RENDER_ORDER.ACTORS - 1);
     expect(bell.renderOrder).toBe(RENDER_ORDER.ACTORS);
-    expect(body.renderOrder).toBe(RENDER_ORDER.ACTORS + 1);
+    expect(torso.renderOrder).toBe(RENDER_ORDER.ACTORS + 1);
+    expect(wingFront.renderOrder).toBe(RENDER_ORDER.ACTORS + 2);
 
     rig.syncState(makeSnapshot(), 1 / 60);
     expect(rig.root.visible).toBe(true);
     rig.dispose();
   });
 
-  it('mirrors body orientation consistently for facingX=-1/+1 and drives B-3b feedback states with zero GC', () => {
+  it('mirrors body orientation consistently via facingGroup for facingX=-1/+1 and drives B-3b feedback states with zero GC', () => {
     const rig = createBlindBellRig();
-    const body = rig.root.getObjectByName('BlindBell:Body') as THREE.Mesh;
+    const facingGroup = rig.root.getObjectByName(
+      'BlindBell:FacingGroup',
+    ) as THREE.Group;
     const bellPivot = rig.root.getObjectByName(
       'BlindBell:BellPivot',
     ) as THREE.Group;
 
-    // Native PNG faces -X: world scaleX for facingX=-1 must stay positive (+1), facingX=+1 must mirror (-1)
+    // Native PNG faces -X: facingGroup.scale.x for facingX=-1 stays positive (+1), facingX=+1 mirrors (-1)
     rig.syncState(makeSnapshot({ facingX: -1, bellSwayRad: 0.25 }), 0);
-    expect(Math.sign(rig.root.scale.x * body.scale.x)).toBe(1);
+    expect(rig.root.scale.x).toBe(1);
+    expect(Math.sign(facingGroup.scale.x)).toBe(1);
     expect(bellPivot.rotation.z).toBeCloseTo(-0.25, 5);
 
     rig.syncState(makeSnapshot({ facingX: 1, bellSwayRad: 0.25 }), 0);
-    expect(Math.sign(rig.root.scale.x * body.scale.x)).toBe(-1);
+    expect(rig.root.scale.x).toBe(1);
+    expect(Math.sign(facingGroup.scale.x)).toBe(-1);
     expect(bellPivot.rotation.z).toBeCloseTo(0.25, 5);
 
     // Exercise all B-3b feedback modes without throwing or allocating

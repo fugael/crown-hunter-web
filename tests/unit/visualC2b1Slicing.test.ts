@@ -147,9 +147,12 @@ describe('PAKET C-2b-1: Blind Bell 3-part feathered RGBA slicing & shoulder pivo
     }
 
     expect(totalBytes).toBeLessThan(MAX_TOTAL_BYTES);
-    // Original full bind-pose PNG must stay untouched during C-2b-1
+    // Full source bind-pose PNG stays preserved (either in sprites or archived in tools/art-sources)
     expect(
-      fs.existsSync(path.join(SPRITES_DIR, 'boss-blind-bell-body.png')),
+      fs.existsSync(path.join(SPRITES_DIR, 'boss-blind-bell-body.png')) ||
+        fs.existsSync(
+          path.resolve(ROOT_DIR, 'tools/art-sources/boss-blind-bell-body.png'),
+        ),
     ).toBe(true);
   });
 

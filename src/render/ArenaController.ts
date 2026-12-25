@@ -32,10 +32,9 @@ import {
 } from './ArenaInputController';
 import { type CrowRig, createCrowRig } from './CrowRig';
 import {
-  BLIND_BELL_BELL_TEXTURE_PATH,
-  BLIND_BELL_BODY_TEXTURE_PATH,
   type BlindBellRig,
   createBlindBellRig,
+  resolveBlindBellSpritePaths,
 } from './BlindBellRig';
 import {
   DEFAULT_HUNTER_GROUND_X,
@@ -461,10 +460,11 @@ export function createArenaController(
 
   let archerRig: ArcherRig | null = null;
   let blindBellRig: BlindBellRig | null = null;
-  let blindBellBodyTexture: THREE.Texture | null = null;
+  let blindBellTorsoTexture: THREE.Texture | null = null;
+  let blindBellWingFrontTexture: THREE.Texture | null = null;
+  let blindBellWingBackTexture: THREE.Texture | null = null;
   let blindBellBellTexture: THREE.Texture | null = null;
   let blindBellTexturesLoading = false;
-  let blindBellRigHasTextures = false;
   let crowHelmTexture: THREE.Texture | null = null;
   let lanternPropTexture: THREE.Texture | null = null;
   let crackedRockPropTexture: THREE.Texture | null = null;
@@ -575,40 +575,41 @@ export function createArenaController(
     if (
       disposed ||
       blindBellTexturesLoading ||
-      (blindBellBodyTexture && blindBellBellTexture)
+      (blindBellTorsoTexture &&
+        blindBellWingFrontTexture &&
+        blindBellWingBackTexture &&
+        blindBellBellTexture)
     ) {
       return;
     }
     blindBellTexturesLoading = true;
+    const bossPaths = resolveBlindBellSpritePaths('/');
     void Promise.all([
-      blindBellBodyTexture
-        ? Promise.resolve(blindBellBodyTexture)
-        : diorama.loadTexture4K(BLIND_BELL_BODY_TEXTURE_PATH).catch(() => null),
+      blindBellTorsoTexture
+        ? Promise.resolve(blindBellTorsoTexture)
+        : diorama.loadTexture4K(bossPaths.torsoPath).catch(() => null),
+      blindBellWingFrontTexture
+        ? Promise.resolve(blindBellWingFrontTexture)
+        : diorama.loadTexture4K(bossPaths.wingFrontPath).catch(() => null),
+      blindBellWingBackTexture
+        ? Promise.resolve(blindBellWingBackTexture)
+        : diorama.loadTexture4K(bossPaths.wingBackPath).catch(() => null),
       blindBellBellTexture
         ? Promise.resolve(blindBellBellTexture)
-        : diorama.loadTexture4K(BLIND_BELL_BELL_TEXTURE_PATH).catch(() => null),
-    ]).then(([bodyTex, bellTex]) => {
+        : diorama.loadTexture4K(bossPaths.bellPath).catch(() => null),
+    ]).then(([torsoTex, wfTex, wbTex, bellTex]) => {
       blindBellTexturesLoading = false;
       if (disposed) return;
-      if (bodyTex) blindBellBodyTexture = bodyTex;
+      if (torsoTex) blindBellTorsoTexture = torsoTex;
+      if (wfTex) blindBellWingFrontTexture = wfTex;
+      if (wbTex) blindBellWingBackTexture = wbTex;
       if (bellTex) blindBellBellTexture = bellTex;
-      if (
-        blindBellRig &&
-        !blindBellRigHasTextures &&
-        blindBellBodyTexture &&
-        blindBellBellTexture
-      ) {
-        const wasVisible = blindBellRig.root.visible;
-        diorama.playLayer.remove(blindBellRig.root);
-        blindBellRig.dispose();
-        blindBellRig = createBlindBellRig({
-          bodyTexture: blindBellBodyTexture,
-          bellTexture: blindBellBellTexture,
-        });
-        blindBellRig.root.visible = wasVisible;
-        blindBellRigHasTextures = true;
-        diorama.playLayer.add(blindBellRig.root);
-      }
+      blindBellRig?.setPartTextures({
+        torso: blindBellTorsoTexture,
+        wingFront: blindBellWingFrontTexture,
+        wingBack: blindBellWingBackTexture,
+        bell: blindBellBellTexture,
+      });
     });
   };
 
@@ -826,12 +827,11 @@ export function createArenaController(
         ensureBlindBellTextures();
         if (!blindBellRig) {
           blindBellRig = createBlindBellRig({
-            bodyTexture: blindBellBodyTexture,
+            torsoTexture: blindBellTorsoTexture,
+            wingFrontTexture: blindBellWingFrontTexture,
+            wingBackTexture: blindBellWingBackTexture,
             bellTexture: blindBellBellTexture,
           });
-          blindBellRigHasTextures = Boolean(
-            blindBellBodyTexture && blindBellBellTexture,
-          );
           diorama.playLayer.add(blindBellRig.root);
         }
         vfxPool.spawnShockwave(e.x, e.y, 4.2, OLD_GOLD_HEX);
@@ -1272,12 +1272,11 @@ export function createArenaController(
       ensureBlindBellTextures();
       if (!blindBellRig) {
         blindBellRig = createBlindBellRig({
-          bodyTexture: blindBellBodyTexture,
+          torsoTexture: blindBellTorsoTexture,
+          wingFrontTexture: blindBellWingFrontTexture,
+          wingBackTexture: blindBellWingBackTexture,
           bellTexture: blindBellBellTexture,
         });
-        blindBellRigHasTextures = Boolean(
-          blindBellBodyTexture && blindBellBellTexture,
-        );
         diorama.playLayer.add(blindBellRig.root);
       }
       blindBellRig.syncState(snapshot.boss, safeDt);
