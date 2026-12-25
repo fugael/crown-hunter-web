@@ -3,6 +3,7 @@ import {
   type ArenaSnapshot,
   BOSS_PARRY_THREAT_ID,
 } from '../core/ArenaSimulation';
+import { PARRY_WINDOW_SEC } from '../core/combat/ParryAndFocusSystem';
 import voicesRaw from '../data/voices.json';
 import {
   type AmbienceController,
@@ -107,6 +108,7 @@ export function createArenaAudioBridge(
   let wingFlapTimer = 0.6;
   let ambientRavenTimer = 7.5;
   const telegraphCrowIds = new Set<number>();
+  const parryWindowCrowIds = new Set<number>();
   const lastCrowX = new Map<number, number>();
   let activeUnsubs: (() => void)[] = [];
   let disposed = false;
@@ -275,6 +277,7 @@ export function createArenaAudioBridge(
     prevSteelArrows = sim.getSnapshot().quiver.steelArrows;
     prevOutcome = sim.getSnapshot().outcome;
     telegraphCrowIds.clear();
+    parryWindowCrowIds.clear();
     lastCrowX.clear();
     overdrawPulseTimer = 0;
     ambience.start();
@@ -457,6 +460,18 @@ export function createArenaAudioBridge(
       }),
     );
 
+    activeUnsubs.push(
+      sim.events.on('onboarding:parry_showcase', (e) => {
+        playPitchedBossSfx(
+          'sweet_spot_chime',
+          1.24,
+          0.6,
+          worldXToStereoPan(e.x),
+          0.22,
+        );
+      }),
+    );
+
     return () => {
       detachSimulation();
     };
@@ -513,8 +528,9 @@ export function createArenaAudioBridge(
     }
     prevSteelArrows = snapshot.quiver.steelArrows;
 
-    // 3. Crow dive telegraph screech + mimicry whisper + stereo wing flaps
+    // 3. Crow dive telegraph screech + Parry-window glint chime + stereo wing flaps
     const currentTelegraphs = new Set<number>();
+    const currentParryWindows = new Set<number>();
     for (const crow of snapshot.crows) {
       if (crow.aiState === 'telegraph') {
         currentTelegraphs.add(crow.id);
@@ -523,11 +539,30 @@ export function createArenaAudioBridge(
           sfx.play('crow_dive_telegraph', { pan });
           triggerWhisper('dive_telegraph', false, undefined, undefined, pan);
         }
+      } else if (
+        crow.aiState === 'diving' &&
+        crow.timeToImpactSec > 0 &&
+        crow.timeToImpactSec <= PARRY_WINDOW_SEC
+      ) {
+        currentParryWindows.add(crow.id);
+        if (!parryWindowCrowIds.has(crow.id)) {
+          playPitchedBossSfx(
+            'sweet_spot_chime',
+            1.24,
+            0.52,
+            worldXToStereoPan(crow.x),
+            0.16,
+          );
+        }
       }
     }
     telegraphCrowIds.clear();
     for (const id of currentTelegraphs) {
       telegraphCrowIds.add(id);
+    }
+    parryWindowCrowIds.clear();
+    for (const id of currentParryWindows) {
+      parryWindowCrowIds.add(id);
     }
 
     if (snapshot.crows.length > 0 && snapshot.outcome === 'ongoing') {
@@ -586,6 +621,7 @@ export function createArenaAudioBridge(
     prevSteelArrows = 5;
     prevOutcome = 'ongoing';
     telegraphCrowIds.clear();
+    parryWindowCrowIds.clear();
     lastCrowX.clear();
     overdrawPulseTimer = 0;
     wingFlapTimer = 0;

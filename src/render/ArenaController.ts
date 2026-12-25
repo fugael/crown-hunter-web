@@ -10,6 +10,7 @@ import {
   createArenaSimulation,
 } from '../core/ArenaSimulation';
 import { DEFAULT_GRAVITY } from '../core/ballistics/BallisticsEngine';
+import { PARRY_WINDOW_SEC } from '../core/combat/ParryAndFocusSystem';
 import type { OnboardingAction } from '../core/onboarding/OnboardingDirector';
 import type { EmbeddedArrowRecord } from '../core/combat/EmbeddedArrowSystem';
 import type { ArenaHazard } from '../core/combat/EnvironmentHazardSystem';
@@ -81,6 +82,8 @@ const LANTERN_CHAIN_EXTENSION_WIDTH = 0.075;
 export const CRACKED_ROCK_SPRITE_WIDTH = 3.25;
 export const CRACKED_ROCK_SPRITE_HEIGHT =
   CRACKED_ROCK_SPRITE_WIDTH * (479 / 800);
+export const FUNERAL_VISUAL_POOL_SIZE = 3;
+const FUNERAL_FEATHERS_PER_SITE = 6;
 
 const EMPTY_EMBEDDED: readonly EmbeddedArrowRecord[] = Object.freeze([]);
 
@@ -516,6 +519,88 @@ export function createArenaController(
   const tmpMuzzle = new THREE.Vector3();
   const tmpProjVec = new THREE.Vector3();
   let lastFocusActiveForOnboarding = false;
+
+  // Pre-allocated zero-GC Crow Funeral (3.2s) feather vortex & muted gold ring pool
+  const funeralRingGeo = new THREE.RingGeometry(0.98, 1.05, 32);
+  const funeralFeatherGeo = new THREE.PlaneGeometry(0.16, 0.055);
+  const funeralVisualPool: {
+    group: THREE.Group;
+    ringMat: THREE.MeshBasicMaterial;
+    featherMat: THREE.MeshBasicMaterial;
+    feathers: THREE.Mesh[];
+    phase: number;
+  }[] = [];
+  for (let i = 0; i < FUNERAL_VISUAL_POOL_SIZE; i++) {
+    const group = new THREE.Group();
+    group.name = `CrowFuneralVortex:${i}`;
+    group.visible = false;
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: OLD_GOLD_HEX,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(funeralRingGeo, ringMat);
+    ringMesh.scale.set(1, 0.38, 1);
+    ringMesh.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 3;
+    group.add(ringMesh);
+
+    const featherMat = new THREE.MeshBasicMaterial({
+      color: INK_BLACK_HEX,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const feathers: THREE.Mesh[] = [];
+    for (let f = 0; f < FUNERAL_FEATHERS_PER_SITE; f++) {
+      const fm = new THREE.Mesh(funeralFeatherGeo, featherMat);
+      fm.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 4;
+      group.add(fm);
+      feathers.push(fm);
+    }
+    diorama.playLayer.add(group);
+    funeralVisualPool.push({
+      group,
+      ringMat,
+      featherMat,
+      feathers,
+      phase: i * 1.1,
+    });
+  }
+
+  const syncFuneralVisuals = (
+    funerals: readonly { readonly x: number; readonly y: number; readonly remainingSec: number }[],
+    dt: number,
+  ): void => {
+    for (let i = 0; i < FUNERAL_VISUAL_POOL_SIZE; i++) {
+      const rig = funeralVisualPool[i]!;
+      const site = funerals[i];
+      if (!site) {
+        rig.group.visible = false;
+        continue;
+      }
+      rig.group.visible = true;
+      rig.group.position.set(site.x, site.y, 0.02);
+      rig.phase += dt * 3.2;
+      const fade = Math.max(0, Math.min(1, site.remainingSec / 0.65));
+      rig.ringMat.opacity = 0.48 * fade;
+      rig.featherMat.opacity = 0.82 * fade;
+      for (let f = 0; f < rig.feathers.length; f++) {
+        const fm = rig.feathers[f]!;
+        const angle = rig.phase + (f * Math.PI * 2) / rig.feathers.length;
+        const heightCycle = (rig.phase * 0.35 + f / rig.feathers.length) % 1;
+        const radius = 0.45 + 0.45 * (1 - heightCycle * 0.35);
+        fm.position.set(
+          Math.cos(angle) * radius,
+          heightCycle * 1.05 + Math.sin(angle) * 0.12,
+          0.03,
+        );
+        fm.rotation.z = angle + Math.PI * 0.25;
+      }
+    }
+  };
 
   const clearCrowRigs = (): void => {
     for (const rig of crowRigs.values()) {
@@ -973,6 +1058,14 @@ export function createArenaController(
 
     clearCrowRigs();
     clearHazardVisuals();
+    for (const rig of funeralVisualPool) {
+      diorama.playLayer.remove(rig.group);
+      rig.ringMat.dispose();
+      rig.featherMat.dispose();
+    }
+    funeralVisualPool.length = 0;
+    funeralRingGeo.dispose();
+    funeralFeatherGeo.dispose();
     vfxPool.syncArrows([]);
     vfxPool.clearParticles();
     if (blindBellRig) {
@@ -1246,6 +1339,7 @@ export function createArenaController(
     }
 
     syncHazardVisuals(snapshot.hazards, snapshot.wind.currentForce);
+    syncFuneralVisuals(snapshot.funerals, safeDt);
 
     // Sync active crows & remove dead ones (reusable Set, zero per-frame allocations)
     activeIdsSet.clear();
@@ -1272,7 +1366,18 @@ export function createArenaController(
       const inParryWindow =
         crow.aiState === 'diving' &&
         crow.timeToImpactSec > 0 &&
-        crow.timeToImpactSec <= 0.3;
+        crow.timeToImpactSec <= PARRY_WINDOW_SEC;
+      const parryWindowRatio = inParryWindow
+        ? Math.max(0, Math.min(1, crow.timeToImpactSec / PARRY_WINDOW_SEC))
+        : 0;
+      const minForShatter =
+        snapshot.disruptor.minArrowsForShatter <= 2
+          ? 1
+          : snapshot.disruptor.minArrowsForShatter;
+      const disruptorShatterReady =
+        snapshot.disruptor.unlocked &&
+        snapshot.disruptor.ready &&
+        realEmbedded.length >= minForShatter;
 
       rig.syncState(
         {
@@ -1286,6 +1391,10 @@ export function createArenaController(
           vx,
           vy,
           inParryWindow,
+          parryWindowRatio,
+          targetWorldX: hunterOriginX,
+          targetWorldY: hunterOriginY,
+          disruptorShatterReady,
         },
         safeDt,
       );
@@ -1409,6 +1518,14 @@ export function createArenaController(
     inputController?.dispose();
     clearCrowRigs();
     clearHazardVisuals();
+    for (const rig of funeralVisualPool) {
+      diorama.playLayer.remove(rig.group);
+      rig.ringMat.dispose();
+      rig.featherMat.dispose();
+    }
+    funeralVisualPool.length = 0;
+    funeralRingGeo.dispose();
+    funeralFeatherGeo.dispose();
     vfxPool.syncArrows([]);
     vfxPool.clearParticles();
     if (blindBellRig) {

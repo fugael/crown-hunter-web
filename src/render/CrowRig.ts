@@ -4,6 +4,33 @@ import type { SpriteAtlasLoader } from './SpriteAtlasLoader';
 import { RENDER_ORDER } from './dioramaConstants';
 
 export const CROW_EMBEDDED_ARROW_SLOTS = 6;
+export const CROW_TELEGRAPH_LINE_LENGTH_M = 2.35;
+export const PARRY_SEAL_INNER_RATIO = 0.88;
+
+export interface CrowReadabilityFeedback {
+  readonly showTelegraphLine: boolean;
+  readonly showParrySeal: boolean;
+  readonly parrySealScale: number;
+  readonly highlightEmbeddedCyan: boolean;
+}
+
+export function computeCrowReadabilityFeedback(input: {
+  aiState: CrowVisualAiState;
+  inParryWindow: boolean;
+  parryWindowRatio: number;
+  embeddedCount: number;
+  disruptorShatterReady: boolean;
+}): CrowReadabilityFeedback {
+  const clampedRatio = Math.max(0, Math.min(1, input.parryWindowRatio));
+  const showParrySeal = input.aiState === 'diving' && input.inParryWindow;
+  return {
+    showTelegraphLine: input.aiState === 'telegraph',
+    showParrySeal,
+    parrySealScale: showParrySeal ? 0.55 + clampedRatio * 0.95 : 1.0,
+    highlightEmbeddedCyan:
+      input.disruptorShatterReady && input.embeddedCount >= 1,
+  };
+}
 
 const HELM_TEXTURE_WIDTH = 184;
 const HELM_TEXTURE_HEIGHT = 257;
@@ -72,6 +99,10 @@ export interface CrowVisualState {
   vx?: number;
   vy?: number;
   inParryWindow?: boolean;
+  parryWindowRatio?: number;
+  targetWorldX?: number;
+  targetWorldY?: number;
+  disruptorShatterReady?: boolean;
 }
 
 export interface CrowRigOptions {
@@ -253,8 +284,47 @@ export async function createCrowRig(
   });
   const telegraphArcMesh = new THREE.Mesh(telegraphArcGeo, telegraphArcMat);
   telegraphArcMesh.renderOrder = RENDER_ORDER.ACTORS + 7;
-  telegraphGroup.add(eyeGlintMesh, telegraphArcMesh);
+
+  // Razor-thin Sekiro-style Old Gold Parry Seal ring (contracts as impact nears)
+  const parrySealOuter = 0.56 * baseScale;
+  const parrySealGeo = new THREE.RingGeometry(
+    parrySealOuter * PARRY_SEAL_INNER_RATIO,
+    parrySealOuter,
+    28,
+  );
+  const parrySealMat = new THREE.MeshBasicMaterial({
+    color: OLD_GOLD_HEX,
+    transparent: true,
+    opacity: 0.94,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const parrySealMesh = new THREE.Mesh(parrySealGeo, parrySealMat);
+  parrySealMesh.name = 'CrowParrySeal';
+  parrySealMesh.visible = false;
+  parrySealMesh.renderOrder = RENDER_ORDER.ACTORS + 8;
+
+  telegraphGroup.add(eyeGlintMesh, telegraphArcMesh, parrySealMesh);
   pitchGroup.add(telegraphGroup);
+
+  // Crimson dive-intent directional line attached to root (compensated for facing mirror)
+  const telegraphDirPositions = new Float32Array(6);
+  const telegraphDirGeo = new THREE.BufferGeometry();
+  telegraphDirGeo.setAttribute(
+    'position',
+    new THREE.BufferAttribute(telegraphDirPositions, 3),
+  );
+  const telegraphDirMat = new THREE.LineBasicMaterial({
+    color: BLOOD_RED_HEX,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+  const telegraphDirLine = new THREE.Line(telegraphDirGeo, telegraphDirMat);
+  telegraphDirLine.name = 'CrowTelegraphDirLine';
+  telegraphDirLine.visible = false;
+  telegraphDirLine.renderOrder = RENDER_ORDER.ACTORS + 7;
+  root.add(telegraphDirLine);
 
   // 3. Stunned Effect: 3 orbiting razor-thin Ice Cyan (#29B6C9) spark slashes above head
   //    (NEVER flat-tint the crow body cyan!)
@@ -328,8 +398,20 @@ export async function createCrowRig(
 
   // 6. Pre-allocated pool of 6 diegetic embedded arrows (transparent: true keeps them above crow body)
   const embeddedArrowGeometry = createEmbeddedArrowShapeGeometry();
+  const embeddedGlowGeo = new THREE.CircleGeometry(0.085, 4);
+  const embeddedGlowMat = new THREE.MeshBasicMaterial({
+    color: ICE_CYAN_HEX,
+    transparent: true,
+    opacity: 0.9,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
   const embeddedArrowMeshes: THREE.Mesh<
     THREE.ShapeGeometry,
+    THREE.MeshBasicMaterial
+  >[] = [];
+  const embeddedGlowMeshes: THREE.Mesh<
+    THREE.CircleGeometry,
     THREE.MeshBasicMaterial
   >[] = [];
   for (let i = 0; i < CROW_EMBEDDED_ARROW_SLOTS; i++) {
@@ -346,6 +428,14 @@ export async function createCrowRig(
     mesh.renderOrder = RENDER_ORDER.ACTORS + 6;
     pitchGroup.add(mesh);
     embeddedArrowMeshes.push(mesh);
+
+    const glow = new THREE.Mesh(embeddedGlowGeo, embeddedGlowMat);
+    glow.name = 'CrowEmbeddedGlow';
+    glow.visible = false;
+    glow.position.set(0.32, 0, 0.048);
+    glow.renderOrder = RENDER_ORDER.ACTORS + 7;
+    mesh.add(glow);
+    embeddedGlowMeshes.push(glow);
   }
 
   let flapPhase = 0;
@@ -448,9 +538,18 @@ export async function createCrowRig(
     bodyMesh.material.color.setHex(0xffffff);
     wingMesh.material.color.setHex(0xffffff);
 
-    // Calligraphic Dive Telegraph (#B81D24) & Sekiro/Hollow Knight Parry Window Glint (#C9A45C/#F2EFE9)
-    const isParryGlint = state.inParryWindow === true && state.aiState === 'diving';
+    // Calligraphic Dive Telegraph (#B81D24) & Sekiro/Hollow Knight Parry Window Seal (#C9A45C/#F2EFE9)
+    const mirrorSign = state.facingX === 1 ? -1 : 1;
+    const readability = computeCrowReadabilityFeedback({
+      aiState: state.aiState,
+      inParryWindow: state.inParryWindow === true,
+      parryWindowRatio: state.parryWindowRatio ?? 0.5,
+      embeddedCount: state.embeddedArrows.length,
+      disruptorShatterReady: state.disruptorShatterReady === true,
+    });
+    const isParryGlint = readability.showParrySeal;
     telegraphGroup.visible = state.aiState === 'telegraph' || isParryGlint;
+    parrySealMesh.visible = isParryGlint;
     if (telegraphGroup.visible) {
       if (isParryGlint) {
         const flare = 1.45 + Math.sin(flapPhase * 3.5) * 0.35;
@@ -459,6 +558,7 @@ export async function createCrowRig(
         eyeGlintMesh.scale.set(flare, flare, 1);
         eyeGlintMesh.rotation.z = flapPhase * 0.5;
         telegraphArcMesh.scale.set(1.25, 1.25, 1);
+        parrySealMesh.scale.setScalar(readability.parrySealScale);
       } else {
         const pulse = 0.85 + Math.sin(flapPhase * 1.8) * 0.28;
         eyeGlintMat.color.setHex(BLOOD_RED_HEX);
@@ -467,6 +567,27 @@ export async function createCrowRig(
         eyeGlintMesh.rotation.z = 0;
         telegraphArcMesh.scale.set(0.95 + pulse * 0.2, 0.95 + pulse * 0.2, 1);
       }
+    }
+
+    // Crimson dive-intent directional line toward the hunter
+    telegraphDirLine.visible = readability.showTelegraphLine;
+    if (readability.showTelegraphLine) {
+      const tx = state.targetWorldX ?? state.x + state.facingX * 2.0;
+      const ty = state.targetWorldY ?? state.y - 1.5;
+      const dx = tx - state.x;
+      const dy = ty - state.y;
+      const dist = Math.hypot(dx, dy);
+      const ux = dist > 1e-4 ? dx / dist : state.facingX;
+      const uy = dist > 1e-4 ? dy / dist : -0.6;
+      const dirAttr = telegraphDirGeo.getAttribute('position') as THREE.BufferAttribute;
+      dirAttr.setXYZ(0, 0, 0, 0.05);
+      dirAttr.setXYZ(
+        1,
+        ux * CROW_TELEGRAPH_LINE_LENGTH_M * mirrorSign,
+        uy * CROW_TELEGRAPH_LINE_LENGTH_M,
+        0.05,
+      );
+      dirAttr.needsUpdate = true;
     }
 
     // Orbiting Ice Cyan stun spark slashes
@@ -503,11 +624,12 @@ export async function createCrowRig(
     }
 
     // Diegetic embedded arrows (compensate mirrored root.scale.x=-1 when facingX===1)
-    const mirrorSign = state.facingX === 1 ? -1 : 1;
     const arrows = state.embeddedArrows;
     const count = Math.min(arrows.length, CROW_EMBEDDED_ARROW_SLOTS);
+    const glowPulse = 0.85 + Math.sin(flapPhase * 2.1) * 0.35;
     for (let i = 0; i < CROW_EMBEDDED_ARROW_SLOTS; i++) {
       const mesh = embeddedArrowMeshes[i]!;
+      const glow = embeddedGlowMeshes[i]!;
       if (i < count) {
         const entry = arrows[i]!;
         mesh.visible = true;
@@ -520,11 +642,19 @@ export async function createCrowRig(
           state.facingX === 1
             ? Math.PI - entry.visualAngleRad
             : entry.visualAngleRad;
-        mesh.material.color.setHex(
-          entry.material === 'twig' ? BRUSH_LIGHT_HEX : PAPER_WHITE_HEX,
-        );
+        if (readability.highlightEmbeddedCyan) {
+          mesh.material.color.setHex(ICE_CYAN_HEX);
+          glow.visible = true;
+          glow.scale.setScalar(glowPulse);
+        } else {
+          mesh.material.color.setHex(
+            entry.material === 'twig' ? BRUSH_LIGHT_HEX : PAPER_WHITE_HEX,
+          );
+          glow.visible = false;
+        }
       } else {
         mesh.visible = false;
+        glow.visible = false;
       }
     }
   };
@@ -544,6 +674,10 @@ export async function createCrowRig(
     eyeGlintMat.dispose();
     telegraphArcGeo.dispose();
     telegraphArcMat.dispose();
+    parrySealGeo.dispose();
+    parrySealMat.dispose();
+    telegraphDirGeo.dispose();
+    telegraphDirMat.dispose();
     stunSlashGeo.dispose();
     stunSlashMat.dispose();
     shriekInnerGeo.dispose();
@@ -553,6 +687,8 @@ export async function createCrowRig(
     glintMat.dispose();
 
     embeddedArrowGeometry.dispose();
+    embeddedGlowGeo.dispose();
+    embeddedGlowMat.dispose();
     for (const mesh of embeddedArrowMeshes) {
       mesh.material.dispose();
     }
