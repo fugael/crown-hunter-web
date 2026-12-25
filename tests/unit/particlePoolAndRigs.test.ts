@@ -10,11 +10,8 @@ import {
 } from '../../src/render/CrowRig';
 import {
   ARROW_POOL_SIZE,
-  FEATHER_PARTICLE_POOL_SIZE,
-  INK_PUFF_POOL_SIZE,
   SHOCKWAVE_POOL_SIZE,
   SLIPSTREAM_POOL_SIZE,
-  SPARK_POOL_SIZE,
   TUMBLE_CROW_POOL_SIZE,
   createProjectileAndParticlePool,
 } from '../../src/render/ProjectileAndParticlePool';
@@ -25,12 +22,10 @@ describe('ProjectileAndParticlePool (Zero-GC Object Pooling)', () => {
     const pool = createProjectileAndParticlePool(parent);
     const expectedTotal =
       ARROW_POOL_SIZE +
-      FEATHER_PARTICLE_POOL_SIZE +
       SHOCKWAVE_POOL_SIZE +
-      SPARK_POOL_SIZE +
-      INK_PUFF_POOL_SIZE +
       TUMBLE_CROW_POOL_SIZE +
-      SLIPSTREAM_POOL_SIZE;
+      SLIPSTREAM_POOL_SIZE +
+      1; // Single InstancedMesh for all organic particles (PAKET C-5)
 
     expect(pool.getPoolStats()).toEqual({
       activeArrows: 0,

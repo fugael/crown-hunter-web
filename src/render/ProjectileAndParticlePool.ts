@@ -10,12 +10,71 @@ export const INK_PUFF_POOL_SIZE = 32;
 export const TUMBLE_CROW_POOL_SIZE = 8;
 export const SLIPSTREAM_POOL_SIZE = 24;
 
-const STEEL_ARROW_HEX = 0xf2efe9;
-const TWIG_ARROW_HEX = 0xb4b0a8;
+export const MAX_ORGANIC_PARTICLES = 256;
+export const AMBIENT_ASH_TARGET_COUNT = 24;
+
+export const OrganicParticleKind = Object.freeze({
+  FEATHER: 0,
+  INK_DROP: 1,
+  SMOKE_PUFF: 2,
+  BONE_SHARD: 3,
+  SPARK_GLINT: 4,
+  ASH_MOTE: 5,
+} as const);
+
+export type OrganicParticleKindValue =
+  (typeof OrganicParticleKind)[keyof typeof OrganicParticleKind];
+
+const INK_BLACK_HEX = 0x0e0e10;
+const PAPER_WHITE_HEX = 0xf2efe9;
+const ASH_LIGHT_HEX = 0xb4b0a8;
+const BLOOD_RED_HEX = 0xb81d24;
 const DISRUPTOR_HEX = 0x29b6c9;
 const PARRY_GOLD_HEX = 0xc9a45c;
-const DEFAULT_FEATHER_HEX = 0x16161b;
-const INK_PUFF_HEX = 0x101014;
+
+const MAX_STEP_DT_SEC = 0.05;
+
+export interface OrganicParticleSlot {
+  active: boolean;
+  kind: OrganicParticleKindValue;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  rotation: number;
+  rotSpeed: number;
+  scale: number;
+  startScale: number;
+  endScale: number;
+  stretchX: number;
+  r: number;
+  g: number;
+  b: number;
+  baseAlpha: number;
+  alpha: number;
+  ageSec: number;
+  maxLifeSec: number;
+  seed: number;
+  swayPhase: number;
+}
+
+export interface HitBurstOptions {
+  readonly isCrit?: boolean;
+  readonly isKill?: boolean;
+  readonly isParry?: boolean;
+  readonly count?: number;
+}
+
+export interface OrganicParticleCounts {
+  readonly total: number;
+  readonly feathers: number;
+  readonly inkDrops: number;
+  readonly smokePuffs: number;
+  readonly boneShards: number;
+  readonly sparks: number;
+  readonly ashMotes: number;
+}
 
 export interface PooledArrowRenderState {
   readonly x: number;
@@ -46,6 +105,10 @@ export interface ProjectileAndParticlePool {
     count: number,
     colorHex?: number,
   ): void;
+  spawnHitBurst(x: number, y: number, options?: HitBurstOptions): void;
+  spawnArmorShatter(x: number, y: number): void;
+  spawnLanternSmokeCloud(x: number, y: number, durationSec?: number): void;
+  spawnResistantSpark(x: number, y: number): void;
   spawnShockwave(
     x: number,
     y: number,
@@ -74,25 +137,245 @@ export interface ProjectileAndParticlePool {
   ): void;
   spawnSlipstream(x: number, y: number, angleRad: number): void;
   clearParticles(): void;
-  update(dt: number): void;
+  reset(): void;
+  update(dt: number, windX?: number): void;
   getPoolStats(): ProjectilePoolStats;
+  getOrganicParticleMesh(): THREE.InstancedMesh<
+    THREE.PlaneGeometry,
+    THREE.ShaderMaterial
+  >;
+  getActiveOrganicCounts(): OrganicParticleCounts;
   dispose(): void;
+}
+
+const ORGANIC_PARTICLE_VERTEX_SHADER = /* glsl */ `
+attribute vec4 aColorAlpha;
+attribute vec4 aKindAndSeed;
+
+varying vec2 vUv;
+varying vec4 vColorAlpha;
+varying vec4 vKindAndSeed;
+
+void main() {
+  vUv = uv;
+  vColorAlpha = aColorAlpha;
+  vKindAndSeed = aKindAndSeed;
+
+  vec3 stretched = position;
+  stretched.x *= max(0.25, aKindAndSeed.w);
+
+  vec4 worldPos = modelMatrix * instanceMatrix * vec4(stretched, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * worldPos;
+}
+`;
+
+const ORGANIC_PARTICLE_FRAGMENT_SHADER = /* glsl */ `
+varying vec2 vUv;
+varying vec4 vColorAlpha;
+varying vec4 vKindAndSeed;
+
+void main() {
+  float kind = vKindAndSeed.x;
+  float seed = vKindAndSeed.y;
+  float life = clamp(vKindAndSeed.z, 0.0, 1.0);
+
+  vec2 p = vUv * 2.0 - 1.0;
+  vec3 col = vColorAlpha.rgb;
+  float alpha = vColorAlpha.a;
+  float mask = 0.0;
+
+  if (kind < 0.5) {
+    // 0: FEATHER — curved raven feather with rachis slit & slight edge notch
+    float curve = p.x * p.x * 0.28 * (step(0.5, fract(seed * 3.7)) * 2.0 - 1.0);
+    float y = p.y - curve;
+    float width = (1.0 - smoothstep(0.0, 0.96, abs(p.x))) * 0.42;
+    width *= mix(0.65, 1.15, smoothstep(-0.9, 0.25, p.x));
+    float d = abs(y) / max(0.04, width);
+    mask = 1.0 - smoothstep(0.76, 1.0, d);
+    float notch = smoothstep(0.08, 0.0, abs(p.x - (fract(seed * 5.1) - 0.35))) * smoothstep(0.18, 0.45, abs(y));
+    mask *= (1.0 - notch * 0.72);
+    float quill = (1.0 - smoothstep(0.0, 0.045, abs(y))) * (1.0 - smoothstep(0.78, 0.95, abs(p.x)));
+    col = mix(col, col * 0.48 + vec3(0.08), quill * 0.55);
+  } else if (kind < 1.5) {
+    // 1: INK_DROP — elongated ink splatter teardrop with nibbed edge wobble
+    vec2 q = vec2(p.x * 0.92, p.y * 1.45);
+    float tail = mix(1.0, 0.42, smoothstep(0.25, -0.95, p.x));
+    q.y /= max(0.28, tail);
+    float wobble = sin(atan(q.y, q.x) * 5.0 + seed * 12.56) * 0.08;
+    float dist = length(q) + wobble;
+    mask = 1.0 - smoothstep(0.58, 0.92, dist);
+  } else if (kind < 2.5) {
+    // 2: SMOKE_PUFF — layered charcoal-ink cloud dissolving organically
+    float r = length(p);
+    float ang = atan(p.y, p.x);
+    float lobe = sin(ang * 3.0 + seed * 10.0) * 0.14
+               + cos(ang * 5.0 - seed * 7.3 + life * 2.1) * 0.09
+               + sin(p.x * 4.5 + p.y * 3.7 + seed * 6.0) * 0.08;
+    float dist = r + lobe;
+    mask = 1.0 - smoothstep(0.28, 0.94, dist);
+    col = mix(col, vec3(0.055, 0.055, 0.063), smoothstep(0.2, 0.85, r) * 0.5);
+  } else if (kind < 3.5) {
+    // 3: BONE_SHARD — jagged ivory shard with crisp ink-black engraving outline
+    float ang = atan(p.y, p.x);
+    float jag = 0.62 + 0.18 * sin(ang * 3.0 + seed * 9.1) + 0.12 * cos(ang * 5.0 - seed * 4.7);
+    float dist = length(vec2(p.x * 0.88, p.y * 1.32));
+    mask = 1.0 - smoothstep(jag - 0.08, jag + 0.04, dist);
+    float border = smoothstep(jag - 0.24, jag - 0.08, dist);
+    col = mix(col, vec3(0.055, 0.055, 0.063), border * 0.92);
+  } else if (kind < 4.5) {
+    // 4: SPARK_GLINT — razor-sharp calligraphic tapered diamond needle
+    float d = abs(p.x) * 0.85 + abs(p.y) * 3.4;
+    float core = 1.0 - smoothstep(0.55, 0.96, d);
+    mask = core;
+    col = mix(col, vec3(0.95, 0.94, 0.91), (1.0 - smoothstep(0.0, 0.42, d)) * 0.45);
+  } else {
+    // 5: ASH_MOTE — delicate drifting valley ash fleck
+    float ang = atan(p.y, p.x);
+    float wobble = sin(ang * 2.0 + seed * 6.28) * 0.16;
+    float dist = length(vec2(p.x * 0.95, p.y * 1.45)) + wobble;
+    mask = 1.0 - smoothstep(0.32, 0.88, dist);
+  }
+
+  float outAlpha = clamp(alpha * mask, 0.0, 1.0);
+  if (outAlpha < 0.02) discard;
+  gl_FragColor = vec4(col, outAlpha);
+}
+`;
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function smoothstepJS(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / Math.max(1e-6, edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Pure, framerate-independent, in-place physics stepper for all 6 organic particle kinds.
+ * Safe against `NaN` and extreme tab-switch `dt` spikes (`dt` clamped to `<= 0.05 s`).
+ */
+export function stepOrganicParticle(
+  slot: OrganicParticleSlot,
+  dt: number,
+  windX = 0,
+): boolean {
+  if (!slot.active) return false;
+  if (!Number.isFinite(dt) || dt <= 0) return true;
+
+  const safeDt = Math.min(dt, MAX_STEP_DT_SEC);
+  const safeWind = Number.isFinite(windX) ? windX : 0;
+  if (!Number.isFinite(slot.ageSec) || !Number.isFinite(slot.maxLifeSec) || slot.maxLifeSec <= 0) {
+    slot.active = false;
+    slot.alpha = 0;
+    return false;
+  }
+
+  slot.ageSec += safeDt;
+  if (slot.ageSec >= slot.maxLifeSec) {
+    slot.active = false;
+    slot.alpha = 0;
+    return false;
+  }
+
+  const progress = clamp01(slot.ageSec / slot.maxLifeSec);
+
+  switch (slot.kind) {
+    case OrganicParticleKind.FEATHER: {
+      // Low gravity, high air drag, sinusoidal horizontal flutter + coupled sway rotation
+      const drag = Math.exp(-3.4 * safeDt);
+      slot.swayPhase += safeDt * 7.8;
+      slot.vx *= drag;
+      slot.vy = Math.max(-1.35, slot.vy * drag - 2.1 * safeDt);
+      const flutterX = Math.sin(slot.swayPhase) * 1.15;
+      slot.x += (slot.vx + flutterX + safeWind * 0.28) * safeDt;
+      slot.y += slot.vy * safeDt;
+      slot.rotation += (slot.rotSpeed * 0.35 + Math.cos(slot.swayPhase) * 2.4) * safeDt;
+      slot.alpha = slot.baseAlpha * (1 - smoothstepJS(0.55, 1.0, progress));
+      break;
+    }
+    case OrganicParticleKind.INK_DROP: {
+      const drag = Math.exp(-2.2 * safeDt);
+      slot.vx = (slot.vx + safeWind * 0.1 * safeDt) * drag;
+      slot.vy = slot.vy * drag - 8.2 * safeDt;
+      slot.x += slot.vx * safeDt;
+      slot.y += slot.vy * safeDt;
+      slot.rotation = Math.atan2(slot.vy, slot.vx);
+      slot.alpha = slot.baseAlpha * (1 - progress);
+      break;
+    }
+    case OrganicParticleKind.SMOKE_PUFF: {
+      // 4s lantern ink-smoke curtain: rises gently, expands 1.0x -> 2.35x, fades softly
+      const drag = Math.exp(-1.45 * safeDt);
+      slot.vx = (slot.vx + safeWind * 0.22 * safeDt) * drag;
+      slot.vy = (slot.vy + 0.34 * safeDt) * drag;
+      slot.x += slot.vx * safeDt;
+      slot.y += slot.vy * safeDt;
+      slot.rotation += slot.rotSpeed * safeDt;
+      const eased = 1 - (1 - progress) * (1 - progress);
+      slot.scale = slot.startScale + (slot.endScale - slot.startScale) * eased;
+      const fadeIn = smoothstepJS(0.0, 0.15, progress);
+      const fadeOut = 1 - smoothstepJS(0.7, 1.0, progress);
+      slot.alpha = slot.baseAlpha * fadeIn * fadeOut;
+      break;
+    }
+    case OrganicParticleKind.BONE_SHARD: {
+      // Heavy gravity, low drag, fast tumbling bone fragment
+      const drag = Math.exp(-0.65 * safeDt);
+      slot.vx *= drag;
+      slot.vy -= 17.5 * safeDt;
+      slot.x += slot.vx * safeDt;
+      slot.y += slot.vy * safeDt;
+      slot.rotation += slot.rotSpeed * safeDt;
+      slot.alpha = slot.baseAlpha * (1 - smoothstepJS(0.72, 1.0, progress));
+      break;
+    }
+    case OrganicParticleKind.SPARK_GLINT: {
+      const drag = Math.exp(-6.5 * safeDt);
+      slot.vx *= drag;
+      slot.vy = slot.vy * drag - 3.0 * safeDt;
+      slot.x += slot.vx * safeDt;
+      slot.y += slot.vy * safeDt;
+      slot.rotation = Math.atan2(slot.vy, slot.vx);
+      slot.scale = slot.startScale + (slot.endScale - slot.startScale) * progress;
+      slot.alpha = slot.baseAlpha * (1 - progress) * (1 - progress);
+      break;
+    }
+    case OrganicParticleKind.ASH_MOTE: {
+      slot.swayPhase += safeDt * (1.2 + (slot.seed % 1) * 0.8);
+      const driftX = -0.35 + safeWind * 0.45 + Math.cos(slot.swayPhase * 0.7) * 0.14;
+      const driftY = -0.18 + Math.sin(slot.swayPhase) * 0.12;
+      slot.x += driftX * safeDt;
+      slot.y += driftY * safeDt;
+      slot.rotation += slot.rotSpeed * safeDt;
+      if (slot.x < -11.5) slot.x = 11.5;
+      else if (slot.x > 11.5) slot.x = -11.5;
+      if (slot.y < -4.2) slot.y = 7.2;
+      else if (slot.y > 7.2) slot.y = -4.2;
+      const fadeIn = smoothstepJS(0.0, 0.12, progress);
+      const fadeOut = 1 - smoothstepJS(0.85, 1.0, progress);
+      slot.alpha = slot.baseAlpha * fadeIn * fadeOut;
+      break;
+    }
+  }
+
+  if (
+    !Number.isFinite(slot.x) ||
+    !Number.isFinite(slot.y) ||
+    !Number.isFinite(slot.alpha)
+  ) {
+    slot.active = false;
+    slot.alpha = 0;
+    return false;
+  }
+
+  return true;
 }
 
 interface ArrowSlot {
   mesh: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>;
   trail: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>;
-}
-
-interface FeatherSlot {
-  mesh: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>;
-  active: boolean;
-  vx: number;
-  vy: number;
-  rotSpeed: number;
-  swayPhase: number;
-  ageSec: number;
-  maxLifeSec: number;
 }
 
 interface ShockwaveSlot {
@@ -102,26 +385,6 @@ interface ShockwaveSlot {
   ageSec: number;
   maxLifeSec: number;
   maxRadiusM: number;
-}
-
-interface SparkSlot {
-  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  active: boolean;
-  vx: number;
-  vy: number;
-  ageSec: number;
-  maxLifeSec: number;
-}
-
-interface InkPuffSlot {
-  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  active: boolean;
-  vx: number;
-  vy: number;
-  ageSec: number;
-  maxLifeSec: number;
-  startScale: number;
-  endScale: number;
 }
 
 interface TumbleCrowSlot {
@@ -169,24 +432,14 @@ function createTaperedBrushTrailGeometry(): THREE.ShapeGeometry {
   return new THREE.ShapeGeometry(s);
 }
 
-function createPointedFeatherGeometry(): THREE.ShapeGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(-0.22, 0.0);
-  s.quadraticCurveTo(-0.04, 0.095, 0.24, 0.012);
-  s.quadraticCurveTo(0.04, -0.068, -0.22, 0.0);
-  s.closePath();
-  return new THREE.ShapeGeometry(s);
-}
-
 function createFallingCrowSilhouetteGeometry(): THREE.ShapeGeometry {
-  // Stylized tumbling crow ink silhouette (head/beak + arched wings + tail)
   const s = new THREE.Shape();
-  s.moveTo(-0.62, 0.04);   // beak tip
-  s.lineTo(-0.34, 0.16);   // head crown
-  s.quadraticCurveTo(-0.08, 0.54, 0.36, 0.38);  // upper swept wing
-  s.quadraticCurveTo(0.18, 0.14, 0.64, -0.06);  // tail fan
-  s.lineTo(0.32, -0.18);   // lower tail
-  s.quadraticCurveTo(-0.05, -0.34, -0.26, -0.12); // breast
+  s.moveTo(-0.62, 0.04);
+  s.lineTo(-0.34, 0.16);
+  s.quadraticCurveTo(-0.08, 0.54, 0.36, 0.38);
+  s.quadraticCurveTo(0.18, 0.14, 0.64, -0.06);
+  s.lineTo(0.32, -0.18);
+  s.quadraticCurveTo(-0.05, -0.34, -0.26, -0.12);
   s.closePath();
   return new THREE.ShapeGeometry(s);
 }
@@ -200,62 +453,82 @@ function createSlipstreamGeometry(): THREE.ShapeGeometry {
   return new THREE.ShapeGeometry(s);
 }
 
-function createInkWashTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  ctx.clearRect(0, 0, 64, 64);
-  const grad = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.92)');
-  grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.55)');
-  grad.addColorStop(0.78, 'rgba(255, 255, 255, 0.18)');
-  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 64);
-
-  // Subtle irregular ink-splatter lobes around puff edge
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-  const lobes = [
-    [20, 22, 9],
-    [44, 24, 8],
-    [24, 44, 10],
-    [43, 41, 7],
-  ] as const;
-  for (const [lx, ly, lr] of lobes) {
-    ctx.beginPath();
-    ctx.arc(lx, ly, lr, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 export function createProjectileAndParticlePool(
   parent: THREE.Group,
 ): ProjectileAndParticlePool {
   const arrowGeometry = createArrowSilhouetteGeometry();
   const trailGeometry = createTaperedBrushTrailGeometry();
-  const featherGeometry = createPointedFeatherGeometry();
   const shockOuterGeo = new THREE.RingGeometry(0.93, 1.0, 40);
   const shockInnerGeo = new THREE.RingGeometry(0.72, 0.76, 36);
-  const sparkGeometry = new THREE.PlaneGeometry(0.44, 0.028);
-  const inkPuffGeometry = new THREE.PlaneGeometry(0.95, 0.95);
   const tumbleGeometry = createFallingCrowSilhouetteGeometry();
   const slipstreamGeometry = createSlipstreamGeometry();
-  const inkWashTexture = createInkWashTexture();
+
+  // Single-draw-call instanced pool for all 6 organic particle types
+  const organicGeo = new THREE.PlaneGeometry(1, 1);
+  const colorAlphaData = new Float32Array(MAX_ORGANIC_PARTICLES * 4);
+  const kindSeedData = new Float32Array(MAX_ORGANIC_PARTICLES * 4);
+
+  const colorAlphaAttr = new THREE.InstancedBufferAttribute(colorAlphaData, 4);
+  colorAlphaAttr.setUsage(THREE.DynamicDrawUsage);
+  const kindSeedAttr = new THREE.InstancedBufferAttribute(kindSeedData, 4);
+  kindSeedAttr.setUsage(THREE.DynamicDrawUsage);
+
+  organicGeo.setAttribute('aColorAlpha', colorAlphaAttr);
+  organicGeo.setAttribute('aKindAndSeed', kindSeedAttr);
+
+  const organicMat = new THREE.ShaderMaterial({
+    vertexShader: ORGANIC_PARTICLE_VERTEX_SHADER,
+    fragmentShader: ORGANIC_PARTICLE_FRAGMENT_SHADER,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    forceSinglePass: true,
+  });
+
+  const organicMesh = new THREE.InstancedMesh(
+    organicGeo,
+    organicMat,
+    MAX_ORGANIC_PARTICLES,
+  );
+  organicMesh.name = 'VFX:OrganicInstancedPool';
+  organicMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  organicMesh.frustumCulled = false;
+  organicMesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX;
+  organicMesh.count = 0;
+  parent.add(organicMesh);
+
+  const organicSlots: OrganicParticleSlot[] = [];
+  for (let i = 0; i < MAX_ORGANIC_PARTICLES; i++) {
+    organicSlots.push({
+      active: false,
+      kind: OrganicParticleKind.FEATHER,
+      x: 0,
+      y: 0,
+      z: 0.09,
+      vx: 0,
+      vy: 0,
+      rotation: 0,
+      rotSpeed: 0,
+      scale: 0.3,
+      startScale: 0.3,
+      endScale: 0.3,
+      stretchX: 1,
+      r: 0.055,
+      g: 0.055,
+      b: 0.063,
+      baseAlpha: 1,
+      alpha: 0,
+      ageSec: 0,
+      maxLifeSec: 1,
+      seed: i * 0.137,
+      swayPhase: 0,
+    });
+  }
 
   const arrowSlots: ArrowSlot[] = [];
   for (let i = 0; i < ARROW_POOL_SIZE; i++) {
     const material = new THREE.MeshBasicMaterial({
-      color: STEEL_ARROW_HEX,
+      color: PAPER_WHITE_HEX,
       transparent: true,
       opacity: 1,
       side: THREE.DoubleSide,
@@ -267,7 +540,7 @@ export function createProjectileAndParticlePool(
     mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX + 1;
 
     const trailMat = new THREE.MeshBasicMaterial({
-      color: STEEL_ARROW_HEX,
+      color: PAPER_WHITE_HEX,
       transparent: true,
       opacity: 0.42,
       side: THREE.DoubleSide,
@@ -280,32 +553,6 @@ export function createProjectileAndParticlePool(
 
     parent.add(mesh);
     arrowSlots.push({ mesh, trail });
-  }
-
-  const featherSlots: FeatherSlot[] = [];
-  for (let i = 0; i < FEATHER_PARTICLE_POOL_SIZE; i++) {
-    const material = new THREE.MeshBasicMaterial({
-      color: DEFAULT_FEATHER_HEX,
-      transparent: true,
-      opacity: 1,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(featherGeometry, material);
-    mesh.visible = false;
-    mesh.position.z = 0.09;
-    mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX;
-    parent.add(mesh);
-    featherSlots.push({
-      mesh,
-      active: false,
-      vx: 0,
-      vy: 0,
-      rotSpeed: 0,
-      swayPhase: i * 0.7,
-      ageSec: 0,
-      maxLifeSec: 0.9,
-    });
   }
 
   const shockwaveSlots: ShockwaveSlot[] = [];
@@ -323,7 +570,7 @@ export function createProjectileAndParticlePool(
     mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX + 2;
 
     const innerMat = new THREE.MeshBasicMaterial({
-      color: STEEL_ARROW_HEX,
+      color: PAPER_WHITE_HEX,
       transparent: true,
       opacity: 0.75,
       side: THREE.DoubleSide,
@@ -345,61 +592,10 @@ export function createProjectileAndParticlePool(
     });
   }
 
-  const sparkSlots: SparkSlot[] = [];
-  for (let i = 0; i < SPARK_POOL_SIZE; i++) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: PARRY_GOLD_HEX,
-      transparent: true,
-      opacity: 1,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(sparkGeometry, mat);
-    mesh.visible = false;
-    mesh.position.z = 0.11;
-    mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX + 2;
-    parent.add(mesh);
-    sparkSlots.push({
-      mesh,
-      active: false,
-      vx: 0,
-      vy: 0,
-      ageSec: 0,
-      maxLifeSec: 0.24,
-    });
-  }
-
-  const inkPuffSlots: InkPuffSlot[] = [];
-  for (let i = 0; i < INK_PUFF_POOL_SIZE; i++) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: INK_PUFF_HEX,
-      ...(inkWashTexture ? { map: inkWashTexture } : {}),
-      transparent: true,
-      opacity: 0.65,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(inkPuffGeometry, mat);
-    mesh.visible = false;
-    mesh.position.z = 0.075;
-    mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX;
-    parent.add(mesh);
-    inkPuffSlots.push({
-      mesh,
-      active: false,
-      vx: 0,
-      vy: 0,
-      ageSec: 0,
-      maxLifeSec: 0.55,
-      startScale: 0.5,
-      endScale: 1.8,
-    });
-  }
-
   const tumbleSlots: TumbleCrowSlot[] = [];
   for (let i = 0; i < TUMBLE_CROW_POOL_SIZE; i++) {
     const mat = new THREE.MeshBasicMaterial({
-      color: 0x111116,
+      color: INK_BLACK_HEX,
       transparent: true,
       opacity: 0.96,
       side: THREE.DoubleSide,
@@ -427,7 +623,7 @@ export function createProjectileAndParticlePool(
   const slipstreamSlots: SlipstreamSlot[] = [];
   for (let i = 0; i < SLIPSTREAM_POOL_SIZE; i++) {
     const mat = new THREE.MeshBasicMaterial({
-      color: STEEL_ARROW_HEX,
+      color: PAPER_WHITE_HEX,
       transparent: true,
       opacity: 0.34,
       side: THREE.DoubleSide,
@@ -448,20 +644,278 @@ export function createProjectileAndParticlePool(
 
   const totalAllocatedMeshes =
     arrowSlots.length +
-    featherSlots.length +
     shockwaveSlots.length +
-    sparkSlots.length +
-    inkPuffSlots.length +
     tumbleSlots.length +
-    slipstreamSlots.length;
+    slipstreamSlots.length +
+    1; // Single InstancedMesh replaces 152 separate particle meshes
+
   let activeArrows = 0;
-  let featherCursor = 0;
+  let organicCursor = 0;
   let shockwaveCursor = 0;
-  let sparkCursor = 0;
-  let inkPuffCursor = 0;
   let tumbleCursor = 0;
   let slipstreamCursor = 0;
+  let rngState = 0x51a7c3d1;
   let disposed = false;
+
+  const nextRand = (): number => {
+    rngState = (rngState * 1664525 + 1013904223) >>> 0;
+    return rngState / 0xffffffff;
+  };
+
+  const acquireOrganicSlot = (): OrganicParticleSlot => {
+    const slot = organicSlots[organicCursor]!;
+    organicCursor = (organicCursor + 1) % MAX_ORGANIC_PARTICLES;
+    return slot;
+  };
+
+  const setSlotColor = (slot: OrganicParticleSlot, hex: number): void => {
+    slot.r = ((hex >> 16) & 0xff) / 255;
+    slot.g = ((hex >> 8) & 0xff) / 255;
+    slot.b = (hex & 0xff) / 255;
+  };
+
+  const syncOrganicInstanceBuffers = (): void => {
+    const matArr = organicMesh.instanceMatrix.array as Float32Array;
+    let activeCount = 0;
+
+    for (let i = 0; i < MAX_ORGANIC_PARTICLES; i++) {
+      const slot = organicSlots[i]!;
+      if (!slot.active || slot.alpha < 0.005) continue;
+
+      const c = Math.cos(slot.rotation);
+      const s = Math.sin(slot.rotation);
+      const sc = slot.scale;
+      const mOff = activeCount * 16;
+
+      // Direct 2D affine matrix write (ZERO Matrix4/Quaternion/Vector3 GC)
+      matArr[mOff] = c * sc;
+      matArr[mOff + 1] = s * sc;
+      matArr[mOff + 2] = 0;
+      matArr[mOff + 3] = 0;
+      matArr[mOff + 4] = -s * sc;
+      matArr[mOff + 5] = c * sc;
+      matArr[mOff + 6] = 0;
+      matArr[mOff + 7] = 0;
+      matArr[mOff + 8] = 0;
+      matArr[mOff + 9] = 0;
+      matArr[mOff + 10] = 1;
+      matArr[mOff + 11] = 0;
+      matArr[mOff + 12] = slot.x;
+      matArr[mOff + 13] = slot.y;
+      matArr[mOff + 14] = slot.z;
+      matArr[mOff + 15] = 1;
+
+      const aOff = activeCount * 4;
+      colorAlphaData[aOff] = slot.r;
+      colorAlphaData[aOff + 1] = slot.g;
+      colorAlphaData[aOff + 2] = slot.b;
+      colorAlphaData[aOff + 3] = slot.alpha;
+
+      kindSeedData[aOff] = slot.kind;
+      kindSeedData[aOff + 1] = slot.seed;
+      kindSeedData[aOff + 2] = clamp01(slot.ageSec / Math.max(0.0001, slot.maxLifeSec));
+      kindSeedData[aOff + 3] = slot.stretchX;
+
+      activeCount += 1;
+    }
+
+    organicMesh.count = activeCount;
+    organicMesh.instanceMatrix.needsUpdate = true;
+    colorAlphaAttr.needsUpdate = true;
+    kindSeedAttr.needsUpdate = true;
+  };
+
+  const spawnOrganicFeather = (
+    x: number,
+    y: number,
+    colorHex: number,
+    speedScale = 1,
+  ): void => {
+    const slot = acquireOrganicSlot();
+    const ang = nextRand() * Math.PI * 2;
+    const spd = (1.1 + nextRand() * 2.1) * speedScale;
+    const size = 0.28 + nextRand() * 0.22;
+    slot.active = true;
+    slot.kind = OrganicParticleKind.FEATHER;
+    slot.x = x;
+    slot.y = y;
+    slot.z = 0.09;
+    slot.vx = Math.cos(ang) * spd;
+    slot.vy = Math.sin(ang) * spd + 1.0;
+    slot.rotation = ang;
+    slot.rotSpeed = (nextRand() < 0.5 ? -1 : 1) * (2.4 + nextRand() * 3.0);
+    slot.scale = size;
+    slot.startScale = size;
+    slot.endScale = size;
+    slot.stretchX = 1.45;
+    setSlotColor(slot, colorHex);
+    slot.baseAlpha = 0.96;
+    slot.alpha = 0.96;
+    slot.ageSec = 0;
+    slot.maxLifeSec = 0.78 + nextRand() * 0.42;
+    slot.seed = nextRand() * 10;
+    slot.swayPhase = nextRand() * Math.PI * 2;
+  };
+
+  const spawnOrganicInkDrop = (
+    x: number,
+    y: number,
+    colorHex: number,
+    speedScale = 1,
+  ): void => {
+    const slot = acquireOrganicSlot();
+    const ang = nextRand() * Math.PI * 2;
+    const spd = (1.8 + nextRand() * 3.2) * speedScale;
+    const size = 0.16 + nextRand() * 0.18;
+    slot.active = true;
+    slot.kind = OrganicParticleKind.INK_DROP;
+    slot.x = x;
+    slot.y = y;
+    slot.z = 0.085;
+    slot.vx = Math.cos(ang) * spd;
+    slot.vy = Math.sin(ang) * spd + 0.85;
+    slot.rotation = ang;
+    slot.rotSpeed = 0;
+    slot.scale = size;
+    slot.startScale = size;
+    slot.endScale = size * 0.75;
+    slot.stretchX = 1.5;
+    setSlotColor(slot, colorHex);
+    slot.baseAlpha = 0.9;
+    slot.alpha = 0.9;
+    slot.ageSec = 0;
+    slot.maxLifeSec = 0.36 + nextRand() * 0.24;
+    slot.seed = nextRand() * 10;
+    slot.swayPhase = 0;
+  };
+
+  const spawnOrganicBoneShard = (x: number, y: number): void => {
+    const slot = acquireOrganicSlot();
+    const ang = nextRand() * Math.PI * 2;
+    const spd = 2.6 + nextRand() * 3.4;
+    const size = 0.26 + nextRand() * 0.18;
+    slot.active = true;
+    slot.kind = OrganicParticleKind.BONE_SHARD;
+    slot.x = x;
+    slot.y = y;
+    slot.z = 0.1;
+    slot.vx = Math.cos(ang) * spd;
+    slot.vy = Math.sin(ang) * spd + 2.4;
+    slot.rotation = nextRand() * Math.PI * 2;
+    slot.rotSpeed = (nextRand() < 0.5 ? -1 : 1) * (6.5 + nextRand() * 7.5);
+    slot.scale = size;
+    slot.startScale = size;
+    slot.endScale = size;
+    slot.stretchX = 1.25;
+    setSlotColor(slot, PAPER_WHITE_HEX);
+    slot.baseAlpha = 1.0;
+    slot.alpha = 1.0;
+    slot.ageSec = 0;
+    slot.maxLifeSec = 0.8 + nextRand() * 0.35;
+    slot.seed = nextRand() * 10;
+    slot.swayPhase = 0;
+  };
+
+  const spawnOrganicSpark = (x: number, y: number, colorHex: number): void => {
+    const slot = acquireOrganicSlot();
+    const ang = nextRand() * Math.PI * 2;
+    const spd = 4.6 + nextRand() * 4.2;
+    const size = 0.34 + nextRand() * 0.2;
+    slot.active = true;
+    slot.kind = OrganicParticleKind.SPARK_GLINT;
+    slot.x = x;
+    slot.y = y;
+    slot.z = 0.11;
+    slot.vx = Math.cos(ang) * spd;
+    slot.vy = Math.sin(ang) * spd;
+    slot.rotation = ang;
+    slot.rotSpeed = 0;
+    slot.scale = size;
+    slot.startScale = size;
+    slot.endScale = size * 0.45;
+    slot.stretchX = 1.9;
+    setSlotColor(slot, colorHex);
+    slot.baseAlpha = 1.0;
+    slot.alpha = 1.0;
+    slot.ageSec = 0;
+    slot.maxLifeSec = 0.18 + nextRand() * 0.14;
+    slot.seed = nextRand() * 10;
+    slot.swayPhase = 0;
+  };
+
+  const spawnOrganicSmoke = (
+    x: number,
+    y: number,
+    colorHex: number,
+    lifeSec: number,
+    startScale: number,
+    endScale: number,
+    baseAlpha: number,
+    spreadSpeed: number,
+  ): void => {
+    const slot = acquireOrganicSlot();
+    const ang = nextRand() * Math.PI * 2;
+    const spd = (0.35 + nextRand() * 0.85) * spreadSpeed;
+    slot.active = true;
+    slot.kind = OrganicParticleKind.SMOKE_PUFF;
+    slot.x = x + Math.cos(ang) * (0.18 * spreadSpeed);
+    slot.y = y + Math.sin(ang) * (0.14 * spreadSpeed);
+    slot.z = 0.075;
+    slot.vx = Math.cos(ang) * spd;
+    slot.vy = Math.sin(ang) * spd * 0.5 + 0.18;
+    slot.rotation = nextRand() * Math.PI * 2;
+    slot.rotSpeed = (nextRand() < 0.5 ? -1 : 1) * (0.25 + nextRand() * 0.35);
+    slot.scale = startScale;
+    slot.startScale = startScale;
+    slot.endScale = endScale;
+    slot.stretchX = 1.1;
+    setSlotColor(slot, colorHex);
+    slot.baseAlpha = Math.min(0.62, baseAlpha);
+    slot.alpha = 0;
+    slot.ageSec = 0;
+    slot.maxLifeSec = lifeSec;
+    slot.seed = nextRand() * 10;
+    slot.swayPhase = 0;
+  };
+
+  const spawnAmbientAshMote = (): void => {
+    const slot = acquireOrganicSlot();
+    const size = 0.055 + nextRand() * 0.055;
+    slot.active = true;
+    slot.kind = OrganicParticleKind.ASH_MOTE;
+    slot.x = -11.0 + nextRand() * 22.0;
+    slot.y = -3.8 + nextRand() * 10.6;
+    slot.z = 0.065;
+    slot.vx = 0;
+    slot.vy = 0;
+    slot.rotation = nextRand() * Math.PI * 2;
+    slot.rotSpeed = (nextRand() < 0.5 ? -1 : 1) * (0.7 + nextRand() * 1.1);
+    slot.scale = size;
+    slot.startScale = size;
+    slot.endScale = size;
+    slot.stretchX = 1.3;
+    setSlotColor(slot, nextRand() < 0.35 ? PAPER_WHITE_HEX : ASH_LIGHT_HEX);
+    slot.baseAlpha = 0.22 + nextRand() * 0.2;
+    slot.alpha = 0;
+    slot.ageSec = 0;
+    slot.maxLifeSec = 4.5 + nextRand() * 3.5;
+    slot.seed = nextRand() * 10;
+    slot.swayPhase = nextRand() * Math.PI * 2;
+  };
+
+  const stepAmbientAsh = (): void => {
+    let ashCount = 0;
+    for (let i = 0; i < MAX_ORGANIC_PARTICLES; i++) {
+      const slot = organicSlots[i]!;
+      if (slot.active && slot.kind === OrganicParticleKind.ASH_MOTE) {
+        ashCount += 1;
+      }
+    }
+    const deficit = AMBIENT_ASH_TARGET_COUNT - ashCount;
+    for (let i = 0; i < deficit; i++) {
+      spawnAmbientAshMote();
+    }
+  };
 
   const syncArrows = (arrows: readonly PooledArrowRenderState[]): void => {
     if (disposed) return;
@@ -493,14 +947,14 @@ export function createProjectileAndParticlePool(
           trail.material.opacity = 0.66;
           mesh.scale.set(bowScaleX * 1.12, bowScaleY * 1.22, 1);
         } else if (arrow.material === 'twig') {
-          mesh.material.color.setHex(TWIG_ARROW_HEX);
-          trail.material.color.setHex(TWIG_ARROW_HEX);
+          mesh.material.color.setHex(ASH_LIGHT_HEX);
+          trail.material.color.setHex(ASH_LIGHT_HEX);
           trail.material.opacity = 0.28;
           mesh.scale.set(bowScaleX * 0.92, bowScaleY * 0.86, 1);
         } else {
-          mesh.material.color.setHex(STEEL_ARROW_HEX);
+          mesh.material.color.setHex(PAPER_WHITE_HEX);
           trail.material.color.setHex(
-            arrow.bowId === 'bone' ? STEEL_ARROW_HEX : PARRY_GOLD_HEX,
+            arrow.bowId === 'bone' ? PAPER_WHITE_HEX : PARRY_GOLD_HEX,
           );
           trail.material.opacity = arrow.bowId === 'bone' ? 0.58 : 0.42;
           mesh.scale.set(bowScaleX, bowScaleY, 1);
@@ -515,34 +969,77 @@ export function createProjectileAndParticlePool(
     x: number,
     y: number,
     count: number,
-    colorHex: number = DEFAULT_FEATHER_HEX,
+    colorHex: number = INK_BLACK_HEX,
   ): void => {
     if (disposed || count <= 0) return;
     const spawnCount = Math.min(Math.floor(count), FEATHER_PARTICLE_POOL_SIZE);
-
     for (let i = 0; i < spawnCount; i++) {
-      const slot = featherSlots[featherCursor]!;
-      featherCursor = (featherCursor + 1) % FEATHER_PARTICLE_POOL_SIZE;
-
-      const angle = (i / Math.max(1, spawnCount)) * Math.PI * 2 + (i % 3) * 0.27;
-      const speed = 1.4 + (i % 5) * 0.52;
-
-      slot.active = true;
-      slot.vx = Math.cos(angle) * speed;
-      slot.vy = Math.sin(angle) * speed + 1.05;
-      slot.rotSpeed = (i % 2 === 0 ? 1 : -1) * (2.6 + (i % 4) * 0.95);
-      slot.swayPhase = i * 0.91;
-      slot.ageSec = 0;
-      slot.maxLifeSec = 0.72 + (i % 4) * 0.18;
-
-      const scaleVar = 0.8 + (i % 4) * 0.18;
-      slot.mesh.visible = true;
-      slot.mesh.position.set(x, y, 0.09);
-      slot.mesh.scale.set(scaleVar, scaleVar, 1);
-      slot.mesh.rotation.z = angle;
-      slot.mesh.material.color.setHex(colorHex);
-      slot.mesh.material.opacity = 0.95;
+      spawnOrganicFeather(x, y, colorHex, 1);
     }
+    syncOrganicInstanceBuffers();
+  };
+
+  const spawnHitBurst = (
+    x: number,
+    y: number,
+    options: HitBurstOptions = {},
+  ): void => {
+    if (disposed) return;
+    const isAccent = Boolean(options.isCrit || options.isKill || options.isParry);
+    const totalCount = Math.max(2, Math.floor(options.count ?? (isAccent ? 12 : 7)));
+    const inkDrops = Math.max(1, Math.floor(totalCount * 0.35));
+    const feathers = Math.max(1, totalCount - inkDrops);
+
+    for (let i = 0; i < feathers; i++) {
+      // Normal hits stay dark raven ink; crimson appears ONLY on crit/kill/parry accents
+      const useCrimson = isAccent && i < Math.ceil(feathers * 0.4);
+      spawnOrganicFeather(x, y, useCrimson ? BLOOD_RED_HEX : INK_BLACK_HEX, isAccent ? 1.2 : 0.95);
+    }
+    for (let i = 0; i < inkDrops; i++) {
+      const useCrimson = isAccent && i === 0;
+      spawnOrganicInkDrop(x, y, useCrimson ? BLOOD_RED_HEX : INK_BLACK_HEX, isAccent ? 1.15 : 0.9);
+    }
+    if (isAccent) {
+      spawnOrganicSpark(x, y, options.isParry ? PARRY_GOLD_HEX : PAPER_WHITE_HEX);
+      spawnOrganicSpark(x, y, PARRY_GOLD_HEX);
+    }
+    syncOrganicInstanceBuffers();
+  };
+
+  const spawnArmorShatter = (x: number, y: number): void => {
+    if (disposed) return;
+    for (let i = 0; i < 7; i++) spawnOrganicBoneShard(x, y);
+    for (let i = 0; i < 4; i++) spawnOrganicFeather(x, y, INK_BLACK_HEX, 1.1);
+    for (let i = 0; i < 2; i++) spawnOrganicSpark(x, y, PARRY_GOLD_HEX);
+    syncOrganicInstanceBuffers();
+  };
+
+  const spawnLanternSmokeCloud = (
+    x: number,
+    y: number,
+    durationSec = 4.0,
+  ): void => {
+    if (disposed) return;
+    const baseDur = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 4.0;
+    const puffCount = 16;
+    for (let i = 0; i < puffCount; i++) {
+      const life = baseDur * (0.9 + nextRand() * 0.16); // ~3.6-4.2s for 4.0s default
+      const startScale = 0.85 + nextRand() * 0.35;
+      const endScale = startScale * (2.15 + nextRand() * 0.4);
+      const col = i % 3 === 0 ? 0x1e1e24 : INK_BLACK_HEX;
+      spawnOrganicSmoke(x, y, col, life, startScale, endScale, 0.44 + nextRand() * 0.16, 1.45);
+    }
+    for (let i = 0; i < 5; i++) {
+      spawnOrganicSpark(x, y, PARRY_GOLD_HEX);
+    }
+    syncOrganicInstanceBuffers();
+  };
+
+  const spawnResistantSpark = (x: number, y: number): void => {
+    if (disposed) return;
+    for (let i = 0; i < 4; i++) spawnOrganicSpark(x, y, PARRY_GOLD_HEX);
+    for (let i = 0; i < 2; i++) spawnOrganicSpark(x, y, PAPER_WHITE_HEX);
+    syncOrganicInstanceBuffers();
   };
 
   const spawnShockwave = (
@@ -577,60 +1074,34 @@ export function createProjectileAndParticlePool(
   ): void => {
     if (disposed || count <= 0) return;
     const spawnCount = Math.min(Math.floor(count), SPARK_POOL_SIZE);
-
     for (let i = 0; i < spawnCount; i++) {
-      const slot = sparkSlots[sparkCursor]!;
-      sparkCursor = (sparkCursor + 1) % SPARK_POOL_SIZE;
-
-      const angle = (i / Math.max(1, spawnCount)) * Math.PI * 2 + (i % 2) * 0.35;
-      const speed = 5.5 + (i % 4) * 1.8;
-
-      slot.active = true;
-      slot.vx = Math.cos(angle) * speed;
-      slot.vy = Math.sin(angle) * speed;
-      slot.ageSec = 0;
-      slot.maxLifeSec = 0.18 + (i % 3) * 0.04;
-
-      slot.mesh.visible = true;
-      slot.mesh.position.set(x, y, 0.11);
-      slot.mesh.rotation.z = angle;
-      slot.mesh.scale.set(1.0, 1.0, 1);
-      slot.mesh.material.color.setHex(colorHex);
-      slot.mesh.material.opacity = 1;
+      spawnOrganicSpark(x, y, colorHex);
     }
+    syncOrganicInstanceBuffers();
   };
 
   const spawnInkPuff = (
     x: number,
     y: number,
     count: number,
-    colorHex: number = INK_PUFF_HEX,
+    colorHex: number = INK_BLACK_HEX,
   ): void => {
     if (disposed || count <= 0) return;
     const spawnCount = Math.min(Math.floor(count), INK_PUFF_POOL_SIZE);
-
     for (let i = 0; i < spawnCount; i++) {
-      const slot = inkPuffSlots[inkPuffCursor]!;
-      inkPuffCursor = (inkPuffCursor + 1) % INK_PUFF_POOL_SIZE;
-
-      const angle = (i / Math.max(1, spawnCount)) * Math.PI * 2 + (i % 3) * 0.4;
-      const speed = 0.55 + (i % 3) * 0.42;
-
-      slot.active = true;
-      slot.vx = Math.cos(angle) * speed;
-      slot.vy = Math.sin(angle) * speed + 0.25;
-      slot.ageSec = 0;
-      slot.maxLifeSec = 0.48 + (i % 3) * 0.1;
-      slot.startScale = 0.45 + (i % 3) * 0.15;
-      slot.endScale = 1.6 + (i % 3) * 0.35;
-
-      slot.mesh.visible = true;
-      slot.mesh.position.set(x, y, 0.075);
-      slot.mesh.rotation.z = angle;
-      slot.mesh.scale.set(slot.startScale, slot.startScale, 1);
-      slot.mesh.material.color.setHex(colorHex);
-      slot.mesh.material.opacity = 0.68;
+      const startScale = 0.48 + nextRand() * 0.22;
+      spawnOrganicSmoke(
+        x,
+        y,
+        colorHex,
+        0.5 + nextRand() * 0.22,
+        startScale,
+        startScale * 2.15,
+        0.56,
+        0.95,
+      );
     }
+    syncOrganicInstanceBuffers();
   };
 
   const spawnDeathTumble = (
@@ -680,19 +1151,17 @@ export function createProjectileAndParticlePool(
   };
 
   const clearParticles = (): void => {
-    for (const s of featherSlots) {
-      s.active = false;
-      s.mesh.visible = false;
+    for (let i = 0; i < MAX_ORGANIC_PARTICLES; i++) {
+      const slot = organicSlots[i]!;
+      slot.active = false;
+      slot.alpha = 0;
     }
+    organicMesh.count = 0;
+    organicMesh.instanceMatrix.needsUpdate = true;
+    colorAlphaAttr.needsUpdate = true;
+    kindSeedAttr.needsUpdate = true;
+
     for (const s of shockwaveSlots) {
-      s.active = false;
-      s.mesh.visible = false;
-    }
-    for (const s of sparkSlots) {
-      s.active = false;
-      s.mesh.visible = false;
-    }
-    for (const s of inkPuffSlots) {
       s.active = false;
       s.mesh.visible = false;
     }
@@ -706,35 +1175,25 @@ export function createProjectileAndParticlePool(
     }
   };
 
-  const update = (dt: number): void => {
+  const update = (dt: number, windX = 0): void => {
     if (disposed || !Number.isFinite(dt) || dt <= 0) return;
-    dt = Math.min(dt, 0.1);
+    const safeDt = Math.min(dt, MAX_STEP_DT_SEC);
 
-    for (let i = 0; i < featherSlots.length; i++) {
-      const slot = featherSlots[i]!;
-      if (!slot.active) continue;
+    stepAmbientAsh();
 
-      slot.ageSec += dt;
-      if (slot.ageSec >= slot.maxLifeSec) {
-        slot.active = false;
-        slot.mesh.visible = false;
-        continue;
+    for (let i = 0; i < MAX_ORGANIC_PARTICLES; i++) {
+      const slot = organicSlots[i]!;
+      if (slot.active) {
+        stepOrganicParticle(slot, safeDt, windX);
       }
-
-      slot.swayPhase += dt * 7.2;
-      slot.vy = Math.max(-1.6, slot.vy - 3.2 * dt);
-      slot.vx *= Math.max(0, 1 - 2.2 * dt);
-      slot.mesh.position.x += (slot.vx + Math.sin(slot.swayPhase) * 0.65) * dt;
-      slot.mesh.position.y += slot.vy * dt;
-      slot.mesh.rotation.z += slot.rotSpeed * dt;
-      slot.mesh.material.opacity = (1 - slot.ageSec / slot.maxLifeSec) * 0.95;
     }
+    syncOrganicInstanceBuffers();
 
     for (let i = 0; i < shockwaveSlots.length; i++) {
       const slot = shockwaveSlots[i]!;
       if (!slot.active) continue;
 
-      slot.ageSec += dt;
+      slot.ageSec += safeDt;
       if (slot.ageSec >= slot.maxLifeSec) {
         slot.active = false;
         slot.mesh.visible = false;
@@ -749,70 +1208,41 @@ export function createProjectileAndParticlePool(
       slot.innerRing.material.opacity = (1 - progress) * 0.68;
     }
 
-    for (let i = 0; i < sparkSlots.length; i++) {
-      const slot = sparkSlots[i]!;
-      if (!slot.active) continue;
-
-      slot.ageSec += dt;
-      if (slot.ageSec >= slot.maxLifeSec) {
-        slot.active = false;
-        slot.mesh.visible = false;
-        continue;
-      }
-
-      const progress = slot.ageSec / slot.maxLifeSec;
-      slot.vx *= Math.max(0, 1 - 4.0 * dt);
-      slot.vy -= 5.0 * dt;
-      slot.mesh.position.x += slot.vx * dt;
-      slot.mesh.position.y += slot.vy * dt;
-      slot.mesh.rotation.z = Math.atan2(slot.vy, slot.vx);
-      slot.mesh.scale.set(1 - progress * 0.6, 1, 1);
-      slot.mesh.material.opacity = 1 - progress;
-    }
-
-    for (let i = 0; i < inkPuffSlots.length; i++) {
-      const slot = inkPuffSlots[i]!;
-      if (!slot.active) continue;
-
-      slot.ageSec += dt;
-      if (slot.ageSec >= slot.maxLifeSec) {
-        slot.active = false;
-        slot.mesh.visible = false;
-        continue;
-      }
-
-      const progress = slot.ageSec / slot.maxLifeSec;
-      const eased = 1 - (1 - progress) * (1 - progress);
-      const s = slot.startScale + (slot.endScale - slot.startScale) * eased;
-      slot.vx *= Math.max(0, 1 - 2.5 * dt);
-      slot.mesh.position.x += slot.vx * dt;
-      slot.mesh.position.y += slot.vy * dt;
-      slot.mesh.scale.set(s, s, 1);
-      slot.mesh.material.opacity = (1 - progress) * 0.68;
-    }
-
     for (let i = 0; i < tumbleSlots.length; i++) {
       const slot = tumbleSlots[i]!;
       if (!slot.active) continue;
 
-      slot.ageSec += dt;
+      slot.ageSec += safeDt;
       if (slot.ageSec >= slot.maxLifeSec) {
         slot.active = false;
         slot.mesh.visible = false;
         continue;
       }
 
-      slot.vy -= 13.5 * dt;
-      slot.mesh.position.x += slot.vx * dt;
-      slot.mesh.position.y += slot.vy * dt;
-      slot.mesh.rotation.z += slot.rotSpeed * dt;
+      slot.vy -= 13.5 * safeDt;
+      slot.mesh.position.x += slot.vx * safeDt;
+      slot.mesh.position.y += slot.vy * safeDt;
+      slot.mesh.rotation.z += slot.rotSpeed * safeDt;
 
-      // Shed feathers & ink puffs along the downward tumble arc
-      slot.trailTimerSec += dt;
+      slot.trailTimerSec += safeDt;
       if (slot.trailTimerSec >= 0.085) {
         slot.trailTimerSec = 0;
-        spawnFeatherBurst(slot.mesh.position.x, slot.mesh.position.y, 2, DEFAULT_FEATHER_HEX);
-        spawnInkPuff(slot.mesh.position.x, slot.mesh.position.y, 1, INK_PUFF_HEX);
+        spawnOrganicFeather(
+          slot.mesh.position.x,
+          slot.mesh.position.y,
+          INK_BLACK_HEX,
+          0.9,
+        );
+        spawnOrganicSmoke(
+          slot.mesh.position.x,
+          slot.mesh.position.y,
+          INK_BLACK_HEX,
+          0.55,
+          0.45,
+          1.15,
+          0.52,
+          0.6,
+        );
       }
 
       const progress = slot.ageSec / slot.maxLifeSec;
@@ -823,7 +1253,7 @@ export function createProjectileAndParticlePool(
       const slot = slipstreamSlots[i]!;
       if (!slot.active) continue;
 
-      slot.ageSec += dt;
+      slot.ageSec += safeDt;
       if (slot.ageSec >= slot.maxLifeSec) {
         slot.active = false;
         slot.mesh.visible = false;
@@ -836,22 +1266,39 @@ export function createProjectileAndParticlePool(
     }
   };
 
-  const getPoolStats = (): ProjectilePoolStats => {
-    let activeFeathers = 0;
-    for (let i = 0; i < featherSlots.length; i++) {
-      if (featherSlots[i]!.active) activeFeathers += 1;
+  const getActiveOrganicCounts = (): OrganicParticleCounts => {
+    let feathers = 0;
+    let inkDrops = 0;
+    let smokePuffs = 0;
+    let boneShards = 0;
+    let sparks = 0;
+    let ashMotes = 0;
+    for (let i = 0; i < MAX_ORGANIC_PARTICLES; i++) {
+      const slot = organicSlots[i]!;
+      if (!slot.active) continue;
+      if (slot.kind === OrganicParticleKind.FEATHER) feathers += 1;
+      else if (slot.kind === OrganicParticleKind.INK_DROP) inkDrops += 1;
+      else if (slot.kind === OrganicParticleKind.SMOKE_PUFF) smokePuffs += 1;
+      else if (slot.kind === OrganicParticleKind.BONE_SHARD) boneShards += 1;
+      else if (slot.kind === OrganicParticleKind.SPARK_GLINT) sparks += 1;
+      else if (slot.kind === OrganicParticleKind.ASH_MOTE) ashMotes += 1;
     }
+    return {
+      total: feathers + inkDrops + smokePuffs + boneShards + sparks + ashMotes,
+      feathers,
+      inkDrops,
+      smokePuffs,
+      boneShards,
+      sparks,
+      ashMotes,
+    };
+  };
+
+  const getPoolStats = (): ProjectilePoolStats => {
+    const organic = getActiveOrganicCounts();
     let activeShockwaves = 0;
     for (let i = 0; i < shockwaveSlots.length; i++) {
       if (shockwaveSlots[i]!.active) activeShockwaves += 1;
-    }
-    let activeSparks = 0;
-    for (let i = 0; i < sparkSlots.length; i++) {
-      if (sparkSlots[i]!.active) activeSparks += 1;
-    }
-    let activeInkPuffs = 0;
-    for (let i = 0; i < inkPuffSlots.length; i++) {
-      if (inkPuffSlots[i]!.active) activeInkPuffs += 1;
     }
     let activeTumbles = 0;
     for (let i = 0; i < tumbleSlots.length; i++) {
@@ -863,10 +1310,10 @@ export function createProjectileAndParticlePool(
     }
     return {
       activeArrows,
-      activeFeathers,
+      activeFeathers: organic.feathers + organic.boneShards,
       activeShockwaves,
-      activeSparks,
-      activeInkPuffs,
+      activeSparks: organic.sparks,
+      activeInkPuffs: organic.inkDrops + organic.smokePuffs,
       activeTumbles,
       activeSlipstreams,
       totalAllocatedMeshes,
@@ -877,27 +1324,19 @@ export function createProjectileAndParticlePool(
     if (disposed) return;
     disposed = true;
 
+    parent.remove(organicMesh);
+    organicGeo.dispose();
+    organicMat.dispose();
+
     for (const slot of arrowSlots) {
       parent.remove(slot.mesh);
       slot.mesh.material.dispose();
       slot.trail.material.dispose();
     }
-    for (const slot of featherSlots) {
-      parent.remove(slot.mesh);
-      slot.mesh.material.dispose();
-    }
     for (const slot of shockwaveSlots) {
       parent.remove(slot.mesh);
       slot.mesh.material.dispose();
       slot.innerRing.material.dispose();
-    }
-    for (const slot of sparkSlots) {
-      parent.remove(slot.mesh);
-      slot.mesh.material.dispose();
-    }
-    for (const slot of inkPuffSlots) {
-      parent.remove(slot.mesh);
-      slot.mesh.material.dispose();
     }
     for (const slot of tumbleSlots) {
       parent.remove(slot.mesh);
@@ -910,27 +1349,30 @@ export function createProjectileAndParticlePool(
 
     arrowGeometry.dispose();
     trailGeometry.dispose();
-    featherGeometry.dispose();
     shockOuterGeo.dispose();
     shockInnerGeo.dispose();
-    sparkGeometry.dispose();
-    inkPuffGeometry.dispose();
     tumbleGeometry.dispose();
     slipstreamGeometry.dispose();
-    inkWashTexture?.dispose();
   };
 
   return {
     syncArrows,
     spawnFeatherBurst,
+    spawnHitBurst,
+    spawnArmorShatter,
+    spawnLanternSmokeCloud,
+    spawnResistantSpark,
     spawnShockwave,
     spawnSparks,
     spawnInkPuff,
     spawnDeathTumble,
     spawnSlipstream,
     clearParticles,
+    reset: clearParticles,
     update,
     getPoolStats,
+    getOrganicParticleMesh: () => organicMesh,
+    getActiveOrganicCounts,
     dispose,
   };
 }

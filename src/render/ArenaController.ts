@@ -56,7 +56,6 @@ import { RENDER_ORDER } from './dioramaConstants';
 const BOW_ORDER: readonly BowId[] = ['hunter', 'willow', 'bone'];
 const PURE_WHITE_HEX = 0xffffff;
 const PAPER_WHITE_HEX = 0xf2efe9;
-const BRUSH_DARK_HEX = 0x6b6b70;
 const BLOOD_RED_HEX = 0xb81d24;
 const ICE_CYAN_HEX = 0x29b6c9;
 const OLD_GOLD_HEX = 0xc9a45c;
@@ -669,8 +668,7 @@ export function createArenaController(
         const crowRig = crowRigs.get(e.targetId);
 
         if (e.ricocheted) {
-          vfxPool.spawnSparks(pos.x, pos.y, 10, PAPER_WHITE_HEX);
-          vfxPool.spawnSparks(pos.x, pos.y, 5, OLD_GOLD_HEX);
+          vfxPool.spawnResistantSpark(pos.x, pos.y);
           crowRig?.triggerHitFlinch(0.35);
           shakeIntensity = Math.max(shakeIntensity, 0.08);
           return;
@@ -682,33 +680,29 @@ export function createArenaController(
             bSnap?.isDeafened || bSnap?.isParryStaggered || e.isCrit,
           );
           if (!isBossExposed) {
-            vfxPool.spawnSparks(pos.x, pos.y, 7, PAPER_WHITE_HEX);
-            vfxPool.spawnSparks(pos.x, pos.y, 3, OLD_GOLD_HEX);
+            vfxPool.spawnResistantSpark(pos.x, pos.y);
             blindBellRig?.triggerResistantHitShudder();
             shakeIntensity = Math.max(shakeIntensity, 0.045);
           } else {
-            vfxPool.spawnFeatherBurst(pos.x, pos.y, 16, BLOOD_RED_HEX);
-            vfxPool.spawnInkPuff(pos.x, pos.y, 5, INK_BLACK_HEX);
+            vfxPool.spawnHitBurst(pos.x, pos.y, {
+              isCrit: Boolean(e.isCrit),
+              isKill: e.died,
+              count: 16,
+            });
             blindBellRig?.triggerHitFlash(PAPER_WHITE_HEX, 0.08);
             shakeIntensity = Math.max(shakeIntensity, 0.18);
           }
           return;
         }
 
-        const color =
-          e.zone === 'head' || e.isCrit
-            ? BLOOD_RED_HEX
-            : e.armorBroken
-              ? OLD_GOLD_HEX
-              : INK_BLACK_HEX;
-        const burstCount = e.zone === 'head' || e.isCrit ? 12 : 7;
-        vfxPool.spawnFeatherBurst(pos.x, pos.y, burstCount, color);
-        vfxPool.spawnInkPuff(pos.x, pos.y, 2, INK_BLACK_HEX);
-
         if (e.armorBroken) {
-          vfxPool.spawnSparks(pos.x, pos.y, 14, OLD_GOLD_HEX);
-        } else if (e.zone === 'head' || e.isCrit) {
-          vfxPool.spawnSparks(pos.x, pos.y, 7, PAPER_WHITE_HEX);
+          vfxPool.spawnArmorShatter(pos.x, pos.y);
+        } else {
+          vfxPool.spawnHitBurst(pos.x, pos.y, {
+            isCrit: Boolean(e.isCrit || e.zone === 'head'),
+            isKill: e.died,
+            count: e.zone === 'head' || e.isCrit ? 12 : 7,
+          });
         }
 
         crowRig?.triggerHitFlash(PAPER_WHITE_HEX, 0.055);
@@ -754,11 +748,11 @@ export function createArenaController(
       sim.events.on('hazard:triggered', (e) => {
         if (e.kind === 'lantern') {
           vfxPool.spawnShockwave(e.x, e.y, 3.5, OLD_GOLD_HEX);
-          vfxPool.spawnFeatherBurst(e.x, e.y, 14, OLD_GOLD_HEX);
+          vfxPool.spawnLanternSmokeCloud(e.x, e.y, 4.0);
           shakeIntensity = Math.max(shakeIntensity, 0.22);
         } else {
           vfxPool.spawnShockwave(e.x, e.y, 2.2, PAPER_WHITE_HEX);
-          vfxPool.spawnFeatherBurst(e.x, e.y, 16, BRUSH_DARK_HEX);
+          vfxPool.spawnArmorShatter(e.x, e.y);
           shakeIntensity = Math.max(shakeIntensity, 0.26);
         }
       }),
@@ -798,8 +792,7 @@ export function createArenaController(
           facingX,
           tumbleScale,
         );
-        vfxPool.spawnInkPuff(pos.x, pos.y, 4, INK_BLACK_HEX);
-        vfxPool.spawnFeatherBurst(pos.x, pos.y, 14, BLOOD_RED_HEX);
+        vfxPool.spawnHitBurst(pos.x, pos.y, { isKill: true, count: 14 });
       }),
     );
 
@@ -1304,7 +1297,7 @@ export function createArenaController(
       if (!liveArrowIdsSet.has(id)) firedArrowMeta.delete(id);
     }
     vfxPool.syncArrows(arrowRenderBuffer);
-    vfxPool.update(safeDt);
+    vfxPool.update(safeDt, snapshot.wind.currentForce);
 
     // Post-process juice (negative flash + corruption spike)
     if (flashFramesRemaining > 0) {
