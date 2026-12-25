@@ -50,8 +50,17 @@ import {
 } from './ui/i18n';
 
 const app = document.querySelector<HTMLDivElement>('#app');
+const bootParams = new URLSearchParams(window.location.search);
+const isRigLabMode =
+  bootParams.get('riglab') === '1' || bootParams.get('riglab') === 'true';
 
-if (app) {
+if (app && isRigLabMode) {
+  void import('./render/RigLabPreview').then(({ mountRigLabPreview }) => {
+    mountRigLabPreview(app);
+  });
+}
+
+if (app && !isRigLabMode) {
   const baseUrl = import.meta.env.BASE_URL || '/';
   document.documentElement.style.setProperty(
     '--ch-url-border',
