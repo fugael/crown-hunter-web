@@ -34,6 +34,10 @@ import {
   type FieldNotebookUI,
   createFieldNotebookUI,
 } from './ui/FieldNotebookUI';
+import {
+  type InkTransitionOverlay,
+  createInkTransitionOverlay,
+} from './ui/InkTransitionOverlay';
 import { type LoreCardUI, createLoreCardUI } from './ui/LoreCardUI';
 import { type MainMenuUI, createMainMenuUI } from './ui/MainMenuUI';
 import { type PauseMenuUI, createPauseMenuUI } from './ui/PauseMenuUI';
@@ -125,6 +129,18 @@ if (app && !isRigLabMode) {
     reticle = createCalligraphicReticle(stage);
     reticle.setEnabled(false);
 
+    const inkTransition: InkTransitionOverlay =
+      createInkTransitionOverlay(stage);
+
+    const formatArenaChapter = (nodeId: number) => {
+      const clampedNode = Math.max(1, Math.min(4, Math.floor(nodeId)));
+      return {
+        title: t('transition.chapterFormat', { node: clampedNode }),
+        subtitle: t(`node.${clampedNode}.name` as TranslationKey),
+        whisper: t(`transition.whisper.${clampedNode}` as TranslationKey),
+      };
+    };
+
     const showLocalizedWhisper = (localeKey: string, durationSec: number): void => {
       const key = localeKey as TranslationKey;
       hud?.showWhisper(t(key), durationSec, { key });
@@ -179,17 +195,22 @@ if (app && !isRigLabMode) {
 
     const retryActiveArena = (nodeId?: number): void => {
       const targetNodeId = nodeId ?? controller?.getCurrentNodeId() ?? 1;
-      isArenaPaused = false;
-      pauseMenuUI?.close();
-      hud?.setDefeatDetails(null);
-      controller?.retry(
-        isSandboxPreview
-          ? buildPreviewLaunchContext(targetNodeId)
-          : buildLaunchContext(targetNodeId),
-      );
-      controller?.setPaused(false);
-      activeAudio.setPaused(false);
-      reticle?.setEnabled(shell.getScreen() === 'arena');
+      void inkTransition.runTransition({
+        kind: 'retry',
+        onMidpoint: () => {
+          isArenaPaused = false;
+          pauseMenuUI?.close();
+          hud?.setDefeatDetails(null);
+          controller?.retry(
+            isSandboxPreview
+              ? buildPreviewLaunchContext(targetNodeId)
+              : buildLaunchContext(targetNodeId),
+          );
+          controller?.setPaused(false);
+          activeAudio.setPaused(false);
+          reticle?.setEnabled(shell.getScreen() === 'arena');
+        },
+      });
     };
 
     const setArenaPaused = (paused: boolean): void => {
@@ -330,9 +351,32 @@ if (app && !isRigLabMode) {
       });
     };
 
+    const enterArenaWithTransition = (nodeId: number, sandboxMode = false): void => {
+      const effectiveSandbox =
+        sandboxMode || Boolean(controller?.isUnlockAllForPlaytest());
+      if (!effectiveSandbox) {
+        if (nodeId > 4) return;
+        if (!shell.getCampaignSnapshot().unlockedNodeIds.includes(nodeId)) return;
+      }
+      const chapter = formatArenaChapter(nodeId);
+      void inkTransition.runTransition({
+        kind: 'arena',
+        title: chapter.title,
+        subtitle: chapter.subtitle,
+        whisper: chapter.whisper,
+        onMidpoint: () => {
+          enterArenaNode(nodeId, sandboxMode);
+        },
+      });
+    };
+
+    const runScreenTransition = (onMidpoint: () => void): void => {
+      void inkTransition.runTransition({ kind: 'screen', onMidpoint });
+    };
+
     const playPreludeCutscene = (onCompleteNodeId = 1, previewOnly = false): void => {
       playCutsceneScript(openingCutsceneRaw, (handoffNodeId) => {
-        enterArenaNode(handoffNodeId ?? onCompleteNodeId, previewOnly);
+        enterArenaWithTransition(handoffNodeId ?? onCompleteNodeId, previewOnly);
       });
     };
 
@@ -455,15 +499,21 @@ if (app && !isRigLabMode) {
 
     mainMenu = createMainMenuUI(stage, {
       onContinue: () => {
-        shell.continueExpedition();
-        openCampaignMap();
+        runScreenTransition(() => {
+          shell.continueExpedition();
+          openCampaignMap();
+        });
       },
       onNewGame: () => {
-        shell.startNewExpedition();
-        playPreludeCutscene(1, false);
+        runScreenTransition(() => {
+          shell.startNewExpedition();
+          playPreludeCutscene(1, false);
+        });
       },
       onPlayPrelude: () => {
-        playPreludeCutscene(1, true);
+        runScreenTransition(() => {
+          playPreludeCutscene(1, true);
+        });
       },
       onToggleLocale: (nextLocale) => {
         shell.applySettings({ ...shell.getSettings(), locale: nextLocale });
@@ -475,16 +525,20 @@ if (app && !isRigLabMode) {
 
     campaignMap = createCampaignMapUI(stage, {
       onEnterNode: (nodeId) => {
-        enterArenaNode(nodeId);
+        enterArenaWithTransition(nodeId);
       },
       onOpenCamp: () => {
-        openCamp();
+        runScreenTransition(() => {
+          openCamp();
+        });
       },
       onOpenNotebook: () => {
         openNotebook();
       },
       onBackToMenu: () => {
-        openMainMenu();
+        runScreenTransition(() => {
+          openMainMenu();
+        });
       },
       onToggleEquipRelic: (relicId) => {
         const snap = shell.getCampaignSnapshot();
@@ -533,19 +587,25 @@ if (app && !isRigLabMode) {
         campUI?.show(shell.getCampaignSnapshot());
       },
       onBackToMap: () => {
-        openCampaignMap();
+        runScreenTransition(() => {
+          openCampaignMap();
+        });
       },
     });
 
     loreCardUI = createLoreCardUI(stage, {
       onReturnMap: () => {
-        openCampaignMap();
+        runScreenTransition(() => {
+          openCampaignMap();
+        });
       },
       onNextNode: (nextNodeId) => {
-        enterArenaNode(nextNodeId);
+        enterArenaWithTransition(nextNodeId);
       },
       onOpenCamp: () => {
-        openCamp();
+        runScreenTransition(() => {
+          openCamp();
+        });
       },
     });
 
@@ -560,10 +620,14 @@ if (app && !isRigLabMode) {
         openNotebook();
       },
       onReturnMap: () => {
-        openCampaignMap();
+        runScreenTransition(() => {
+          openCampaignMap();
+        });
       },
       onMainMenu: () => {
-        openMainMenu();
+        runScreenTransition(() => {
+          openMainMenu();
+        });
       },
     });
 
@@ -594,11 +658,7 @@ if (app && !isRigLabMode) {
     stage.addEventListener('pointerenter', onUiButtonHover, true);
 
     hud.onSelectNode((nodeId) => {
-      if (isSandboxPreview) {
-        enterArenaNode(nodeId, true);
-      } else {
-        enterArenaNode(nodeId, false);
-      }
+      enterArenaWithTransition(nodeId, isSandboxPreview);
     });
     hud.onSelectBow((bowId) => {
       controller?.selectBow(bowId);
@@ -607,7 +667,9 @@ if (app && !isRigLabMode) {
       retryActiveArena();
     });
     hud.onReturnMap(() => {
-      openCampaignMap();
+      runScreenTransition(() => {
+        openCampaignMap();
+      });
     });
     hud.onToggleMute(() => {
       const nextMuted = activeAudio.engine.toggleMuted();
@@ -871,7 +933,7 @@ if (app && !isRigLabMode) {
       btn.className = 'ch-debug-jump-btn';
       btn.textContent = `${nodeId}`;
       btn.addEventListener('click', () => {
-        enterArenaNode(nodeId, true);
+        enterArenaWithTransition(nodeId, true);
       });
       jumpRow.appendChild(btn);
     }
@@ -971,6 +1033,7 @@ if (app && !isRigLabMode) {
         controller?.dispose();
         audio?.dispose();
         reticle?.dispose();
+        inkTransition.dispose();
         hud?.dispose();
         activeDiorama.dispose();
       },

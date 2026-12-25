@@ -233,5 +233,10 @@
   "crow.armored": "Zırhlı Kuzgun",
   "crow.shrieker": "Çığırtkan",
   "crow.thief": "Hırsız Karga",
-  "crow.carrier": "Mühür Taşıyıcı"
+  "crow.carrier": "Mühür Taşıyıcı",
+  "transition.chapterFormat": "PERDE I · DÜĞÜM {node}",
+  "transition.whisper.1": "Beş çelik ok. Kırk çift göz.",
+  "transition.whisper.2": "Rüzgâr isim taşır. Kargalar da.",
+  "transition.whisper.3": "Üç çentik... hâlâ aynı damga.",
+  "transition.whisper.4": "Sessizlikte çan çalar."
 }

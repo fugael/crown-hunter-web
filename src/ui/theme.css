@@ -2329,3 +2329,123 @@ body {
 .ch-boss-bar--tension-triggered {
   border-top-color: var(--color-blood-red);
 }
+
+/* ---------- PAKET C-7: Organic Ink-Bleed Transition & Iron-Seal Chapter Card ---------- */
+.ch-ink-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.ch-ink-transition[hidden] {
+  display: none;
+}
+
+.ch-ink-transition--reduced {
+  background: var(--color-ink-black);
+}
+
+.ch-ink-transition--reduced .ch-ink-transition-canvas {
+  display: none;
+}
+
+.ch-ink-transition-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.ch-ink-transition-banner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: min(520px, 86vw);
+  padding: 1rem 1.5rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.ch-ink-transition-banner[hidden] {
+  display: none;
+}
+
+.ch-ink-seal {
+  width: 76px;
+  height: 76px;
+  margin-bottom: 0.35rem;
+  will-change: transform;
+  animation: ch-ink-seal-spin 8s linear infinite;
+}
+
+.ch-ink-seal-core {
+  transform-origin: center;
+  will-change: opacity;
+  animation: ch-ink-seal-pulse 1.8s ease-in-out infinite;
+}
+
+.ch-ink-transition-title {
+  font-family: var(--font-display);
+  font-size: clamp(1rem, 2.2vw, 1.32rem);
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--color-old-gold);
+}
+
+.ch-ink-transition-subtitle {
+  font-family: var(--font-lore);
+  font-size: clamp(1.25rem, 2.9vw, 1.72rem);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--color-paper-white);
+}
+
+.ch-ink-transition-whisper {
+  margin: 0.35rem 0 0;
+  font-family: var(--font-ui);
+  font-style: italic;
+  font-size: 0.98rem;
+  line-height: 1.45;
+  color: var(--color-brush-light);
+}
+
+@keyframes ch-ink-seal-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ch-ink-seal-pulse {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ch-ink-seal,
+  .ch-ink-seal-core {
+    animation: none;
+  }
+
+  .ch-ink-transition {
+    transition: opacity 0.08s linear;
+  }
+}

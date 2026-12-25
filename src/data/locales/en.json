@@ -233,5 +233,10 @@
   "crow.armored": "Armored Raven",
   "crow.shrieker": "Shrieker",
   "crow.thief": "Thief Crow",
-  "crow.carrier": "Seal Carrier"
+  "crow.carrier": "Seal Carrier",
+  "transition.chapterFormat": "ACT I · NODE {node}",
+  "transition.whisper.1": "Five steel arrows. Forty pairs of eyes.",
+  "transition.whisper.2": "The wind carries names. So do the crows.",
+  "transition.whisper.3": "Three notches... still the same mark.",
+  "transition.whisper.4": "In the silence, the bell tolls."
 }
