@@ -375,6 +375,7 @@ export function stepOrganicParticle(
 
 interface ArrowSlot {
   mesh: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>;
+  core: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>;
   trail: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>;
 }
 
@@ -423,6 +424,17 @@ function createArrowSilhouetteGeometry(): THREE.ShapeGeometry {
   return new THREE.ShapeGeometry(s);
 }
 
+function createArrowCoreGeometry(): THREE.ShapeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.68, -0.011);
+  s.lineTo(0.47, -0.011);
+  s.lineTo(0.64, 0.0);
+  s.lineTo(0.47, 0.011);
+  s.lineTo(-0.68, 0.011);
+  s.closePath();
+  return new THREE.ShapeGeometry(s);
+}
+
 function createTaperedBrushTrailGeometry(): THREE.ShapeGeometry {
   const s = new THREE.Shape();
   s.moveTo(0.0, 0.042);
@@ -457,9 +469,10 @@ export function createProjectileAndParticlePool(
   parent: THREE.Group,
 ): ProjectileAndParticlePool {
   const arrowGeometry = createArrowSilhouetteGeometry();
+  const arrowCoreGeometry = createArrowCoreGeometry();
   const trailGeometry = createTaperedBrushTrailGeometry();
-  const shockOuterGeo = new THREE.RingGeometry(0.93, 1.0, 40);
-  const shockInnerGeo = new THREE.RingGeometry(0.72, 0.76, 36);
+  const shockOuterGeo = new THREE.RingGeometry(0.94, 1.0, 44);
+  const shockInnerGeo = new THREE.RingGeometry(0.73, 0.76, 40);
   const tumbleGeometry = createFallingCrowSilhouetteGeometry();
   const slipstreamGeometry = createSlipstreamGeometry();
 
@@ -528,9 +541,9 @@ export function createProjectileAndParticlePool(
   const arrowSlots: ArrowSlot[] = [];
   for (let i = 0; i < ARROW_POOL_SIZE; i++) {
     const material = new THREE.MeshBasicMaterial({
-      color: PAPER_WHITE_HEX,
+      color: INK_BLACK_HEX,
       transparent: true,
-      opacity: 1,
+      opacity: 0.98,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -539,10 +552,22 @@ export function createProjectileAndParticlePool(
     mesh.position.z = 0.08;
     mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX + 1;
 
-    const trailMat = new THREE.MeshBasicMaterial({
-      color: PAPER_WHITE_HEX,
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: PARRY_GOLD_HEX,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const core = new THREE.Mesh(arrowCoreGeometry, coreMat);
+    core.position.set(0, 0, 0.004);
+    core.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX + 2;
+    mesh.add(core);
+
+    const trailMat = new THREE.MeshBasicMaterial({
+      color: INK_BLACK_HEX,
+      transparent: true,
+      opacity: 0.68,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -552,7 +577,7 @@ export function createProjectileAndParticlePool(
     mesh.add(trail);
 
     parent.add(mesh);
-    arrowSlots.push({ mesh, trail });
+    arrowSlots.push({ mesh, core, trail });
   }
 
   const shockwaveSlots: ShockwaveSlot[] = [];
@@ -623,7 +648,7 @@ export function createProjectileAndParticlePool(
   const slipstreamSlots: SlipstreamSlot[] = [];
   for (let i = 0; i < SLIPSTREAM_POOL_SIZE; i++) {
     const mat = new THREE.MeshBasicMaterial({
-      color: PAPER_WHITE_HEX,
+      color: INK_BLACK_HEX,
       transparent: true,
       opacity: 0.34,
       side: THREE.DoubleSide,
@@ -924,7 +949,7 @@ export function createProjectileAndParticlePool(
     activeArrows = count;
 
     for (let i = 0; i < ARROW_POOL_SIZE; i++) {
-      const { mesh, trail } = arrowSlots[i]!;
+      const { mesh, core, trail } = arrowSlots[i]!;
       if (i < count) {
         const arrow = arrows[i]!;
         mesh.visible = true;
@@ -932,31 +957,38 @@ export function createProjectileAndParticlePool(
         mesh.rotation.z = arrow.angleRad;
 
         const bowScaleX =
-          arrow.bowId === 'bone' ? 1.22 : arrow.bowId === 'willow' ? 0.88 : 1.0;
+          arrow.bowId === 'bone' ? 1.24 : arrow.bowId === 'willow' ? 0.92 : 1.04;
         const bowScaleY =
-          arrow.bowId === 'bone' ? 1.42 : arrow.bowId === 'willow' ? 0.82 : 1.0;
+          arrow.bowId === 'bone' ? 1.52 : arrow.bowId === 'willow' ? 0.94 : 1.12;
+
+        // High-contrast ink-black outer silhouette & trail so arrows never wash out on pale sky
+        mesh.material.color.setHex(INK_BLACK_HEX);
+        trail.material.color.setHex(INK_BLACK_HEX);
 
         if (arrow.isDisruptor) {
-          mesh.material.color.setHex(DISRUPTOR_HEX);
-          trail.material.color.setHex(DISRUPTOR_HEX);
-          trail.material.opacity = 0.65;
-          mesh.scale.set(1.18, 1.45, 1);
+          core.material.color.setHex(DISRUPTOR_HEX);
+          core.material.opacity = 0.98;
+          trail.material.opacity = 0.78;
+          mesh.scale.set(1.22, 1.52, 1);
         } else if (arrow.isParryShot) {
-          mesh.material.color.setHex(PARRY_GOLD_HEX);
-          trail.material.color.setHex(PARRY_GOLD_HEX);
-          trail.material.opacity = 0.66;
-          mesh.scale.set(bowScaleX * 1.12, bowScaleY * 1.22, 1);
+          core.material.color.setHex(PARRY_GOLD_HEX);
+          core.material.opacity = 0.98;
+          trail.material.opacity = 0.78;
+          mesh.scale.set(bowScaleX * 1.14, bowScaleY * 1.22, 1);
         } else if (arrow.material === 'twig') {
-          mesh.material.color.setHex(ASH_LIGHT_HEX);
-          trail.material.color.setHex(ASH_LIGHT_HEX);
-          trail.material.opacity = 0.28;
-          mesh.scale.set(bowScaleX * 0.92, bowScaleY * 0.86, 1);
+          core.material.color.setHex(ASH_LIGHT_HEX);
+          core.material.opacity = 0.76;
+          trail.material.opacity = 0.5;
+          mesh.scale.set(bowScaleX * 0.95, bowScaleY * 0.9, 1);
+        } else if (arrow.bowId === 'bone') {
+          core.material.color.setHex(BLOOD_RED_HEX);
+          core.material.opacity = 0.96;
+          trail.material.opacity = 0.78;
+          mesh.scale.set(bowScaleX, bowScaleY, 1);
         } else {
-          mesh.material.color.setHex(PAPER_WHITE_HEX);
-          trail.material.color.setHex(
-            arrow.bowId === 'bone' ? PAPER_WHITE_HEX : PARRY_GOLD_HEX,
-          );
-          trail.material.opacity = arrow.bowId === 'bone' ? 0.58 : 0.42;
+          core.material.color.setHex(PARRY_GOLD_HEX);
+          core.material.opacity = 0.92;
+          trail.material.opacity = 0.68;
           mesh.scale.set(bowScaleX, bowScaleY, 1);
         }
       } else {
@@ -1331,6 +1363,7 @@ export function createProjectileAndParticlePool(
     for (const slot of arrowSlots) {
       parent.remove(slot.mesh);
       slot.mesh.material.dispose();
+      slot.core.material.dispose();
       slot.trail.material.dispose();
     }
     for (const slot of shockwaveSlots) {
@@ -1348,6 +1381,7 @@ export function createProjectileAndParticlePool(
     }
 
     arrowGeometry.dispose();
+    arrowCoreGeometry.dispose();
     trailGeometry.dispose();
     shockOuterGeo.dispose();
     shockInnerGeo.dispose();

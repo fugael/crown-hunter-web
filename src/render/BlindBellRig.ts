@@ -711,13 +711,13 @@ export function createBlindBellRig(
   bellMesh.position.set(0, BELL_LOCAL_OFFSET_Y, 0);
   bellMesh.renderOrder = RENDER_ORDER.ACTORS;
 
-  const bellGlintGeo = new THREE.RingGeometry(0.68, 0.84, 28);
+  const bellGlintGeo = new THREE.RingGeometry(0.77, 0.84, 36);
   const bellGlint = new THREE.Mesh(bellGlintGeo, bellGlintMat);
   bellGlint.name = 'BlindBell:BellGlint';
   bellGlint.position.set(0, -BLIND_BELL_PENDULUM_LENGTH, 0.02);
   bellGlint.renderOrder = RENDER_ORDER.ACTORS + 2;
 
-  const soundRingGeo = new THREE.RingGeometry(1.15, 1.38, 32);
+  const soundRingGeo = new THREE.RingGeometry(1.26, 1.38, 40);
   const soundRing = new THREE.Mesh(soundRingGeo, soundRingMat);
   soundRing.name = 'BlindBell:SoundRing';
   soundRing.position.set(0, -BLIND_BELL_PENDULUM_LENGTH, 0.04);
@@ -951,7 +951,8 @@ export function createBlindBellRig(
     // Swinging cracked bronze bell (compensate facingX so world X matches hitbox)
     bellPivot.rotation.z =
       (snapshot.bellSwayRad + fb.bellExtraSwayRad) * snapshot.facingX;
-    bellGlintMat.opacity = fb.glintOpacity;
+    // Soft calligraphic rim opacity applied to thin bell rings (keeps feedback contract intact)
+    bellGlintMat.opacity = Math.min(0.62, fb.glintOpacity * 0.62);
     bellGlintMat.color.setHex(fb.glintColorHex);
     bellMat.color.setHex(
       snapshot.isDeafened ? DEAFENED_BELL_TINT_HEX : baseBellColorHex,
@@ -978,7 +979,7 @@ export function createBlindBellRig(
       const pulse = (flapTime * 2.8) % 1;
       soundRing.scale.setScalar(0.8 + pulse * 2.3);
       soundRingMat.color.setHex(fb.soundRingColorHex);
-      soundRingMat.opacity = fb.soundRingOpacity;
+      soundRingMat.opacity = Math.min(0.58, fb.soundRingOpacity * 0.66);
     } else {
       soundRingMat.opacity = 0;
     }

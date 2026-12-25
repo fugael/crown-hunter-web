@@ -804,11 +804,15 @@ body {
   right: 1.35rem;
   bottom: 1.35rem;
   pointer-events: none;
+  padding: 0.28rem 0.68rem;
   font-family: var(--font-ui);
   font-size: 0.78rem;
   letter-spacing: 0.04em;
-  color: var(--color-brush-light);
-  opacity: 0.52;
+  color: var(--color-paper-white);
+  text-shadow: 0 1px 4px rgba(14, 14, 16, 0.95);
+  background: rgba(14, 14, 16, 0.74);
+  border: 1px solid rgba(201, 164, 92, 0.22);
+  opacity: 0.86;
   white-space: nowrap;
 }
 
@@ -836,7 +840,7 @@ body {
   z-index: 8;
   pointer-events: none;
   max-width: min(560px, 84vw);
-  padding: 0.32rem 1.05rem;
+  padding: 0.36rem 1.15rem;
   text-align: center;
   font-family: var(--font-lore);
   font-style: italic;
@@ -844,13 +848,10 @@ body {
   letter-spacing: 0.04em;
   color: var(--color-paper-white);
   text-shadow:
-    0 2px 10px rgba(14, 14, 16, 0.95),
-    0 0 18px rgba(14, 14, 16, 0.85);
-  background: radial-gradient(
-    ellipse at center,
-    rgba(14, 14, 16, 0.68) 0%,
-    rgba(14, 14, 16, 0) 74%
-  );
+    0 2px 8px rgba(14, 14, 16, 0.95),
+    0 0 14px rgba(14, 14, 16, 0.85);
+  background: rgba(14, 14, 16, 0.74);
+  border: 1px solid rgba(201, 164, 92, 0.22);
   opacity: 0;
   transition: opacity 0.45s ease, transform 0.55s ease;
 }
