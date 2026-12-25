@@ -4,6 +4,7 @@ import {
   BOSS_PARRY_THREAT_ID,
 } from '../core/ArenaSimulation';
 import { PARRY_WINDOW_SEC } from '../core/combat/ParryAndFocusSystem';
+import { countTargetsInHazardRange } from '../core/combat/EnvironmentHazardSystem';
 import voicesRaw from '../data/voices.json';
 import {
   type AmbienceController,
@@ -109,6 +110,8 @@ export function createArenaAudioBridge(
   let ambientRavenTimer = 7.5;
   const telegraphCrowIds = new Set<number>();
   const parryWindowCrowIds = new Set<number>();
+  const hazardHadTargetIds = new Set<number>();
+  const hazardAlertCooldownById = new Map<number, number>();
   const lastCrowX = new Map<number, number>();
   let activeUnsubs: (() => void)[] = [];
   let disposed = false;
@@ -278,6 +281,8 @@ export function createArenaAudioBridge(
     prevOutcome = sim.getSnapshot().outcome;
     telegraphCrowIds.clear();
     parryWindowCrowIds.clear();
+    hazardHadTargetIds.clear();
+    hazardAlertCooldownById.clear();
     lastCrowX.clear();
     overdrawPulseTimer = 0;
     ambience.start();
@@ -577,6 +582,35 @@ export function createArenaAudioBridge(
       }
     }
 
+    // 3b. Environmental trap enemy-in-range subtle acoustic cues (zero-synth CC0 .ogg)
+    if (snapshot.hazards.length > 0 && snapshot.outcome === 'ongoing') {
+      const rangeTargets = snapshot.crows.map((c) => ({
+        id: c.id,
+        active: true,
+        x: c.x,
+        y: c.y,
+      }));
+      for (const h of snapshot.hazards) {
+        const remCd = Math.max(0, (hazardAlertCooldownById.get(h.id) ?? 0) - safeDt);
+        hazardAlertCooldownById.set(h.id, remCd);
+        const count = countTargetsInHazardRange(h, rangeTargets);
+        if (count > 0) {
+          if (!hazardHadTargetIds.has(h.id) && remCd <= 0) {
+            hazardAlertCooldownById.set(h.id, 3.5);
+            const pan = worldXToStereoPan(h.x);
+            if (h.kind === 'lantern') {
+              playPitchedBossSfx('sweet_spot_chime', 0.86, 0.34, pan, 0.22);
+            } else {
+              playPitchedBossSfx('twig_craft', 0.72, 0.42, pan, 0.2);
+            }
+          }
+          hazardHadTargetIds.add(h.id);
+        } else {
+          hazardHadTargetIds.delete(h.id);
+        }
+      }
+    }
+
     // 4. Outcome transitions
     if (snapshot.outcome !== prevOutcome) {
       prevOutcome = snapshot.outcome;
@@ -622,6 +656,8 @@ export function createArenaAudioBridge(
     prevOutcome = 'ongoing';
     telegraphCrowIds.clear();
     parryWindowCrowIds.clear();
+    hazardHadTargetIds.clear();
+    hazardAlertCooldownById.clear();
     lastCrowX.clear();
     overdrawPulseTimer = 0;
     wingFlapTimer = 0;

@@ -580,6 +580,20 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   microCueText.className = 'ch-micro-cue-text';
   microCueEl.append(microCueKey, microCueText);
 
+  // Non-intrusive 1.2s inter-wave ink ribbon (upper third, never blocks reticle)
+  const waveBannerEl = document.createElement('div');
+  waveBannerEl.className = 'ch-wave-banner';
+  waveBannerEl.hidden = true;
+  waveBannerEl.setAttribute('aria-live', 'polite');
+  let waveBannerTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastWaveBannerKey = '';
+
+  // Subtle breathing crimson Last Breath (1 HP) edge vignette
+  const lastBreathVignetteEl = document.createElement('div');
+  lastBreathVignetteEl.className = 'ch-last-breath-vignette';
+  lastBreathVignetteEl.hidden = true;
+  lastBreathVignetteEl.setAttribute('aria-hidden', 'true');
+
   // Boss-only top-center gothic engraving bar (NEVER shown for regular crows)
   const bossBar = document.createElement('section');
   bossBar.className = 'ch-boss-bar';
@@ -622,6 +636,8 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     topRight,
     whisperEl,
     microCueEl,
+    waveBannerEl,
+    lastBreathVignetteEl,
     bottomLeft,
     bottomCenter,
     controlsHint,
@@ -741,6 +757,37 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       waveLabel.textContent = waveText;
     }
 
+    // 1.2s wave transition ribbon when advancing into Wave 2+
+    const waveBannerKey = `${snapshot.wave.nodeId}:${snapshot.wave.currentWaveIndex}`;
+    if (waveBannerKey !== lastWaveBannerKey) {
+      const prevNode = lastWaveBannerKey.split(':')[0];
+      lastWaveBannerKey = waveBannerKey;
+      if (
+        prevNode === String(snapshot.wave.nodeId) &&
+        snapshot.wave.currentWaveIndex > 0 &&
+        snapshot.outcome === 'ongoing'
+      ) {
+        const isParryBeat =
+          snapshot.wave.nodeId === 1 && snapshot.wave.currentWaveIndex === 2;
+        waveBannerEl.textContent = t(
+          isParryBeat ? 'hud.waveBannerParry' : 'hud.waveBanner',
+          { wave: waveDisplay, total: snapshot.wave.totalWaves },
+        );
+        waveBannerEl.hidden = false;
+        if (waveBannerTimer !== null) clearTimeout(waveBannerTimer);
+        waveBannerTimer = setTimeout(() => {
+          waveBannerTimer = null;
+          waveBannerEl.hidden = true;
+        }, 1200);
+      } else {
+        waveBannerEl.hidden = true;
+      }
+    }
+
+    lastBreathVignetteEl.hidden = !(
+      snapshot.hunter.isLastBreath && snapshot.outcome === 'ongoing'
+    );
+
     let windText: string;
     let windActive = false;
     if (
@@ -784,12 +831,20 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       armorBadge.hidden = true;
     }
 
-    // Quiver slots (5 steel arrows / 2-arrow cost preview / single-arrow warning / twig bar)
+    // Quiver slots (5 steel arrows / 2-arrow cost preview / last-steel & empty drama / twig bar)
+    quiverRow.classList.toggle(
+      'ch-quiver--empty',
+      snapshot.quiver.steelArrows === 0,
+    );
     for (let i = 0; i < arrowSlots.length; i++) {
       const slot = arrowSlots[i]!;
       slot.classList.toggle(
         'ch-arrow-slot--filled',
         i < snapshot.quiver.steelArrows,
+      );
+      slot.classList.toggle(
+        'ch-arrow-slot--last-steel',
+        snapshot.quiver.steelArrows === 1 && i === 0,
       );
       slot.classList.toggle(
         'ch-quiver-arrow--cost-preview',
@@ -1058,6 +1113,10 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       clearTimeout(whisperHideTimer);
       whisperHideTimer = null;
     }
+    if (waveBannerTimer !== null) {
+      clearTimeout(waveBannerTimer);
+      waveBannerTimer = null;
+    }
     lastWhisperLocalized = localized;
     whisperEl.textContent = localized
       ? t(localized.key, localized.params)
@@ -1077,6 +1136,10 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     if (whisperHideTimer !== null) {
       clearTimeout(whisperHideTimer);
       whisperHideTimer = null;
+    }
+    if (waveBannerTimer !== null) {
+      clearTimeout(waveBannerTimer);
+      waveBannerTimer = null;
     }
     unsubscribeLocale();
     root.remove();

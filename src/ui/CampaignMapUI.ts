@@ -390,15 +390,21 @@ export function createCampaignMapUI(
     }
 
     loadoutList.replaceChildren();
+    let highlightedFirstRelic = false;
     for (const relicId of snap.unlockedRelicIds) {
       const isEquipped = snap.equippedRelicIds.includes(relicId);
       const isStolen = snap.stolenRelicState?.relicId === relicId;
       const isUp = snap.upgradedRelicIds.includes(relicId);
+      const shouldPulseRelic =
+        needsLoadoutHint && !highlightedFirstRelic && !isEquipped && !isStolen;
+      if (shouldPulseRelic) highlightedFirstRelic = true;
       const pill = document.createElement('button');
       pill.type = 'button';
       pill.className = `ch-map-relic-pill${
         isEquipped ? ' ch-map-relic-pill--equipped' : ''
-      }${isStolen ? ' ch-map-relic-pill--stolen' : ''}`;
+      }${isStolen ? ' ch-map-relic-pill--stolen' : ''}${
+        shouldPulseRelic ? ' ch-map-relic-pill--attention' : ''
+      }`;
       const baseName = t(`relic.${relicId}.name` as TranslationKey);
       const bonusText = t(`relic.${relicId}.bonus` as TranslationKey);
       const drawbackText = t(`relic.${relicId}.drawback` as TranslationKey);

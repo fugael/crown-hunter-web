@@ -54,6 +54,37 @@ export interface HazardAffectedTarget {
   readonly breaksFrontArmor: boolean;
 }
 
+export function countTargetsInHazardRange(
+  hazard: Readonly<ArenaHazard>,
+  targets: readonly HazardTarget[],
+): number {
+  if (hazard.triggered) return 0;
+  let count = 0;
+  if (hazard.kind === 'lantern') {
+    const radiusSqr = LANTERN_EXPLOSION_RADIUS_M * LANTERN_EXPLOSION_RADIUS_M;
+    for (const target of targets) {
+      if (!target.active) continue;
+      const dx = target.x - hazard.x;
+      const dy = target.y - hazard.y;
+      if (dx * dx + dy * dy <= radiusSqr + BOUNDARY_EPSILON) {
+        count += 1;
+      }
+    }
+  } else {
+    for (const target of targets) {
+      if (!target.active) continue;
+      if (
+        Math.abs(target.x - hazard.x) <=
+          CRACKED_ROCK_HALF_WIDTH_M + BOUNDARY_EPSILON &&
+        target.y <= hazard.y + BOUNDARY_EPSILON
+      ) {
+        count += 1;
+      }
+    }
+  }
+  return count;
+}
+
 export interface HazardTriggerResult {
   readonly hazardId: number;
   readonly kind: ArenaHazardKind;

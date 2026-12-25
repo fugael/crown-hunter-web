@@ -2567,3 +2567,81 @@ body {
 .ch-micro-cue-text {
   line-height: 1.1;
 }
+
+/* Paket D-6: Wave transition ink ribbon, Last Breath vignette, last-arrow & relic pulse */
+.ch-wave-banner {
+  position: fixed;
+  left: 50%;
+  top: 14%;
+  transform: translateX(-50%);
+  z-index: 38;
+  padding: 0.42rem 2.2rem;
+  background: linear-gradient(
+    90deg,
+    rgba(14, 14, 16, 0) 0%,
+    rgba(14, 14, 16, 0.88) 18%,
+    rgba(14, 14, 16, 0.88) 82%,
+    rgba(14, 14, 16, 0) 100%
+  );
+  border-top: 1px solid rgba(201, 164, 92, 0.55);
+  border-bottom: 1px solid rgba(201, 164, 92, 0.55);
+  color: var(--color-old-gold);
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 0.92rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.ch-wave-banner[hidden] {
+  display: none;
+}
+
+.ch-last-breath-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(14, 14, 16, 0) 56%,
+    rgba(184, 29, 36, 0.34) 100%
+  );
+  animation: ch-last-breath-pulse 1.6s ease-in-out infinite;
+}
+
+.ch-last-breath-vignette[hidden] {
+  display: none;
+}
+
+@keyframes ch-last-breath-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.88;
+  }
+}
+
+.ch-arrow-slot--last-steel {
+  box-shadow: 0 0 10px rgba(201, 164, 92, 0.72);
+  border-color: var(--color-old-gold);
+}
+
+.ch-quiver--empty {
+  opacity: 0.78;
+}
+
+.ch-map-relic-pill--attention {
+  border-color: var(--color-old-gold);
+  box-shadow: 0 0 14px rgba(201, 164, 92, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ch-last-breath-vignette {
+    animation: none;
+    opacity: 0.6;
+  }
+}

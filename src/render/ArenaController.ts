@@ -13,7 +13,10 @@ import { DEFAULT_GRAVITY } from '../core/ballistics/BallisticsEngine';
 import { PARRY_WINDOW_SEC } from '../core/combat/ParryAndFocusSystem';
 import type { OnboardingAction } from '../core/onboarding/OnboardingDirector';
 import type { EmbeddedArrowRecord } from '../core/combat/EmbeddedArrowSystem';
-import type { ArenaHazard } from '../core/combat/EnvironmentHazardSystem';
+import {
+  type ArenaHazard,
+  countTargetsInHazardRange,
+} from '../core/combat/EnvironmentHazardSystem';
 import {
   type BowId,
   type CrowId,
@@ -222,6 +225,10 @@ export interface HazardVisualEntry {
     THREE.PlaneGeometry,
     THREE.MeshBasicMaterial
   >;
+  readonly targetSignalRing?: THREE.Mesh<
+    THREE.RingGeometry,
+    THREE.MeshBasicMaterial
+  >;
   readonly hasTexture: boolean;
   readonly baseOpacity: number;
   readonly baseGlowOpacity: number;
@@ -337,9 +344,27 @@ export function buildHazardVisual(
     );
     candleGlow.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS;
 
-    pendulumPivot.add(chainExt, lanternMesh, candleGlow);
-    geometries.push(chainGeo, spriteGeo, glowGeo);
-    materials.push(chainMat, spriteMat, glowMat);
+    const signalGeo = new THREE.RingGeometry(0.68, 0.74, 24);
+    const signalMat = new THREE.MeshBasicMaterial({
+      color: OLD_GOLD_HEX,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const targetSignalRing = new THREE.Mesh(signalGeo, signalMat);
+    targetSignalRing.name = 'Hazard:TargetSignalRing';
+    targetSignalRing.visible = false;
+    targetSignalRing.position.set(
+      LANTERN_FLAME_OFFSET_X,
+      -LANTERN_CEILING_OFFSET_Y,
+      0.02,
+    );
+    targetSignalRing.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS;
+
+    pendulumPivot.add(chainExt, lanternMesh, candleGlow, targetSignalRing);
+    geometries.push(chainGeo, spriteGeo, glowGeo, signalGeo);
+    materials.push(chainMat, spriteMat, glowMat, signalMat);
 
     return {
       kind: 'lantern',
@@ -348,6 +373,7 @@ export function buildHazardVisual(
       pendulumPivot,
       chainExtensionMesh: chainExt,
       candleGlowMesh: candleGlow,
+      targetSignalRing,
       hasTexture: lanternTex !== null,
       baseOpacity,
       baseGlowOpacity,
@@ -380,13 +406,28 @@ export function buildHazardVisual(
     rockMesh.name = 'Hazard:CrackedRockSprite';
     rockMesh.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS;
 
-    group.add(rockMesh);
-    geometries.push(rockGeo);
-    materials.push(rockMat);
+    const signalGeo = new THREE.RingGeometry(0.92, 0.98, 24);
+    const signalMat = new THREE.MeshBasicMaterial({
+      color: OLD_GOLD_HEX,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const targetSignalRing = new THREE.Mesh(signalGeo, signalMat);
+    targetSignalRing.name = 'Hazard:TargetSignalRing';
+    targetSignalRing.visible = false;
+    targetSignalRing.position.set(0, -0.1, 0.02);
+    targetSignalRing.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS;
+
+    group.add(rockMesh, targetSignalRing);
+    geometries.push(rockGeo, signalGeo);
+    materials.push(rockMat, signalMat);
     return {
       kind: 'cracked_rock',
       group,
       propMesh: rockMesh,
+      targetSignalRing,
       hasTexture: rockTex !== null,
       baseOpacity,
       baseGlowOpacity: 0,
@@ -403,9 +444,23 @@ export function syncHazardVisualState(
   elapsedSec: number,
   windForce: number,
   mirrorHorizontal: boolean,
+  targetsInRange = 0,
 ): void {
   const intact = !hazard.triggered;
+  const hasTargets = intact && targetsInRange > 0;
+  const safeTime = Number.isFinite(elapsedSec) ? elapsedSec : 0;
+  const pulse = 0.5 + 0.5 * Math.sin(safeTime * 7.5);
   entry.group.visible = intact;
+
+  if (entry.targetSignalRing) {
+    entry.targetSignalRing.visible = hasTargets;
+    if (hasTargets) {
+      entry.targetSignalRing.material.opacity = 0.32 + pulse * 0.48;
+      entry.targetSignalRing.scale.setScalar(0.94 + pulse * 0.14);
+    } else {
+      entry.targetSignalRing.material.opacity = 0;
+    }
+  }
 
   if (entry.kind === 'lantern') {
     entry.group.position.x = hazard.x;
@@ -429,10 +484,10 @@ export function syncHazardVisualState(
 
     if (entry.pendulumPivot) {
       const safeWind = Number.isFinite(windForce) ? windForce : 0;
-      const safeTime = Number.isFinite(elapsedSec) ? elapsedSec : 0;
       const windTilt = safeWind * 0.032;
       const ambientSway = Math.sin(safeTime * 1.9 + hazard.x) * 0.07;
-      entry.pendulumPivot.rotation.z = windTilt + ambientSway;
+      const alertJitter = hasTargets ? Math.sin(safeTime * 14) * 0.018 : 0;
+      entry.pendulumPivot.rotation.z = windTilt + ambientSway + alertJitter;
 
       if (entry.candleGlowMesh) {
         const flicker =
@@ -440,9 +495,13 @@ export function syncHazardVisualState(
           Math.sin(safeTime * 14.3) * 0.06 +
           Math.sin(safeTime * 23.7) * 0.04;
         entry.candleGlowMesh.scale.setScalar(flicker);
+        const alertBoost = hasTargets ? 0.24 * pulse : 0;
         entry.candleGlowMesh.material.opacity = Math.max(
           0,
-          Math.min(1, entry.baseGlowOpacity * (0.82 + (flicker - 0.82) * 1.1)),
+          Math.min(
+            1,
+            entry.baseGlowOpacity * (0.82 + (flicker - 0.82) * 1.1) + alertBoost,
+          ),
         );
       }
     }
@@ -450,6 +509,9 @@ export function syncHazardVisualState(
     entry.group.position.x = hazard.x;
     entry.group.position.y = hazard.y;
     entry.propMesh.scale.x = computeCrackedRockMirrorScaleX(mirrorHorizontal);
+    entry.propMesh.position.x = hasTargets
+      ? Math.sin(safeTime * 26) * 0.032
+      : 0;
     entry.propMesh.material.opacity = intact ? entry.baseOpacity : 0;
   }
 }
@@ -624,10 +686,27 @@ export function createArenaController(
     hazardVisuals.clear();
   };
 
+  const hazardRangeTargets: { id: number; active: boolean; x: number; y: number }[] = [];
+
   const syncHazardVisuals = (
     hazards: readonly ArenaHazard[],
     windForce = 0,
+    crows: readonly { readonly id: number; readonly x: number; readonly y: number }[] = [],
   ): void => {
+    hazardRangeTargets.length = crows.length;
+    for (let i = 0; i < crows.length; i++) {
+      const c = crows[i]!;
+      let slot = hazardRangeTargets[i];
+      if (!slot) {
+        slot = { id: c.id, active: true, x: c.x, y: c.y };
+        hazardRangeTargets[i] = slot;
+      } else {
+        slot.id = c.id;
+        slot.active = true;
+        slot.x = c.x;
+        slot.y = c.y;
+      }
+    }
     const mirrorHorizontal = currentFacingX === -1;
     for (const hazard of hazards) {
       let entry = hazardVisuals.get(hazard.id);
@@ -639,12 +718,14 @@ export function createArenaController(
         diorama.playLayer.add(entry.group);
         hazardVisuals.set(hazard.id, entry);
       }
+      const inRange = countTargetsInHazardRange(hazard, hazardRangeTargets);
       syncHazardVisualState(
         entry,
         hazard,
         elapsedSec,
         windForce,
         mirrorHorizontal,
+        inRange,
       );
     }
   };
@@ -1338,7 +1419,7 @@ export function createArenaController(
       archerRig.update(safeDt);
     }
 
-    syncHazardVisuals(snapshot.hazards, snapshot.wind.currentForce);
+    syncHazardVisuals(snapshot.hazards, snapshot.wind.currentForce, snapshot.crows);
     syncFuneralVisuals(snapshot.funerals, safeDt);
 
     // Sync active crows & remove dead ones (reusable Set, zero per-frame allocations)
