@@ -238,5 +238,41 @@
     "hasAlpha": true,
     "bytes": 662237,
     "sha256": "1a3f081567f2ddb27ad410af50d84697d526ef141577f7c7e4c8fbbdd489dd80"
+  },
+  {
+    "id": "boss-blind-bell-torso",
+    "path": "/assets/sprites/boss-blind-bell-torso.png",
+    "sourceUnityPath": "generated/paket-c2b-1/boss-blind-bell-torso.png",
+    "role": "boss_blind_bell_torso",
+    "width": 898,
+    "height": 598,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 532172,
+    "sha256": "b0c51f9b620619584cc2beec5be974c719fb337708c2a686153f3ae537a43c67"
+  },
+  {
+    "id": "boss-blind-bell-wing-front",
+    "path": "/assets/sprites/boss-blind-bell-wing-front.png",
+    "sourceUnityPath": "generated/paket-c2b-1/boss-blind-bell-wing-front.png",
+    "role": "boss_blind_bell_wing_front",
+    "width": 690,
+    "height": 565,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 431145,
+    "sha256": "e23301cd3ab6c16f3bc53cad35f4bee7336b59f0aa5391a831109911a51382fa"
+  },
+  {
+    "id": "boss-blind-bell-wing-back",
+    "path": "/assets/sprites/boss-blind-bell-wing-back.png",
+    "sourceUnityPath": "generated/paket-c2b-1/boss-blind-bell-wing-back.png",
+    "role": "boss_blind_bell_wing_back",
+    "width": 549,
+    "height": 354,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 160337,
+    "sha256": "9f1fbaa2865f65c224303241b5a94283d44d00b417acbd1e6c22915543f4529c"
   }
 ]

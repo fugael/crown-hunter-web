@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "sourceFile": "boss-blind-bell-body.png",
+  "sourceWidth": 1280,
+  "sourceHeight": 960,
+  "uvOrigin": "bottom-left",
+  "parts": {
+    "torso": {
+      "file": "boss-blind-bell-torso.png",
+      "width": 898,
+      "height": 598,
+      "sourceCrop": {
+        "x": 154,
+        "y": 336,
+        "width": 898,
+        "height": 598
+      },
+      "pivotInPartUv": {
+        "u": 0.4932,
+        "v": 0.5264
+      },
+      "pivotInSourceNorm": {
+        "x": -0.0337,
+        "y": -0.145
+      }
+    },
+    "wingFront": {
+      "file": "boss-blind-bell-wing-front.png",
+      "width": 690,
+      "height": 565,
+      "sourceCrop": {
+        "x": 556,
+        "y": 34,
+        "width": 690,
+        "height": 565
+      },
+      "pivotInPartUv": {
+        "u": 0.0986,
+        "v": 0.2
+      },
+      "pivotInSourceNorm": {
+        "x": -0.0125,
+        "y": -0.0063
+      },
+      "tipInPartUv": {
+        "u": 0.9159,
+        "v": 0.9858
+      }
+    },
+    "wingBack": {
+      "file": "boss-blind-bell-wing-back.png",
+      "width": 549,
+      "height": 354,
+      "sourceCrop": {
+        "x": 68,
+        "y": 75,
+        "width": 549,
+        "height": 354
+      },
+      "pivotInPartUv": {
+        "u": 0.7869,
+        "v": 0.1215
+      },
+      "pivotInSourceNorm": {
+        "x": -0.1094,
+        "y": 0.0979
+      },
+      "tipInPartUv": {
+        "u": 0.051,
+        "v": 0.9774
+      }
+    }
+  }
+}
