@@ -263,5 +263,18 @@
   "cue.armorBoneBow": "[3] Kemik Yay · Zırhı kır",
   "cue.bossBellSilence": "Çana Sağ Tık · Sesi kes (2× hasar)",
   "hud.waveBanner": "DALGA {wave} / {total}",
-  "hud.waveBannerParry": "DALGA {wave} / {total} · DALIŞTA YÜZÜNE OK BIRAK"
+  "hud.waveBannerParry": "DALGA {wave} / {total} · DALIŞTA YÜZÜNE OK BIRAK",
+  "defeat.nearMissBoss": "Kör Çan'ın yalnızca %{pct} canı kalmıştı!",
+  "defeat.progressBoss": "Kör Çan %{pct} canda kaldı.",
+  "defeat.nearMissCrows": "Sadece {count} karga kalmıştı!",
+  "defeat.progressWave": "Dalga {wave}/{total}'e kadar dayandın.",
+  "defeat.tipBossBell": "İpucu: Çana Sağ Tık atıp Kör Çan'ı sağırlaştır — 2× hasar alır.",
+  "defeat.tipArmorBone": "İpucu: Zırhlı Kuzgun'un miğferini [3] Kemik Yayla veya Çatlak Kayayla kır.",
+  "defeat.tipQuiver": "İpucu: Çelik okun biterse dalıştaki karganın yüzüne son anda ok bırak (+2 Ok).",
+  "defeat.tipLantern": "İpucu: Kargalar altından geçerken Asılı Feneri vurup sürüyü yakabilirsin.",
+  "defeat.tipParry": "İpucu: Karga dalışa geçince [Space] ile yavaşlatıp yüzüne ok bırak (+2 Ok).",
+  "loreCard.hook.node1": "İleride — Eski Kavşak: Rüzgâr yükselir; Asılı Fener ve Disruptor elinin altında.",
+  "loreCard.hook.node2": "İleride — Mezarlık Sırtı: Aynalı uçurumda Zırhlı Kuzgunlar ve [3] Kemik Ağır Yay seni bekler.",
+  "loreCard.hook.node3": "Sırada — Kamp 1'de Yarım-Ses'le yüzleş, ardından Çökmüş Çan Kulesi'nde Kör Çan'a yürü.",
+  "loreCard.hook.node4": "Perde II kapıda — Gümüş Gaga'nın sessizliği Külvadi'nin ötesinde yankılanıyor."
 }

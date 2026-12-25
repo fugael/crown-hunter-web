@@ -263,5 +263,18 @@
   "cue.armorBoneBow": "[3] Bone Bow · Shatter armor",
   "cue.bossBellSilence": "RMB the bell · Silence (2× dmg)",
   "hud.waveBanner": "WAVE {wave} / {total}",
-  "hud.waveBannerParry": "WAVE {wave} / {total} · SHOOT THE DIVE"
+  "hud.waveBannerParry": "WAVE {wave} / {total} · SHOOT THE DIVE",
+  "defeat.nearMissBoss": "The Blind Bell had only {pct}% HP left!",
+  "defeat.progressBoss": "The Blind Bell stood at {pct}% HP.",
+  "defeat.nearMissCrows": "Only {count} crows remained!",
+  "defeat.progressWave": "You held out until Wave {wave}/{total}.",
+  "defeat.tipBossBell": "Tip: Right-click the bell to deafen the Blind Bell for 2× damage.",
+  "defeat.tipArmorBone": "Tip: Break the Armored Raven's helm with [3] Bone Bow or the Cracked Rock.",
+  "defeat.tipQuiver": "Tip: Out of steel? Shoot a diving crow in the face at the last moment (+2 Arrows).",
+  "defeat.tipLantern": "Tip: Shoot the Hanging Lantern while crows pass underneath to burn the flock.",
+  "defeat.tipParry": "Tip: Hold [Space] to slow a diving crow and shoot its face (+2 Arrows).",
+  "loreCard.hook.node1": "Ahead — Old Crossroads: The wind rises; the Hanging Lantern and Disruptor await.",
+  "loreCard.hook.node2": "Ahead — Graveyard Ridge: Armored Ravens and the [3] Bone Heavy Bow await on the mirrored cliff.",
+  "loreCard.hook.node3": "Next — Face Half-Voice at Camp 1, then march on the Blind Bell at the Collapsed Bell Tower.",
+  "loreCard.hook.node4": "Act II approaches — Silver Beak's silence echoes beyond Ash Valley."
 }

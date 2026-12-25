@@ -7,7 +7,11 @@ import {
 } from './audio/ArenaAudioBridge';
 import type { AudioChannel } from './audio/AudioEngine';
 import { isValidSfxId } from './audio/SfxLibrary';
-import { createOnboardingDirector } from './core/onboarding/OnboardingDirector';
+import type { ArenaSnapshot } from './core/ArenaSimulation';
+import {
+  computeDefeatInsight,
+  createOnboardingDirector,
+} from './core/onboarding/OnboardingDirector';
 import type { AudioAndDisplaySettings } from './core/save/SaveManager';
 import openingCutsceneRaw from './data/cutscenes/c01_opening.json';
 import act1EndCutsceneRaw from './data/cutscenes/c02_act1_end.json';
@@ -190,6 +194,16 @@ if (app && !isRigLabMode) {
     let launchedAsPreviewOnly = false;
     let lastPointerX = typeof window !== 'undefined' ? window.innerWidth * 0.5 : 640;
     let lastPointerY = typeof window !== 'undefined' ? window.innerHeight * 0.5 : 360;
+    let lastArenaSnapshot: ArenaSnapshot | null = null;
+    let runHadArmorRicochet = false;
+    let runBossEverDeafened = false;
+    const resetArenaRunTelemetry = (): void => {
+      lastArenaSnapshot = null;
+      runHadArmorRicochet = false;
+      runBossEverDeafened = false;
+      hud?.setDefeatInsight(null);
+    };
+
     const cueScreenOut = { x: 0, y: 0 };
     const onboardingDirector = createOnboardingDirector({
       completedLessons: shell.getCompletedLessons(),
@@ -233,6 +247,7 @@ if (app && !isRigLabMode) {
           pauseMenuUI?.close();
           hud?.setDefeatDetails(null);
           hud?.setMicroCue(null);
+          resetArenaRunTelemetry();
           onboardingDirector.beginNode(targetNodeId);
           controller?.retry(
             isSandboxPreview
@@ -331,6 +346,7 @@ if (app && !isRigLabMode) {
       activeAudio.enterScene('arena');
       hud?.setDefeatDetails(null);
       hud?.setMicroCue(null);
+      resetArenaRunTelemetry();
       onboardingDirector.beginNode(nodeId);
       hud?.setUseExternalVictoryCard(!effectiveSandbox);
       hud?.setNodeSelectorVisible(effectiveSandbox);
@@ -435,9 +451,18 @@ if (app && !isRigLabMode) {
         retryActiveArena(nodeId);
       },
       onOnboardingAction: (action) => {
+        if (action === 'armor_ricochet') {
+          runHadArmorRicochet = true;
+        } else if (action === 'boss_deafened') {
+          runBossEverDeafened = true;
+        }
         onboardingDirector.recordAction(action);
       },
       onSnapshot: (snapshot, meta) => {
+        lastArenaSnapshot = snapshot;
+        if (snapshot.boss?.isDeafened) {
+          runBossEverDeafened = true;
+        }
         hud?.update(snapshot, meta);
         reticle?.update(
           snapshot,
@@ -516,6 +541,34 @@ if (app && !isRigLabMode) {
       },
       onOutcome: ({ nodeId, outcome }) => {
         if (shell.getScreen() !== 'arena') return;
+        if (outcome === 'defeat' && lastArenaSnapshot) {
+          const insight = computeDefeatInsight({
+            nodeId,
+            currentWaveIndex: lastArenaSnapshot.wave.currentWaveIndex,
+            totalWaves: lastArenaSnapshot.wave.totalWaves,
+            remainingCrowsInArena: lastArenaSnapshot.crows.length,
+            pendingWaveSpawns: lastArenaSnapshot.wave.pendingSpawnsCount,
+            steelArrows: lastArenaSnapshot.quiver.steelArrows,
+            hadArmorRicochet: runHadArmorRicochet,
+            lanternUntriggered: lastArenaSnapshot.hazards.some(
+              (h) => h.kind === 'lantern' && !h.triggered,
+            ),
+            boss: lastArenaSnapshot.boss
+              ? {
+                  active: lastArenaSnapshot.boss.active,
+                  hp: lastArenaSnapshot.boss.hp,
+                  maxHp: lastArenaSnapshot.boss.maxHp,
+                  everDeafened: runBossEverDeafened,
+                }
+              : null,
+          });
+          hud?.setDefeatInsight({
+            nearMissKey: insight.nearMissKey as TranslationKey,
+            nearMissParams: insight.nearMissParams,
+            isCloseCall: insight.isCloseCall,
+            tipKey: insight.tipKey as TranslationKey,
+          });
+        }
         const canPersist = shouldPersistArenaOutcome(
           isSandboxPreview,
           Boolean(controller?.isUnlockAllForPlaytest()),

@@ -2645,3 +2645,76 @@ body {
     opacity: 0.6;
   }
 }
+
+/* Paket D-7: One-More-Try defeat insights, next-node hook & unread notebook shimmer */
+.ch-outcome-nearmiss {
+  margin: 0 auto 0.35rem;
+  font-family: 'EB Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: 1.02rem;
+  color: var(--color-brush-light);
+}
+
+.ch-outcome-nearmiss[hidden] {
+  display: none;
+}
+
+.ch-outcome-nearmiss--close {
+  color: var(--color-old-gold);
+  font-weight: 600;
+  text-shadow: 0 0 12px rgba(201, 164, 92, 0.32);
+}
+
+.ch-outcome-tip {
+  max-width: 440px;
+  margin: 0.35rem auto 0.85rem;
+  padding: 0.45rem 0.75rem;
+  background: rgba(14, 14, 16, 0.72);
+  border: 1px solid rgba(201, 164, 92, 0.38);
+  color: var(--color-paper-white);
+  font-family: 'EB Garamond', Georgia, serif;
+  font-size: 0.9rem;
+  line-height: 1.38;
+}
+
+.ch-outcome-tip[hidden] {
+  display: none;
+}
+
+.ch-lore-next-hook {
+  max-width: 460px;
+  margin: 0.45rem auto 0.75rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid rgba(201, 164, 92, 0.25);
+  color: var(--color-old-gold);
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-style: italic;
+  font-size: 0.98rem;
+  line-height: 1.38;
+  text-align: center;
+}
+
+.ch-lore-next-hook[hidden] {
+  display: none;
+}
+
+@keyframes ch-notebook-shimmer {
+  0%,
+  100% {
+    box-shadow: 0 0 6px rgba(201, 164, 92, 0.22);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(201, 164, 92, 0.62);
+  }
+}
+
+.ch-map-notebook-btn--unread {
+  border-color: var(--color-old-gold);
+  animation: ch-notebook-shimmer 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ch-map-notebook-btn--unread {
+    animation: none;
+  }
+}

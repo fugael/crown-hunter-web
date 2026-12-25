@@ -435,3 +435,90 @@ export function createOnboardingDirector(
     step,
   };
 }
+
+export interface DefeatInsightInput {
+  readonly nodeId: number;
+  readonly currentWaveIndex: number;
+  readonly totalWaves: number;
+  readonly remainingCrowsInArena: number;
+  readonly pendingWaveSpawns: number;
+  readonly steelArrows: number;
+  readonly hadArmorRicochet: boolean;
+  readonly lanternUntriggered: boolean;
+  readonly boss: {
+    readonly active: boolean;
+    readonly hp: number;
+    readonly maxHp: number;
+    readonly everDeafened: boolean;
+  } | null;
+}
+
+export interface DefeatInsightResult {
+  readonly nearMissKey: string;
+  readonly nearMissParams?: Record<string, string | number>;
+  readonly isCloseCall: boolean;
+  readonly tipKey: string;
+}
+
+export function computeDefeatInsight(
+  input: DefeatInsightInput,
+): DefeatInsightResult {
+  let nearMissKey: string;
+  let nearMissParams: Record<string, string | number> | undefined;
+  let isCloseCall: boolean;
+
+  if (input.boss?.active && input.boss.maxHp > 0) {
+    const pct = Math.max(
+      1,
+      Math.round((Math.max(0, input.boss.hp) / input.boss.maxHp) * 100),
+    );
+    if (pct <= 35) {
+      nearMissKey = 'defeat.nearMissBoss';
+      nearMissParams = { pct };
+      isCloseCall = true;
+    } else {
+      nearMissKey = 'defeat.progressBoss';
+      nearMissParams = { pct };
+      isCloseCall = false;
+    }
+  } else {
+    const totalLeft = Math.max(
+      0,
+      input.remainingCrowsInArena + input.pendingWaveSpawns,
+    );
+    const totalWaves = Math.max(1, input.totalWaves);
+    if (input.currentWaveIndex + 1 >= totalWaves && totalLeft > 0 && totalLeft <= 3) {
+      nearMissKey = 'defeat.nearMissCrows';
+      nearMissParams = { count: totalLeft };
+      isCloseCall = true;
+    } else {
+      const wave = Math.min(
+        totalWaves,
+        Math.max(1, input.currentWaveIndex + 1),
+      );
+      nearMissKey = 'defeat.progressWave';
+      nearMissParams = { wave, total: totalWaves };
+      isCloseCall = false;
+    }
+  }
+
+  let tipKey: string;
+  if (input.nodeId === 4 && input.boss?.active && !input.boss.everDeafened) {
+    tipKey = 'defeat.tipBossBell';
+  } else if (input.nodeId === 3 && input.hadArmorRicochet) {
+    tipKey = 'defeat.tipArmorBone';
+  } else if (input.steelArrows <= 0) {
+    tipKey = 'defeat.tipQuiver';
+  } else if (input.nodeId === 2 && input.lanternUntriggered) {
+    tipKey = 'defeat.tipLantern';
+  } else {
+    tipKey = 'defeat.tipParry';
+  }
+
+  return {
+    nearMissKey,
+    nearMissParams,
+    isCloseCall,
+    tipKey,
+  };
+}

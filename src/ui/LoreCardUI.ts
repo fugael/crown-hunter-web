@@ -38,6 +38,7 @@ export interface VictoryCardModel {
   readonly artPath: string;
   readonly bannerKey: TranslationKey;
   readonly storyKey: TranslationKey | null;
+  readonly nextHookKey: TranslationKey | null;
   readonly rewards: readonly VictoryRewardItem[];
   readonly showReplayedNote: boolean;
   readonly replayedNoteKey: TranslationKey | null;
@@ -55,6 +56,23 @@ export interface LoreCardUI {
   hide(): void;
   isVisible(): boolean;
   dispose(): void;
+}
+
+export function resolveVictoryNextHookKey(
+  nodeId: number,
+): TranslationKey | null {
+  switch (nodeId) {
+    case 1:
+      return 'loreCard.hook.node1';
+    case 2:
+      return 'loreCard.hook.node2';
+    case 3:
+      return 'loreCard.hook.node3';
+    case 4:
+      return 'loreCard.hook.node4';
+    default:
+      return null;
+  }
 }
 
 export function resolveVictoryCardArt(nodeId: number): string {
@@ -203,6 +221,7 @@ export function buildVictoryCardModel(
     artPath: resolveVictoryCardArt(result.nodeId),
     bannerKey: result.nodeId === 4 ? 'c02.act1Complete' : 'lore.victoryBanner',
     storyKey,
+    nextHookKey: resolveVictoryNextHookKey(result.nodeId),
     rewards,
     showReplayedNote,
     replayedNoteKey: showReplayedNote ? 'loreCard.replayedNote' : null,
@@ -267,6 +286,10 @@ export function createLoreCardUI(
   replayedNoteEl.className = 'ch-lore-replayed-note';
   replayedNoteEl.hidden = true;
 
+  const nextHookEl = document.createElement('p');
+  nextHookEl.className = 'ch-lore-next-hook';
+  nextHookEl.hidden = true;
+
   const actions = document.createElement('div');
   actions.className = 'ch-modal-footer';
 
@@ -309,6 +332,7 @@ export function createLoreCardUI(
     storyEl,
     rewardsList,
     replayedNoteEl,
+    nextHookEl,
     actions,
   );
   backdrop.append(card);
@@ -367,6 +391,14 @@ export function createLoreCardUI(
     } else {
       replayedNoteEl.hidden = true;
       replayedNoteEl.textContent = '';
+    }
+
+    if (model.nextHookKey) {
+      nextHookEl.hidden = false;
+      nextHookEl.textContent = t(model.nextHookKey);
+    } else {
+      nextHookEl.hidden = true;
+      nextHookEl.textContent = '';
     }
 
     mapBtn.textContent = t(model.mapButtonKey);

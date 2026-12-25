@@ -40,6 +40,13 @@ export interface HudLocalizedText {
   readonly params?: Record<string, string | number>;
 }
 
+export interface HudDefeatInsight {
+  readonly nearMissKey: TranslationKey;
+  readonly nearMissParams?: Record<string, string | number>;
+  readonly isCloseCall: boolean;
+  readonly tipKey: TranslationKey;
+}
+
 export interface HudMicroCueView {
   readonly lessonId: string;
   readonly text: string;
@@ -59,6 +66,7 @@ export interface ArenaHud {
     detailText: string | null,
     localized?: HudLocalizedText | null,
   ): void;
+  setDefeatInsight(insight: HudDefeatInsight | null): void;
   setUseExternalVictoryCard(enabled: boolean): void;
   setMicroCue(cue: HudMicroCueView | null): void;
   onSelectNode(cb: (nodeId: number) => void): void;
@@ -499,9 +507,17 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   const outcomeTitle = document.createElement('h2');
   outcomeTitle.className = 'ch-outcome-title';
 
+  const outcomeNearMiss = document.createElement('p');
+  outcomeNearMiss.className = 'ch-outcome-nearmiss';
+  outcomeNearMiss.hidden = true;
+
   const outcomeDetail = document.createElement('p');
   outcomeDetail.className = 'ch-outcome-detail';
   outcomeDetail.hidden = true;
+
+  const outcomeTip = document.createElement('p');
+  outcomeTip.className = 'ch-outcome-tip';
+  outcomeTip.hidden = true;
 
   const outcomeActions = document.createElement('div');
   outcomeActions.className = 'ch-outcome-actions';
@@ -533,7 +549,14 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   });
 
   outcomeActions.append(retryButton, returnMapButton, nextNodeButton);
-  outcomeCard.append(outcomeImage, outcomeTitle, outcomeDetail, outcomeActions);
+  outcomeCard.append(
+    outcomeImage,
+    outcomeTitle,
+    outcomeNearMiss,
+    outcomeDetail,
+    outcomeTip,
+    outcomeActions,
+  );
   outcomeOverlay.append(outcomeCard);
 
   // Top-right minimal Mute button [M], Iron Seals badge & Equipped Relic seals
@@ -660,6 +683,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   let lastSnapshot: ArenaSnapshot | null = null;
   let lastMeta: ArenaHudContextMeta | undefined;
   let lastDefeatLocalized: HudLocalizedText | null = null;
+  let lastDefeatInsight: HudDefeatInsight | null = null;
   let lastWhisperLocalized: HudLocalizedText | null = null;
 
   const ensureQuiverSlotCount = (targetCount: number): void => {
@@ -699,6 +723,13 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
         lastDefeatLocalized.key,
         lastDefeatLocalized.params,
       );
+    }
+    if (lastDefeatInsight) {
+      outcomeNearMiss.textContent = t(
+        lastDefeatInsight.nearMissKey,
+        lastDefeatInsight.nearMissParams,
+      );
+      outcomeTip.textContent = t(lastDefeatInsight.tipKey);
     }
     if (lastWhisperLocalized && whisperHideTimer !== null) {
       whisperEl.textContent = t(
@@ -1085,9 +1116,13 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
         nextNodeButton.hidden = true;
       } else if (useExternalVictoryCard) {
         outcomeOverlay.hidden = true;
+        outcomeNearMiss.hidden = true;
+        outcomeTip.hidden = true;
       } else {
         outcomeOverlay.hidden = false;
         outcomeImage.hidden = true;
+        outcomeNearMiss.hidden = true;
+        outcomeTip.hidden = true;
         outcomeTitle.textContent = t('hud.victoryTitle');
         outcomeTitle.className = 'ch-outcome-title ch-outcome-title--victory';
         nextNodeButton.hidden = currentNodeId >= 4;
@@ -1177,6 +1212,23 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     }
   };
 
+  const setDefeatInsight = (insight: HudDefeatInsight | null): void => {
+    lastDefeatInsight = insight;
+    if (!insight) {
+      outcomeNearMiss.hidden = true;
+      outcomeNearMiss.textContent = '';
+      outcomeNearMiss.classList.remove('ch-outcome-nearmiss--close');
+      outcomeTip.hidden = true;
+      outcomeTip.textContent = '';
+      return;
+    }
+    outcomeNearMiss.hidden = false;
+    outcomeNearMiss.textContent = t(insight.nearMissKey, insight.nearMissParams);
+    outcomeNearMiss.classList.toggle('ch-outcome-nearmiss--close', insight.isCloseCall);
+    outcomeTip.hidden = false;
+    outcomeTip.textContent = t(insight.tipKey);
+  };
+
   const setUseExternalVictoryCard = (enabled: boolean): void => {
     useExternalVictoryCard = enabled;
   };
@@ -1235,6 +1287,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     setNodeSelectorVisible,
     setUnlockedNodeIds,
     setDefeatDetails,
+    setDefeatInsight,
     setUseExternalVictoryCard,
     setMicroCue,
     onSelectNode: (cb) => {

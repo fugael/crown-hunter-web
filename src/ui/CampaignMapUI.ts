@@ -275,6 +275,7 @@ export function createCampaignMapUI(
       ? `${t('map.openNotebook')} · ${t('notebook.newBadge')}`
       : t('map.openNotebook');
     notebookBtn.classList.toggle('ch-btn--gold', unreadNotes);
+    notebookBtn.classList.toggle('ch-map-notebook-btn--unread', unreadNotes);
     menuBtn.textContent = t('map.backToMenu');
 
     for (const spec of CAMPAIGN_NODE_SPECS) {
