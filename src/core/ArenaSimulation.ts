@@ -345,6 +345,7 @@ export const ARROW_BODY_PADDING_PARRY_M = 0.1;
 export const ARROW_HEAD_PADDING_M = 0.025;
 export const HEADSHOT_HIT_STOP_SEC = 0.038;
 export const HEADSHOT_FOCUS_REFUND_SEC = 0.45;
+export const CROW_ORBIT_MAX_Y = 4.9;
 
 export interface InvisibleMercyModifiers {
   readonly active: boolean;
@@ -486,7 +487,7 @@ function buildDefaultHazards(
         id: nextId++,
         kind: 'lantern',
         x: 2.6 * mirrorSign,
-        y: 3.4,
+        y: encounter.bossId === 'blind_bell' ? 4.0 : 3.4,
         hitRadius: 0.72,
       });
     } else if (kind === 'cracked_rock') {
@@ -619,7 +620,7 @@ export function createArenaSimulation(
     encounter.bossId === 'blind_bell'
       ? createBlindBellBoss({
           anchorX: encounter.mirrorHorizontal ? -5.6 : 5.6,
-          anchorY: 4.5,
+          anchorY: 3.25,
           facingX: encounter.mirrorHorizontal ? 1 : -1,
         })
       : null;
@@ -731,18 +732,19 @@ export function createArenaSimulation(
 
   const spawnCrowAt = (archetypeId: CrowId, x: number, y: number): CrowInstance => {
     const facingX: 1 | -1 = encounter.mirrorHorizontal ? 1 : -1;
+    const spawnY = Math.min(CROW_ORBIT_MAX_Y, y);
     const crowId = nextCrowId++;
     const spawned = crowSystem.spawnCrow({
       id: crowId,
       archetypeId,
       x,
-      y,
+      y: spawnY,
       facingX,
     });
-    crowPositions.set(crowId, { x, y });
+    crowPositions.set(crowId, { x, y: spawnY });
     crowOrbits.set(crowId, {
       centerX: x,
-      centerY: y,
+      centerY: Math.min(CROW_ORBIT_MAX_Y - 0.4, spawnY),
       radiusX: rng.nextRange(1.2, 2.3),
       radiusY: rng.nextRange(0.45, 0.95),
       phaseRad: rng.nextRange(0, Math.PI * 2),
@@ -1215,7 +1217,7 @@ export function createArenaSimulation(
     for (const cmd of spawnCommands) {
       const baseX = rng.nextRange(5.8, 9.8);
       const x = encounter.mirrorHorizontal ? -baseX : baseX;
-      const y = rng.nextRange(2.6, 5.8);
+      const y = rng.nextRange(2.4, 4.4);
       const spawned = spawnCrowAt(cmd.crowId, x, y);
       if (cmd.nonHostile) {
         nonHostileCrowIds.add(spawned.id);
@@ -1464,7 +1466,10 @@ export function createArenaSimulation(
             curve,
             warpDiveProgressForStoopSnap(stepped.diveProgress),
           );
-          crowPositions.set(crow.id, { x: sample.x, y: sample.y });
+          crowPositions.set(crow.id, {
+            x: sample.x,
+            y: Math.min(CROW_ORBIT_MAX_Y, sample.y),
+          });
         }
         if (stepped.diveProgress >= 1) {
           const profile = crowSystem.getProfile(crow.archetypeId);
@@ -1562,7 +1567,7 @@ export function createArenaSimulation(
             const adaptedCenterY = Math.max(
               1.8,
               Math.min(
-                6.4,
+                CROW_ORBIT_MAX_Y - 0.4,
                 orbit.centerY + adaptation.preferredAltitudeShift * 0.8,
               ),
             );
@@ -1571,10 +1576,15 @@ export function createArenaSimulation(
                 ? Math.sin(orbit.hoverBreathPhaseRad) * 0.09
                 : 0;
             targetX = orbit.centerX + Math.cos(orbit.phaseRad) * orbit.radiusX;
-            targetY =
-              adaptedCenterY +
-              Math.sin(orbit.phaseRad * 1.35) * orbit.radiusY +
-              hoverBobY;
+            targetY = Math.max(
+              1.8,
+              Math.min(
+                CROW_ORBIT_MAX_Y,
+                adaptedCenterY +
+                  Math.sin(orbit.phaseRad * 1.35) * orbit.radiusY +
+                  hoverBobY,
+              ),
+            );
           }
 
           const dx = targetX - cur.x;
@@ -1784,7 +1794,28 @@ export function createArenaSimulation(
                   y: bSnap.y,
                   radius: bSnap.bodyRadius,
                 });
-              if (bodyHit) {
+              // Let a Disruptor bolt aimed straight at the dangling bell pass through
+              // the boss's front belly/wing arc on this tick so it rings the bell cleanly.
+              let disruptorHeadingToBell = false;
+              if (arrow.isDisruptor && !bellHit && bodyHit) {
+                const segDx = end.x - start.x;
+                const segDy = end.y - start.y;
+                const segLen = Math.hypot(segDx, segDy);
+                if (segLen > 1e-6) {
+                  const lookahead = bSnap.bodyRadius * 2.2;
+                  const rayEnd = {
+                    x: end.x + (segDx / segLen) * lookahead,
+                    y: end.y + (segDy / segLen) * lookahead,
+                  };
+                  disruptorHeadingToBell =
+                    intersectSegmentCircle(start, rayEnd, {
+                      x: bSnap.bellX,
+                      y: bSnap.bellY,
+                      radius: bSnap.bellRadius,
+                    }) !== null;
+                }
+              }
+              if (bodyHit && !disruptorHeadingToBell) {
                 const rawDmg = arrow.isDisruptor
                   ? 10
                   : arrow.damage * (bellHit ? 1.25 : 1.0);
@@ -2020,7 +2051,10 @@ export function createArenaSimulation(
               const dirX = Math.cos(hit.impactAngleRad);
               const dirY = Math.sin(hit.impactAngleRad);
               const pushedX = Math.max(-10.5, Math.min(10.5, pos.x + dirX * pushDist));
-              const pushedY = Math.max(0.4, Math.min(6.8, pos.y + dirY * pushDist * 0.65));
+              const pushedY = Math.max(
+                0.4,
+                Math.min(CROW_ORBIT_MAX_Y, pos.y + dirY * pushDist * 0.65),
+              );
               crowPositions.set(hit.targetId, { x: pushedX, y: pushedY });
               knockbackApplied = pushDist;
 

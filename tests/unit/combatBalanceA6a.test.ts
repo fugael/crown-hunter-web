@@ -379,7 +379,7 @@ describe('Paket A-6a: Truthful Combat HUD, 2-Arrow Preview, Relic/Iron-Seal Stri
     expect(warnEl.hidden).toBe(true);
     const boneAmmoBadge = findByClass(dom.container, 'ch-bow-ammo-badge')[0]!;
     expect(boneAmmoBadge.hidden).toBe(false);
-    expect(boneAmmoBadge.textContent).toBe('2 Ok');
+    expect(boneAmmoBadge.textContent).toBe('×2 Ok');
 
     // Now drop to last 1 steel arrow
     const boneSingleSnap: ArenaSnapshot = {

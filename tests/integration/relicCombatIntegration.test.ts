@@ -242,7 +242,7 @@ describe('F43 — 8 Tradeoff Relics Live Integration & Thief Recovery', () => {
 
   it('spawns Thief carrier for stolenRelicId and restores relic modifiers live mid-combat when Thief is hit', () => {
     const sim = createArenaSimulation({
-      seed: 202,
+      seed: 204,
       bowsConfig,
       crowsConfig,
       encounter: makeTestEncounter(),

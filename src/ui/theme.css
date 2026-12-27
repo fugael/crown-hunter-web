@@ -282,8 +282,10 @@ body {
   letter-spacing: 0.1em;
   color: var(--color-brush-light);
   background:
+    linear-gradient(rgba(14, 14, 16, 0.82), rgba(14, 14, 16, 0.82)),
     var(--ch-url-button-border) center / 100% 100% no-repeat,
-    rgba(14, 14, 16, 0.72);
+    rgba(14, 14, 16, 0.92);
+  text-shadow: 0 1px 4px rgba(14, 14, 16, 0.95);
   border: none;
   border-bottom: 1px solid rgba(180, 176, 168, 0.28);
   cursor: pointer;
@@ -497,8 +499,10 @@ body {
   letter-spacing: 0.04em;
   color: var(--color-brush-light);
   background:
+    linear-gradient(rgba(14, 14, 16, 0.82), rgba(14, 14, 16, 0.82)),
     var(--ch-url-button-border) center / 100% 100% no-repeat,
-    rgba(14, 14, 16, 0.76);
+    rgba(14, 14, 16, 0.92);
+  text-shadow: 0 1px 4px rgba(14, 14, 16, 0.95);
   border: none;
   border-bottom: 1px solid rgba(180, 176, 168, 0.24);
   cursor: pointer;
@@ -538,15 +542,15 @@ body {
 }
 
 .ch-bow-slot--locked {
-  opacity: 0.36;
-  color: var(--color-brush-dark);
-  border-bottom-color: rgba(107, 107, 112, 0.22);
+  opacity: 0.62;
+  color: var(--color-brush-light);
+  border-bottom-color: rgba(180, 176, 168, 0.34);
   cursor: not-allowed;
-  filter: saturate(0.2);
+  filter: saturate(0.28);
 }
 
 .ch-bow-slot--locked .ch-bow-key {
-  color: var(--color-brush-dark);
+  color: var(--color-brush-light);
 }
 
 .ch-bow-ammo-badge {
@@ -584,8 +588,10 @@ body {
 
 .ch-disruptor-ring {
   position: relative;
-  width: 46px;
-  height: 46px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
   padding: 3px;
   display: flex;
@@ -605,16 +611,20 @@ body {
 }
 
 .ch-disruptor-text {
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
+  padding: 0 3px;
   border-radius: 50%;
   background: var(--color-ink-black);
   display: flex;
   align-items: center;
   justify-content: center;
+  text-align: center;
+  line-height: 1.04;
   font-family: var(--font-display);
-  font-size: 0.62rem;
-  letter-spacing: 0.06em;
+  font-size: 0.54rem;
+  letter-spacing: 0.04em;
   color: var(--color-brush-dark);
 }
 
@@ -714,8 +724,10 @@ body {
   letter-spacing: 0.08em;
   color: var(--color-paper-white);
   background:
+    linear-gradient(rgba(14, 14, 16, 0.82), rgba(14, 14, 16, 0.82)),
     var(--ch-url-button-border) center / 100% 100% no-repeat,
-    rgba(14, 14, 16, 0.75);
+    rgba(14, 14, 16, 0.92);
+  text-shadow: 0 1px 4px rgba(14, 14, 16, 0.95);
   border: none;
   border-bottom: 1px solid var(--color-brush-dark);
   cursor: pointer;
@@ -938,8 +950,10 @@ body {
   letter-spacing: 0.09em;
   color: var(--color-paper-white);
   background:
+    linear-gradient(rgba(14, 14, 16, 0.82), rgba(14, 14, 16, 0.82)),
     var(--ch-url-button-border) center / 100% 100% no-repeat,
-    rgba(14, 14, 16, 0.84);
+    rgba(14, 14, 16, 0.94);
+  text-shadow: 0 1px 4px rgba(14, 14, 16, 0.95);
   border: none;
   border-bottom: 1px solid rgba(180, 176, 168, 0.35);
   cursor: pointer;
@@ -1360,8 +1374,10 @@ body {
   letter-spacing: 0.06em;
   color: var(--color-old-gold);
   background:
+    linear-gradient(rgba(14, 14, 16, 0.84), rgba(14, 14, 16, 0.84)),
     var(--ch-url-button-border) center / 100% 100% no-repeat,
-    rgba(14, 14, 16, 0.9);
+    rgba(14, 14, 16, 0.94);
+  text-shadow: 0 1px 4px rgba(14, 14, 16, 0.95);
   border: none;
   border-bottom: 1px solid var(--color-old-gold);
   cursor: pointer;
@@ -1502,18 +1518,21 @@ body {
   border-radius: 50%;
   font-family: var(--font-display);
   font-size: 0.88rem;
+  font-weight: 700;
   color: var(--color-paper-white);
+  text-shadow: 0 1px 3px rgba(14, 14, 16, 0.96);
   background:
+    linear-gradient(rgba(14, 14, 16, 0.78), rgba(14, 14, 16, 0.78)),
     var(--ch-url-border) center / contain no-repeat,
-    rgba(14, 14, 16, 0.88);
+    rgba(14, 14, 16, 0.94);
   border: 1.5px solid var(--color-brush-dark);
   cursor: pointer;
   transition: transform 0.14s ease, border-color 0.14s ease;
 }
 
 .ch-map-node--locked {
-  opacity: 0.45;
-  color: var(--color-brush-dark);
+  opacity: 0.72;
+  color: var(--color-brush-light);
 }
 
 .ch-map-node--available {
@@ -1525,7 +1544,10 @@ body {
 .ch-map-node--infested {
   border-color: var(--color-blood-red);
   color: var(--color-paper-white);
-  background-color: rgba(184, 29, 36, 0.45);
+  background:
+    linear-gradient(rgba(184, 29, 36, 0.46), rgba(14, 14, 16, 0.78)),
+    var(--ch-url-border) center / contain no-repeat,
+    rgba(184, 29, 36, 0.45);
   animation: ch-node-pulse-blood 1.5s infinite;
 }
 
@@ -2118,7 +2140,7 @@ body {
 }
 
 .ch-pause-card {
-  width: min(380px, 90vw);
+  width: min(560px, 92vw);
   text-align: center;
 }
 
@@ -2502,10 +2524,8 @@ body {
 .ch-controls-label {
   font-family: 'EB Garamond', Georgia, serif;
   font-size: 0.86rem;
+  line-height: 1.2;
   color: var(--color-brush-light);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .ch-micro-cue {

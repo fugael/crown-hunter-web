@@ -91,6 +91,78 @@ export function isHudNodeUnlocked(
   return unlockedNodeIds.includes(nodeId);
 }
 
+export interface MicroCueClampedPosition {
+  readonly x: number;
+  readonly y: number;
+}
+
+const DEFAULT_MICRO_CUE_WIDTH_PX = 260;
+const DEFAULT_MICRO_CUE_HEIGHT_PX = 36;
+const MICRO_CUE_EDGE_MARGIN_PX = 12;
+const MICRO_CUE_BOTTOM_MARGIN_PX = 72;
+const TOP_RIGHT_HUD_SAFE_WIDTH_PX = 240;
+const TOP_RIGHT_HUD_SAFE_BOTTOM_PX = 116;
+
+/**
+ * Clamps a world-anchored micro-cue center-bottom anchor (translate -50%, -100%)
+ * so the box never overflows the viewport edges or collides with the top-right HUD.
+ */
+export function clampMicroCuePosition(
+  rawX: number,
+  rawY: number,
+  viewportW: number,
+  viewportH: number,
+  cueWidth = DEFAULT_MICRO_CUE_WIDTH_PX,
+  cueHeight = DEFAULT_MICRO_CUE_HEIGHT_PX,
+): MicroCueClampedPosition {
+  const safeW = Number.isFinite(viewportW) && viewportW > 0 ? viewportW : 1280;
+  const safeH = Number.isFinite(viewportH) && viewportH > 0 ? viewportH : 720;
+  const measuredW =
+    Number.isFinite(cueWidth) && cueWidth > 0
+      ? cueWidth
+      : DEFAULT_MICRO_CUE_WIDTH_PX;
+  const measuredH =
+    Number.isFinite(cueHeight) && cueHeight > 0
+      ? cueHeight
+      : DEFAULT_MICRO_CUE_HEIGHT_PX;
+  const halfW = measuredW * 0.5;
+
+  const minX = Math.min(safeW * 0.5, halfW + MICRO_CUE_EDGE_MARGIN_PX);
+  const maxX = Math.max(
+    safeW * 0.5,
+    safeW - halfW - MICRO_CUE_EDGE_MARGIN_PX,
+  );
+  let x = Math.max(
+    minX,
+    Math.min(maxX, Number.isFinite(rawX) ? rawX : safeW * 0.5),
+  );
+
+  const minY = Math.min(
+    safeH - MICRO_CUE_BOTTOM_MARGIN_PX,
+    measuredH + 16,
+  );
+  const maxY = Math.max(minY, safeH - MICRO_CUE_BOTTOM_MARGIN_PX);
+  let y = Math.max(
+    minY,
+    Math.min(maxY, Number.isFinite(rawY) ? rawY : safeH * 0.5),
+  );
+
+  const topRightHudLeft = safeW - TOP_RIGHT_HUD_SAFE_WIDTH_PX;
+  if (x + halfW > topRightHudLeft && y - measuredH < TOP_RIGHT_HUD_SAFE_BOTTOM_PX) {
+    const pushedDownY = TOP_RIGHT_HUD_SAFE_BOTTOM_PX + measuredH + 12;
+    if (pushedDownY <= maxY) {
+      y = pushedDownY;
+    } else {
+      x = Math.max(minX, topRightHudLeft - halfW - MICRO_CUE_EDGE_MARGIN_PX);
+    }
+  }
+
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+  };
+}
+
 const NODE_IDS = [1, 2, 3, 4] as const;
 const BOW_SLOTS: readonly {
   id: BowId;
@@ -774,26 +846,33 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       btn.disabled = !isHudNodeUnlocked(nodeId, unlockedNodeIds);
     }
 
+    const bossReadout = computeBossHudReadoutState(snapshot);
+
     const waveDisplay = Math.min(
       snapshot.wave.totalWaves,
       snapshot.wave.currentWaveIndex + 1,
     );
-    const waveText = t('hud.waveLabel', {
-      current: waveDisplay,
-      total: snapshot.wave.totalWaves,
-      crows: snapshot.crows.length,
-    });
+    const waveText = bossReadout.visible
+      ? t('hud.bossWaveLabel', {
+          phase: bossReadout.phase === 2 ? 'II' : 'I',
+        })
+      : t('hud.waveLabel', {
+          current: waveDisplay,
+          total: snapshot.wave.totalWaves,
+          crows: snapshot.crows.length,
+        });
     if (waveText !== lastWaveText) {
       lastWaveText = waveText;
       waveLabel.textContent = waveText;
     }
 
-    // 1.2s wave transition ribbon when advancing into Wave 2+
+    // 1.2s wave transition ribbon when advancing into Wave 2+ (suppressed on Boss arena)
     const waveBannerKey = `${snapshot.wave.nodeId}:${snapshot.wave.currentWaveIndex}`;
     if (waveBannerKey !== lastWaveBannerKey) {
       const prevNode = lastWaveBannerKey.split(':')[0];
       lastWaveBannerKey = waveBannerKey;
       if (
+        !bossReadout.visible &&
         prevNode === String(snapshot.wave.nodeId) &&
         snapshot.wave.currentWaveIndex > 0 &&
         snapshot.outcome === 'ongoing'
@@ -813,6 +892,8 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       } else {
         waveBannerEl.hidden = true;
       }
+    } else if (bossReadout.visible && !waveBannerEl.hidden) {
+      waveBannerEl.hidden = true;
     }
 
     lastBreathVignetteEl.hidden = !(
@@ -1011,7 +1092,6 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     }
 
     // Boss-only bar (strictly visible only when a Boss is active)
-    const bossReadout = computeBossHudReadoutState(snapshot);
     if (bossReadout.visible && bossReadout.statusLocaleKey) {
       bossBar.hidden = false;
       bossName.textContent = t('boss.blindBell.name');
@@ -1263,6 +1343,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
         microCueEl.classList.add('ch-micro-cue--quiver');
       }
     }
+    microCueEl.hidden = false;
     if (cue.anchor === 'quiver') {
       microCueEl.style.left = '';
       microCueEl.style.top = '';
@@ -1272,13 +1353,13 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
       const h = typeof window !== 'undefined' ? window.innerHeight : 720;
       const rawX = cue.screenX ?? w * 0.5;
       const rawY = cue.screenY ?? h * 0.5;
-      const clampedX = Math.max(92, Math.min(w - 92, rawX));
-      const clampedY = Math.max(64, Math.min(h - 72, rawY));
+      const measuredW = microCueEl.offsetWidth || DEFAULT_MICRO_CUE_WIDTH_PX;
+      const measuredH = microCueEl.offsetHeight || DEFAULT_MICRO_CUE_HEIGHT_PX;
+      const clamped = clampMicroCuePosition(rawX, rawY, w, h, measuredW, measuredH);
       microCueEl.style.left = '0px';
       microCueEl.style.top = '0px';
-      microCueEl.style.transform = `translate3d(${Math.round(clampedX)}px, ${Math.round(clampedY)}px, 0) translate(-50%, -100%)`;
+      microCueEl.style.transform = `translate3d(${clamped.x}px, ${clamped.y}px, 0) translate(-50%, -100%)`;
     }
-    microCueEl.hidden = false;
   };
 
   return {

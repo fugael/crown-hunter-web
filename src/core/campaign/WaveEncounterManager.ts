@@ -121,6 +121,7 @@ export function createWaveEncounterManager(
   let activeWaveIndex = 0;
   let nextEntryIndex = 0;
   let waitingForGate = false;
+  let allWavesDispatched = false;
   let delayRemainingSec = waves[0]?.delaySec ?? 0;
   let waveElapsedSec = 0;
 
@@ -148,20 +149,21 @@ export function createWaveEncounterManager(
     const stepDt = assertPositiveFinite(dt, 'dt');
     elapsedSec += stepDt;
 
-    if (activeWaveIndex >= totalWaves) {
+    if (allWavesDispatched || activeWaveIndex >= totalWaves) {
       return [];
     }
 
     const spawned: WaveSpawnCommand[] = [];
     let remainingDt = stepDt;
 
-    // 1. If waiting on wave gate, only start the next wave's breather delay
-    //    once activeCrowCount <= maxRemainingToAdvanceWave (default <= 1).
+    // 1. If waiting on wave gate, keep currentWaveIndex on the active wave until
+    //    activeCrowCount <= maxRemainingToAdvanceWave, then advance to the next wave.
     if (waitingForGate) {
       if (activeCrowCount > maxRemainingToAdvanceWave) {
         return [];
       }
       waitingForGate = false;
+      activeWaveIndex += 1;
     }
 
     // 2. Count down wave breather delay before spawning starts
@@ -196,14 +198,16 @@ export function createWaveEncounterManager(
       spawnedTotal += 1;
     }
 
-    // 4. If current wave finished spawning, arm the gate for the next wave
+    // 4. If current wave finished spawning, keep activeWaveIndex on this wave
+    //    while the gate is armed for the next wave (only advance when gate opens).
     if (nextEntryIndex >= wave.entries.length) {
-      activeWaveIndex += 1;
       nextEntryIndex = 0;
       waveElapsedSec = 0;
-      if (activeWaveIndex < totalWaves) {
+      if (activeWaveIndex + 1 < totalWaves) {
         waitingForGate = true;
-        delayRemainingSec = waves[activeWaveIndex]?.delaySec ?? 0;
+        delayRemainingSec = waves[activeWaveIndex + 1]?.delaySec ?? 0;
+      } else {
+        allWavesDispatched = true;
       }
     }
 
@@ -216,6 +220,7 @@ export function createWaveEncounterManager(
     activeWaveIndex = 0;
     nextEntryIndex = 0;
     waitingForGate = false;
+    allWavesDispatched = false;
     delayRemainingSec = waves[0]?.delaySec ?? 0;
     waveElapsedSec = 0;
   };

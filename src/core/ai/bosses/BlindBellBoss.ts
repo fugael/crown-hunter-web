@@ -29,6 +29,7 @@ export const BLIND_BELL_PHASE2_MINION_COUNT = 2;
 export const BLIND_BELL_PHASE2_MAX_MINIONS = 4;
 export const BLIND_BELL_TOLL_INTERVAL_SEC = 4.5;
 export const BLIND_BELL_PHASE2_TOLL_INTERVAL_SEC = 3.8;
+export const BLIND_BELL_PHASE1_ANTISTALL_SEC = 10.5;
 export const BLIND_BELL_SOUND_LOCK_SEC = 0.72;
 export const BLIND_BELL_DIVE_DURATION_SEC = 0.75;
 export const BLIND_BELL_PHASE2_DIVE_SPEED = 1.15;
@@ -132,7 +133,7 @@ export function createBlindBellBoss(
   options: BlindBellOptions = {},
 ): BlindBellBoss {
   const anchorX = options.anchorX ?? 5.6;
-  const anchorY = options.anchorY ?? 4.6;
+  const anchorY = options.anchorY ?? 3.25;
   const defaultFacingX: 1 | -1 = options.facingX ?? -1;
   const maxHp =
     options.maxHp !== undefined && Number.isFinite(options.maxHp) && options.maxHp > 0
@@ -153,6 +154,7 @@ export function createBlindBellBoss(
   let damageTakenThisDeafen = 0;
   let parryStaggerRemainingSec = 0;
   let phase2SummonCooldownSec = BLIND_BELL_PHASE2_SUMMON_COOLDOWN_SEC;
+  let phase1SilentElapsedSec = 0;
   let soundLockTarget: Vec2 | null = null;
   let reboundTarget: Vec2 | null = null;
   let diveCurve: CubicBezierCurve | null = null;
@@ -249,6 +251,7 @@ export function createBlindBellBoss(
     damageTakenThisDeafen = 0;
     parryStaggerRemainingSec = 0;
     phase2SummonCooldownSec = BLIND_BELL_PHASE2_SUMMON_COOLDOWN_SEC;
+    phase1SilentElapsedSec = 0;
     soundLockTarget = null;
     reboundTarget = null;
     diveCurve = null;
@@ -267,6 +270,7 @@ export function createBlindBellBoss(
     nextDiveStep: 1 | 2 = 1,
     gapSec?: number,
   ): void => {
+    phase1SilentElapsedSec = 0;
     state = 'sound_lock';
     soundLockTarget = { x: targetX, y: targetY };
     diveStep = nextDiveStep;
@@ -316,6 +320,7 @@ export function createBlindBellBoss(
     deafenedRemainingSec = BLIND_BELL_DEAFENED_DURATION_SEC;
     damageTakenThisDeafen = 0;
     parryStaggerRemainingSec = 0;
+    phase1SilentElapsedSec = 0;
     stateTimerSec = BLIND_BELL_DEAFENED_DURATION_SEC;
     soundLockTarget = null;
     reboundTarget = null;
@@ -430,6 +435,7 @@ export function createBlindBellBoss(
       deafenedRemainingSec = 0;
       damageTakenThisDeafen = 0;
       parryStaggerRemainingSec = 0;
+      phase1SilentElapsedSec = 0;
       phase2SummonCooldownSec = 0.45;
       soundLockTarget = null;
       reboundTarget = null;
@@ -514,8 +520,23 @@ export function createBlindBellBoss(
 
     switch (state) {
       case 'searching': {
+        if (phase === 1) {
+          phase1SilentElapsedSec += safeDt;
+          if (
+            phase1SilentElapsedSec >=
+            BLIND_BELL_PHASE1_ANTISTALL_SEC - BOUNDARY_EPSILON
+          ) {
+            phase1SilentElapsedSec = 0;
+            maxDiveSteps = 1;
+            reboundTarget = null;
+            lockOntoSound(hunterOrigin.x, hunterOrigin.y, 1, 1);
+            break;
+          }
+        } else {
+          phase1SilentElapsedSec = 0;
+        }
         const targetX = anchorX + Math.cos(searchPhaseRad) * 2.4;
-        const targetY = anchorY + Math.sin(searchPhaseRad * 1.3) * 0.8;
+        const targetY = anchorY + Math.sin(searchPhaseRad * 1.3) * 0.55;
         const blend = 1 - Math.exp(-3.4 * safeDt);
         x += (targetX - x) * blend;
         y += (targetY - y) * blend;
@@ -543,6 +564,21 @@ export function createBlindBellBoss(
       }
 
       case 'bell_tolling': {
+        if (phase === 1) {
+          phase1SilentElapsedSec += safeDt;
+          if (
+            phase1SilentElapsedSec >=
+            BLIND_BELL_PHASE1_ANTISTALL_SEC - BOUNDARY_EPSILON
+          ) {
+            phase1SilentElapsedSec = 0;
+            maxDiveSteps = 1;
+            reboundTarget = null;
+            lockOntoSound(hunterOrigin.x, hunterOrigin.y, 1, 1);
+            break;
+          }
+        } else {
+          phase1SilentElapsedSec = 0;
+        }
         stateTimerSec = Math.max(0, stateTimerSec - safeDt);
         if (stateTimerSec <= BOUNDARY_EPSILON) {
           state = 'searching';
@@ -682,7 +718,7 @@ export function createBlindBellBoss(
 
       case 'phase_transition': {
         const riseX = anchorX;
-        const riseY = anchorY + 0.35;
+        const riseY = anchorY + 0.25;
         const blend = 1 - Math.exp(-3.8 * safeDt);
         x += (riseX - x) * blend;
         y += (riseY - y) * blend;
@@ -719,6 +755,7 @@ export function createBlindBellBoss(
     damageTakenThisDeafen = 0;
     parryStaggerRemainingSec = 0;
     phase2SummonCooldownSec = BLIND_BELL_PHASE2_SUMMON_COOLDOWN_SEC;
+    phase1SilentElapsedSec = 0;
     soundLockTarget = null;
     reboundTarget = null;
     diveCurve = null;
