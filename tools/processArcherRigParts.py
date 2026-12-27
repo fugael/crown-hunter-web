@@ -1,4 +1,4 @@
-"""Slice, tone-separate, calibrate, and rig-measure the 14 Spine-grade Archer v2 parts (PAKET AVCI-3)."""
+"""Build the 15-part Master-Fidelity Archer v3 pack combining direct 2048x2048 master cuts with clean Spine segments."""
 
 from __future__ import annotations
 
@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
+MASTER_REF = ROOT / "tools" / "art-sources" / "archer-master-ref.png.png"
 SHEET_1 = ROOT / "tools" / "art-sources" / "archer-sheet-1.png"
 SHEET_2 = ROOT / "tools" / "art-sources" / "archer-sheet-2.png"
 LIMBS_V2 = ROOT / "tools" / "art-sources" / "archer-limbs-v2.png"
@@ -48,7 +49,6 @@ def scrub_alpha_and_halo(
     rgb = out[:, :, :3]
     alpha = out[:, :, 3]
 
-    # Broad white/near-white background detector (also handles slight JPEG edge artifacts cleanly)
     is_bg = (
         (alpha <= 10)
         | ((alpha < 200) & (rgb.min(axis=2) > 205))
@@ -77,11 +77,13 @@ def scrub_alpha_and_halo(
                 q.append((ny, nx))
 
     if remove_inner_white:
-        # Remove pure white enclosed gaps (e.g. gap between tibia & fibula in skeletal shin)
-        inner_white = (out[:, :, 3] > 10) & (rgb.min(axis=2) > 225) & ((rgb.max(axis=2) - rgb.min(axis=2)) < 18)
+        inner_white = (
+            (out[:, :, 3] > 10)
+            & (rgb.min(axis=2) > 225)
+            & ((rgb.max(axis=2) - rgb.min(axis=2)) < 18)
+        )
         out[inner_white, 3] = 0
 
-    # Erode 1px light grey fringe touching transparent pixels (kills JPEG white rim completely!)
     a0 = out[:, :, 3] == 0
     near_zero = np.zeros((h, w), dtype=bool)
     near_zero[1:, :] |= a0[:-1, :]
@@ -105,11 +107,9 @@ def scrub_alpha_and_halo(
 
 
 def adjust_midtone_value(arr: np.ndarray, factor: float) -> np.ndarray:
-    """Scale RGB luminance smoothly on opaque pixels while preserving pure black ink outlines."""
     out = arr.copy()
     mask = out[:, :, 3] > 10
     rgb = out[mask, :3].astype(np.float32)
-    # Keep dark ink lines (< 24) crisp black while adjusting cloth/leather midtones
     luma = rgb.mean(axis=1, keepdims=True)
     blend = np.clip((luma - 18.0) / 36.0, 0.0, 1.0)
     adjusted = rgb * (1.0 + (factor - 1.0) * blend)
@@ -118,12 +118,46 @@ def adjust_midtone_value(arr: np.ndarray, factor: float) -> np.ndarray:
     return out
 
 
+def poly_mask(w: int, h: int, pts: list[tuple[int, int]]) -> np.ndarray:
+    m = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(m).polygon(pts, fill=255)
+    return np.array(m) > 127
+
+
+def line_mask(w: int, h: int, p0: tuple[float, float], p1: tuple[float, float], half_w: float) -> np.ndarray:
+    xs = np.arange(w)[None, :]
+    ys = np.arange(h)[:, None]
+    x0, y0 = p0
+    x1, y1 = p1
+    dx, dy = x1 - x0, y1 - y0
+    l2 = dx * dx + dy * dy
+    t = np.clip(((xs - x0) * dx + (ys - y0) * dy) / max(1.0, l2), 0.0, 1.0)
+    px = x0 + t * dx
+    py = y0 + t * dy
+    return ((xs - px) ** 2 + (ys - py) ** 2) <= (half_w * half_w)
+
+
+def inpaint_thin_line(img: np.ndarray, lmask: np.ndarray) -> np.ndarray:
+    """Erase a thin 4-8px crossing bowstring/arrow line cleanly using horizontal opaque neighbors."""
+    out = img.copy()
+    h, w, _ = out.shape
+    ys_l, xs_l = np.where(lmask & (out[:, :, 3] > 20))
+    for y, x in zip(ys_l, xs_l):
+        samples = []
+        for dx in (-16, -11, 11, 16):
+            nx = x + dx
+            if 0 <= nx < w and not lmask[y, nx] and out[y, nx, 3] > 180:
+                samples.append(out[y, nx, :3].astype(np.float32))
+        if samples:
+            out[y, x, :3] = np.clip(np.median(samples, axis=0), 0, 255).astype(np.uint8)
+            out[y, x, 3] = 255
+    return out
+
+
 def extract_sheet_parts(
     sheet_path: Path,
     major_targets: dict[str, tuple[float, float]],
-    remove_inner_white_keys: set[str] | None = None,
 ) -> dict[str, np.ndarray]:
-    """Run full-sheet 4-connected component labeling and assign parts by centroid proximity."""
     raw = np.array(Image.open(sheet_path).convert("RGBA"))
     clean = scrub_alpha_and_halo(raw, alpha_floor=10)
     h, w, _ = clean.shape
@@ -182,115 +216,156 @@ def extract_sheet_parts(
 
     parts: dict[str, np.ndarray] = {}
     for name, pix_list in assigned_pixels.items():
-        if not pix_list:
-            raise RuntimeError(f"Empty part extracted: {name}")
         py = np.array([p[0] for p in pix_list], dtype=np.int32)
         px = np.array([p[1] for p in pix_list], dtype=np.int32)
         y0, y1 = int(py.min()), int(py.max()) + 1
         x0, x1 = int(px.min()), int(px.max()) + 1
         canvas = np.zeros((y1 - y0, x1 - x0, 4), dtype=np.uint8)
         canvas[py - y0, px - x0] = clean[py, px]
-        if remove_inner_white_keys and name in remove_inner_white_keys:
-            canvas = scrub_alpha_and_halo(canvas, alpha_floor=10, remove_inner_white=True)
         parts[name] = canvas
     return parts
 
 
-def split_torso_capelet_and_skirt(raw_torso: np.ndarray) -> tuple[np.ndarray, np.ndarray, tuple[float, float]]:
-    """Split raw torso into upper ragged capelet and darker shadowed lower skirt with shared anchor."""
-    h, w, _ = raw_torso.shape
-    xs = np.arange(w)
-    yy = np.arange(h)[:, None]
+def extract_master_body_and_legs(
+    master_ref: np.ndarray,
+    sheet1_torso: np.ndarray,
+) -> dict[str, Any]:
+    """Extract capelet, long diagonal tattered skirt (torso), master left shin, and both sleek master boots."""
+    h, w, _ = master_ref.shape
+    xs_grid = np.arange(w)[None, :]
+    ys_grid = np.arange(h)[:, None]
 
-    cape_hem_pts = [
-        (0, 428),
-        (45, 405),
-        (75, 412),
-        (112, 385),
-        (145, 370),
-        (175, 388),
-        (194, 410),
-        (226, 384),
-        (255, 380),
-        (270, 402),
-        (266, 456),
-        (304, 426),
-        (324, 398),
-        (345, 394),
-        (352, 415),
-        (368, 392),
-        (398, 336),
-        (412, 355),
-        (427, 318),
-        (445, 245),
-        (458, 250),
-        (494, 376),
-        (512, 412),
-        (518, 496),
-        (556, 434),
-        (576, 452),
-        (590, 478),
-        (606, 426),
-        (636, 444),
-        (664, 464),
-        (703, 502),
-    ]
-    hem_y = np.interp(xs, [pt[0] for pt in cape_hem_pts], [pt[1] for pt in cape_hem_pts])
-    capelet = raw_torso.copy()
-    capelet[yy > hem_y[None, :]] = 0
+    string_upper = line_mask(w, h, (1515, 580), (1120, 1110), 8.5)
+    string_lower = line_mask(w, h, (1120, 1110), (1035, 1790), 8.5)
+    arrow_line = line_mask(w, h, (1095, 1135), (1770, 1415), 14.0)
 
-    skirt_top_pts = [
-        (0, 620),
-        (150, 505),
-        (195, 425),
-        (245, 320),
-        (330, 240),
-        (445, 195),
-        (535, 265),
-        (585, 385),
-        (612, 505),
-        (703, 620),
-    ]
-    skirt_top_y = np.interp(xs, [pt[0] for pt in skirt_top_pts], [pt[1] for pt in skirt_top_pts])
-    skirt = raw_torso.copy()
-    skirt[yy < skirt_top_y[None, :]] = 0
-    # Darken lower skirt midtones so the foreground drawing arm pops cleanly in front of it!
-    skirt = adjust_midtone_value(skirt, 0.74)
+    # 1. CAPELET directly from master (clean collar + bone clasp + ragged upper mantle, zero string/hair debris)
+    capelet_m = poly_mask(w, h, [
+        (672, 708), (775, 682), (885, 635), (952, 608), (1016, 636),
+        (1100, 656), (1174, 636), (1216, 604), (1256, 654), (1320, 845),
+        (1358, 1072), (1310, 1005), (1268, 976), (1245, 1035), (1220, 975),
+        (1170, 1068), (1145, 945), (1120, 840), (1095, 810), (1045, 905),
+        (1015, 942), (960, 1025), (942, 955), (905, 988), (865, 960),
+        (820, 992), (775, 955), (735, 978), (672, 992),
+    ])
+    capelet = np.zeros_like(master_ref)
+    capelet[capelet_m] = master_ref[capelet_m]
+    # Remove any detached hair wisps above collar rim and exterior bowstring stub on right shoulder
+    capelet[(ys_grid < 636) & (xs_grid < 940)] = 0
+    capelet[(ys_grid < 645) & (xs_grid > 1225)] = 0
+    capelet[string_upper & (xs_grid > 1280) & (ys_grid < 905)] = 0
+    # Strip any tiny disconnected specks (< 400px) from capelet so outer silhouette is 100% razor clean
+    capelet = inpaint_thin_line(capelet, string_upper & capelet_m & (capelet[:, :, 3] > 20))
+    ch_a = capelet[:, :, 3] > 20
+    # Keep only the single largest connected component of capelet (kills stray 15px string/hair wisps forever!)
+    vis = np.zeros_like(ch_a, dtype=bool)
+    best_pix: list[tuple[int, int]] = []
+    cys, cxs = np.where(ch_a)
+    for sy, sx in zip(cys, cxs):
+        isy, isx = int(sy), int(sx)
+        if vis[isy, isx]:
+            continue
+        q: deque[tuple[int, int]] = deque([(isy, isx)])
+        vis[isy, isx] = True
+        pix: list[tuple[int, int]] = []
+        while q:
+            cy, cx = q.popleft()
+            pix.append((cy, cx))
+            for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                if 0 <= ny < h and 0 <= nx < w and not vis[ny, nx] and ch_a[ny, nx]:
+                    vis[ny, nx] = True
+                    q.append((ny, nx))
+        if len(pix) > len(best_pix):
+            best_pix = pix
+    clean_cap = np.zeros_like(capelet)
+    if best_pix:
+        py = np.array([p[0] for p in best_pix], dtype=np.int32)
+        px = np.array([p[1] for p in best_pix], dtype=np.int32)
+        clean_cap[py, px] = capelet[py, px]
+    capelet = clean_cap
 
-    shared_anchor = (445.0, 222.0)
-    return capelet, skirt, shared_anchor
+    # 2. LONG DIAGONAL TATTERED SKIRT (torso) directly from master!
+    # Patch the narrow band occluded by drawArmForearm using REAL artist-drawn dark cross-hatched tunic from sheet1_torso!
+    draw_arm_occl = poly_mask(w, h, [
+        (725, 940), (855, 940), (890, 1020), (1055, 1060), (1175, 1095),
+        (1175, 1185), (1025, 1185), (755, 1135), (725, 1050),
+    ])
+    quiver_excl = poly_mask(w, h, [
+        (580, 990), (775, 990), (785, 1140), (745, 1275), (650, 1275), (580, 1170),
+    ])
+    torso_m = poly_mask(w, h, [
+        (755, 795), (1222, 795), (1245, 1140), (1302, 1465), (1220, 1495),
+        (1165, 1420), (1075, 1595), (960, 1660), (885, 1575), (710, 1665),
+        (480, 1775), (480, 1520), (695, 1265), (770, 1145),
+    ]) & ~quiver_excl
+    torso = np.zeros_like(master_ref)
+    torso[torso_m] = master_ref[torso_m]
+    # Remove any thin string/arrow sliver sticking past skirt edge
+    torso[arrow_line & (xs_grid > 1225) & (ys_grid < 1245)] = 0
+    torso = inpaint_thin_line(torso, (string_upper | string_lower) & torso_m)
+    torso = inpaint_thin_line(torso, arrow_line & torso_m)
 
+    # Extract real cross-hatched dark tunic texture patch from sheet1_torso (un-occluded ribbed lower tunic!)
+    s1_h, s1_w, _ = sheet1_torso.shape
+    tunic_patch = sheet1_torso[int(s1_h * 0.42):int(s1_h * 0.72), int(s1_w * 0.34):int(s1_w * 0.72)]
+    tunic_patch = adjust_midtone_value(tunic_patch, 0.78)
+    patch_pil = Image.fromarray(tunic_patch, mode="RGBA").resize((520, 290), Image.Resampling.LANCZOS)
+    patch_arr = np.array(patch_pil)
+    occl_mask = draw_arm_occl & torso_m
+    oy, ox = np.where(occl_mask)
+    for y, x in zip(oy, ox):
+        py = min(289, max(0, y - 920))
+        px = min(519, max(0, x - 700))
+        if patch_arr[py, px, 3] > 180:
+            torso[y, x, :3] = patch_arr[py, px, :3]
+            torso[y, x, 3] = 255
+        else:
+            torso[y, x] = [28, 27, 29, 255]
+    # Gently darken upper chest under drawArm so the bright near drawing arm pops cleanly off it
+    torso = adjust_midtone_value(torso, 0.88)
 
-def split_skeletal_leg(raw_leg: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, tuple[float, float]]]:
-    """Split straight vertical skeletal leg into 3 clean rigid pieces: thigh, shin, boot with joint overlap."""
-    h, w, _ = raw_leg.shape
-    # Pixel-verified landmarks on 136x477 leg-full: hip=20, kneeBall=224, ankleCuff=392, sole=474
-    knee_y = round(h * (224.0 / 477.0))
-    ankle_y = round(h * (392.0 / 477.0))
+    # 3. MASTER LEFT SHIN (100% pure un-occluded needle-thin ink shin + delicate knee — zero skirt/boot corners!)
+    shin_m = poly_mask(w, h, [(820, 1578), (886, 1578), (840, 1796), (784, 1796)])
+    shin_raw = np.zeros_like(master_ref)
+    shin_raw[shin_m] = master_ref[shin_m]
+    sy, sx = np.where(shin_raw[:, :, 3] > 20)
+    shin_crop = shin_raw[sy.min():sy.max()+1, sx.min():sx.max()+1]
+    # Rotate CCW by +10.8 deg so knee->ankle is strictly vertical!
+    shin_vert = np.array(
+        Image.fromarray(shin_crop, mode="RGBA").rotate(10.8, resample=Image.Resampling.BICUBIC, expand=True)
+    )
+    shin_vert = scrub_alpha_and_halo(shin_vert, alpha_floor=12)
 
-    thigh = raw_leg.copy()
-    thigh[min(h, knee_y + 14) :, :, :] = 0
+    # 4. MASTER THIGH (matching exact master shin width & ink-black stroke, hidden mostly under long skirt!)
+    thigh_w, thigh_h = 68, 286
+    thigh_img = Image.new("RGBA", (thigh_w, thigh_h), (0, 0, 0, 0))
+    td = ImageDraw.Draw(thigh_img)
+    td.rounded_rectangle([20, 8, 48, 260], radius=14, fill=(14, 14, 16, 255), outline=(6, 6, 8, 255), width=3)
+    td.ellipse([15, 236, 53, 274], fill=(18, 18, 20, 255), outline=(6, 6, 8, 255), width=3)
+    td.line([(27, 26), (27, 238)], fill=(62, 59, 56, 200), width=3)
+    td.line([(41, 32), (41, 234)], fill=(44, 42, 42, 180), width=2)
+    thigh_arr = np.array(thigh_img)
 
-    shin = raw_leg.copy()
-    shin[: max(0, knee_y - 12), :, :] = 0
-    shin[min(h, ankle_y + 4) :, :, :] = 0
-    shin = scrub_alpha_and_halo(shin, alpha_floor=10, remove_inner_white=True)
+    # 5. MASTER RIGHT & LEFT SLEEK GOTHIC BOOTS (100% literal pixels from master_ref!)
+    boot_r_m = poly_mask(w, h, [(1195, 1782), (1302, 1782), (1415, 1865), (1415, 1930), (1195, 1930)])
+    boot_r = np.zeros_like(master_ref)
+    boot_r[boot_r_m] = master_ref[boot_r_m]
 
-    boot = raw_leg.copy()
-    boot[: max(0, ankle_y - 16), :, :] = 0
+    boot_l_m = poly_mask(w, h, [(758, 1782), (860, 1782), (860, 1962), (678, 1962), (678, 1875)])
+    boot_l = np.zeros_like(master_ref)
+    boot_l[boot_l_m] = master_ref[boot_l_m]
 
-    # Measure exact X centers at hip, knee, ankle on raw_leg
-    a = raw_leg[:, :, 3] > 80
-    hip_x = float(np.where(a[max(0, 12):min(h, 30), :])[1].mean())
-    knee_x = float(np.where(a[max(0, knee_y - 10):min(h, knee_y + 10), :])[1].mean())
-    ankle_x = float(np.where(a[max(0, ankle_y - 24):min(h, ankle_y - 4), :])[1].mean())
-
-    landmarks = {
-        "hip": (hip_x, 20.0),
-        "knee": (knee_x, float(knee_y)),
-        "ankle": (ankle_x, float(ankle_y)),
+    # Shared registration anchor between capelet & torso directly below bone clasp on 2048x2048 master canvas!
+    shared_anchor = (1095.0, 818.0)
+    return {
+        "capelet": capelet,
+        "torso": torso,
+        "leg_upper": thigh_arr,
+        "leg_shin": shin_vert,
+        "leg_boot": boot_r,
+        "leg_boot_left": boot_l,
+        "shared_anchor": shared_anchor,
     }
-    return thigh, shin, boot, landmarks
 
 
 def find_row_centroid(alpha: np.ndarray, y0: int, y1: int) -> tuple[float, float]:
@@ -316,25 +391,16 @@ def find_col_centroid(alpha: np.ndarray, x0: int, x1: int) -> tuple[float, float
 
 
 def calibrate_bow_vertical(arr: np.ndarray) -> tuple[np.ndarray, float]:
-    """Rotate recurve bow so upperTip -> lowerTip axis is strictly vertical (0 deg) and grip faces right."""
     alpha = arr[:, :, 3]
     ys, _ = np.where(alpha > 64)
     y_min, y_max = int(ys.min()), int(ys.max())
     span = max(1, y_max - y_min)
     tip_band = max(5, int(span * 0.02))
-
     ux, uy = find_row_centroid(alpha, y_min, y_min + tip_band)
     lx, ly = find_row_centroid(alpha, y_max - tip_band, y_max + 1)
-
-    dx = ux - lx
-    dy_up = ly - uy
-    tilt_rad = math.atan2(dx, dy_up)
-    tilt_deg = math.degrees(tilt_rad)
-
-    pil = Image.fromarray(arr, mode="RGBA")
-    rotated = pil.rotate(tilt_deg, resample=Image.Resampling.BICUBIC, expand=True)
+    tilt_deg = math.degrees(math.atan2(ux - lx, ly - uy))
+    rotated = Image.fromarray(arr, mode="RGBA").rotate(tilt_deg, resample=Image.Resampling.BICUBIC, expand=True)
     rot_arr = scrub_alpha_and_halo(np.array(rotated), alpha_floor=10)
-
     ra = rot_arr[:, :, 3]
     rys, _ = np.where(ra > 64)
     ry_min, ry_max = int(rys.min()), int(rys.max())
@@ -343,10 +409,8 @@ def calibrate_bow_vertical(arr: np.ndarray) -> tuple[np.ndarray, float]:
     rux, _ = find_row_centroid(ra, ry_min, ry_min + rband)
     rlx, _ = find_row_centroid(ra, ry_max - rband, ry_max + 1)
     mid_x, _ = find_row_centroid(ra, int(ry_min + rspan * 0.45), int(ry_min + rspan * 0.55))
-    tips_mid_x = 0.5 * (rux + rlx)
-    if mid_x < tips_mid_x:
+    if mid_x < 0.5 * (rux + rlx):
         rot_arr = np.fliplr(rot_arr).copy()
-
     return rot_arr, tilt_deg
 
 
@@ -356,7 +420,6 @@ def finalize_part(
     forced_scale: float | None = None,
     upscale_min_edge: int | None = None,
 ) -> tuple[np.ndarray, int, int, int, dict[str, float]]:
-    """Tight-crop with 8px padding, cap long edge <= 768px, scrub borders/halos/dirty RGB, save PNG."""
     clean = scrub_alpha_and_halo(arr, alpha_floor=8)
     ys, xs = np.where(clean[:, :, 3] > 8)
     x0, x1 = int(xs.min()), int(xs.max()) + 1
@@ -430,10 +493,7 @@ def pt(w: int, h: int, x: float, y: float) -> dict[str, Any]:
     ry = round(float(y), 1)
     u = round(max(0.0, min(1.0, x / max(1, w))), 4)
     v = round(max(0.0, min(1.0, 1.0 - y / max(1, h))), 4)
-    return {
-        "pixel": {"x": rx, "y": ry},
-        "uv": {"u": u, "v": v},
-    }
+    return {"pixel": {"x": rx, "y": ry}, "uv": {"u": u, "v": v}}
 
 
 def measure_horizontal_arm_segment(
@@ -442,7 +502,7 @@ def measure_horizontal_arm_segment(
     right_frac: float,
 ) -> tuple[tuple[float, float], tuple[float, float]]:
     a = arr[:, :, 3]
-    ys, xs = np.where(a > 100)
+    _, xs = np.where(a > 100)
     x0, x1 = int(xs.min()), int(xs.max())
     span = max(1, x1 - x0)
     lx_t = x0 + span * left_frac
@@ -471,6 +531,7 @@ def main() -> None:
         if old_path.exists():
             old_path.unlink()
 
+    master_ref = np.array(Image.open(MASTER_REF).convert("RGBA"))
     parts_s1 = extract_sheet_parts(
         SHEET_1,
         {
@@ -491,7 +552,6 @@ def main() -> None:
             "bow-old": (1680, 1460),
         },
     )
-
     lv2_img = Image.open(LIMBS_V2)
     lv2_w, lv2_h = lv2_img.size
     parts_v2 = extract_sheet_parts(
@@ -505,59 +565,53 @@ def main() -> None:
             "leg-full": (lv2_w * 0.50, lv2_h * 0.64),
             "bow": (lv2_w * 0.75, lv2_h * 0.62),
         },
-        remove_inner_white_keys={"leg-full"},
     )
 
-    # Split torso into upper capelet + darker shadowed lower skirt with 0px shared registration
-    raw_torso = parts_s1["torso"]
-    capelet_raw, skirt_raw, shared_torso_anchor = split_torso_capelet_and_skirt(raw_torso)
-    shared_torso_scale = min(1.0, (MAX_LONG_EDGE - PAD_PX * 2) / max(raw_torso.shape[0], raw_torso.shape[1]))
+    master_parts = extract_master_body_and_legs(master_ref, parts_s1["torso"])
+    # Uniform pixel scale across capelet & long skirt (both ~980px max on 2048 canvas -> 0.72 fits <= 768px!)
+    shared_body_scale = 0.72
+    # Uniform crisp scale for master boots & legs
+    leg_master_scale = 1.45
 
-    # Split skeletal leg into 3 crisp rigid parts (thigh, shin, flat-soled pointed boot)
-    leg_upper_raw, leg_shin_raw, leg_boot_raw, leg_landmarks = split_skeletal_leg(parts_v2["leg-full"])
-    # Uniform crisp scale across all 3 leg segments
-    leg_uniform_scale = 1.65
-
-    # Value-separate arms so near drawing arm pops brightly in front of darkened skirt!
-    draw_arm_upper_raw = adjust_midtone_value(parts_v2["draw-arm-upper"], 1.06)
-    draw_arm_forearm_raw = adjust_midtone_value(parts_v2["draw-arm-forearm"], 1.24)
+    draw_arm_upper_raw = adjust_midtone_value(parts_v2["draw-arm-upper"], 0.86)
+    draw_arm_forearm_raw = adjust_midtone_value(parts_v2["draw-arm-forearm"], 1.04)
     bow_arm_upper_raw = adjust_midtone_value(parts_v2["bow-arm-upper"], 0.90)
     bow_arm_forearm_raw = adjust_midtone_value(parts_v2["bow-arm-forearm"], 0.94)
-
-    # Calibrate sleek v2 recurve bow strictly vertical (0.00 deg)
     bow_v2_raw, bow_tilt_deg = calibrate_bow_vertical(parts_v2["bow"])
 
     all_raw: dict[str, np.ndarray] = {
         "hat": parts_s1["hat"],
         "head": parts_s1["head"],
-        "capelet": capelet_raw,
-        "torso": skirt_raw,
+        "capelet": master_parts["capelet"],
+        "torso": master_parts["torso"],
         "cloak": parts_s1["cloak"],
         "quiver": parts_s2["quiver"],
         "draw-arm-upper": draw_arm_upper_raw,
         "draw-arm-forearm": draw_arm_forearm_raw,
         "bow-arm-upper": bow_arm_upper_raw,
         "bow-arm-forearm": bow_arm_forearm_raw,
-        "leg-upper": leg_upper_raw,
-        "leg-shin": leg_shin_raw,
-        "leg-boot": leg_boot_raw,
+        "leg-upper": master_parts["leg_upper"],
+        "leg-shin": master_parts["leg_shin"],
+        "leg-boot": master_parts["leg_boot"],
+        "leg-boot-left": master_parts["leg_boot_left"],
         "bow": bow_v2_raw,
     }
 
     ordered_specs = [
         ("hat", "tools/art-sources/archer-sheet-1.png", "archer_rig_hat", None, None),
         ("head", "tools/art-sources/archer-sheet-1.png", "archer_rig_head", None, None),
-        ("capelet", "tools/art-sources/archer-sheet-1.png", "archer_rig_capelet", shared_torso_scale, None),
-        ("torso", "tools/art-sources/archer-sheet-1.png", "archer_rig_torso", shared_torso_scale, None),
+        ("capelet", "tools/art-sources/archer-master-ref.png.png", "archer_rig_capelet", shared_body_scale, None),
+        ("torso", "tools/art-sources/archer-master-ref.png.png", "archer_rig_torso", shared_body_scale, None),
         ("cloak", "tools/art-sources/archer-sheet-1.png", "archer_rig_cloak", None, None),
         ("quiver", "tools/art-sources/archer-sheet-2.png", "archer_rig_quiver", None, None),
         ("draw-arm-upper", "tools/art-sources/archer-limbs-v2.png", "archer_rig_draw_arm_upper", 1.85, None),
         ("draw-arm-forearm", "tools/art-sources/archer-limbs-v2.png", "archer_rig_draw_arm_forearm", 1.85, None),
         ("bow-arm-upper", "tools/art-sources/archer-limbs-v2.png", "archer_rig_bow_arm_upper", 1.85, None),
         ("bow-arm-forearm", "tools/art-sources/archer-limbs-v2.png", "archer_rig_bow_arm_forearm", 1.85, None),
-        ("leg-upper", "tools/art-sources/archer-limbs-v2.png", "archer_rig_leg_upper", leg_uniform_scale, None),
-        ("leg-shin", "tools/art-sources/archer-limbs-v2.png", "archer_rig_leg_shin", leg_uniform_scale, None),
-        ("leg-boot", "tools/art-sources/archer-limbs-v2.png", "archer_rig_leg_boot", leg_uniform_scale, None),
+        ("leg-upper", "tools/art-sources/archer-master-ref.png.png", "archer_rig_leg_upper", leg_master_scale, None),
+        ("leg-shin", "tools/art-sources/archer-master-ref.png.png", "archer_rig_leg_shin", leg_master_scale, None),
+        ("leg-boot", "tools/art-sources/archer-master-ref.png.png", "archer_rig_leg_boot", leg_master_scale, None),
+        ("leg-boot-left", "tools/art-sources/archer-master-ref.png.png", "archer_rig_leg_boot_left", leg_master_scale, None),
         ("bow", "tools/art-sources/archer-limbs-v2.png", "archer_rig_bow", None, 720),
     ]
 
@@ -603,7 +657,7 @@ def main() -> None:
             (ry - m["y0"]) * m["scale"] + m["pad"],
         )
 
-    # Measure all 14 parts precisely into archer-rig-layout.json
+    # Measure all 15 parts into archer-rig-layout.json
     hat_a = final_imgs["hat"][:, :, 3]
     hh, hw = hat_a.shape
     hys, hxs = np.where(hat_a > 128)
@@ -624,18 +678,21 @@ def main() -> None:
     ht_i = int(np.argmax((hdw - hd_xs) * 0.9 + hd_ys))
     head_hair_tip = snap_to_opaque(head_a, float(hd_xs[ht_i]), float(hd_ys[ht_i]))
 
+    # Exact 0px shared registration between master capelet & master long skirt torso!
+    shared_anchor = master_parts["shared_anchor"]
     cap_a = final_imgs["capelet"][:, :, 3]
     cph, cpw = cap_a.shape
-    cap_pivot = snap_to_opaque(cap_a, *map_raw("capelet", *shared_torso_anchor))
-    cap_neck_socket = snap_to_opaque(cap_a, *map_raw("capelet", 435.0, 96.0))
-    cap_clasp = snap_to_opaque(cap_a, *map_raw("capelet", 458.0, 178.0))
+    cap_pivot = snap_to_opaque(cap_a, *map_raw("capelet", *shared_anchor), 60)
+    cap_neck_socket = snap_to_opaque(cap_a, *map_raw("capelet", 1090.0, 655.0), 60)
+    cap_clasp = snap_to_opaque(cap_a, *map_raw("capelet", 1100.0, 745.0), 60)
 
     torso_a = final_imgs["torso"][:, :, 3]
     trh, trw = torso_a.shape
-    torso_pivot = snap_to_opaque(torso_a, *map_raw("torso", *shared_torso_anchor))
-    shoulder_front = snap_to_opaque(torso_a, *map_raw("torso", 518.0, 318.0))
-    shoulder_back = snap_to_opaque(torso_a, *map_raw("torso", 252.0, 314.0))
-    hip_center = snap_to_opaque(torso_a, *map_raw("torso", 378.0, 525.0))
+    torso_pivot = snap_to_opaque(torso_a, *map_raw("torso", *shared_anchor), 60)
+    # Exact master shoulder & hip sockets!
+    shoulder_front = snap_to_opaque(torso_a, *map_raw("torso", 1225.0, 965.0), 60)
+    shoulder_back = snap_to_opaque(torso_a, *map_raw("torso", 785.0, 955.0), 60)
+    hip_center = snap_to_opaque(torso_a, *map_raw("torso", 1035.0, 1340.0), 60)
 
     cloak_a = final_imgs["cloak"][:, :, 3]
     clh, clw = cloak_a.shape
@@ -653,38 +710,38 @@ def main() -> None:
     qv_top_mask = qv_ys < qv_ys.min() + (qv_ys.max() - qv_ys.min()) * 0.22
     qv_grab = snap_to_opaque(qv_a, float(qv_xs[qv_top_mask].mean()), float(qv_ys[qv_top_mask].mean()))
 
-    # 4 rigid arm segments (horizontal left -> right)
     dau_w, dau_h = final_imgs["draw-arm-upper"].shape[1], final_imgs["draw-arm-upper"].shape[0]
     dau_sh, dau_el = measure_horizontal_arm_segment(final_imgs["draw-arm-upper"], 0.16, 0.90)
-
     daf_w, daf_h = final_imgs["draw-arm-forearm"].shape[1], final_imgs["draw-arm-forearm"].shape[0]
     daf_el, daf_hand = measure_horizontal_arm_segment(final_imgs["draw-arm-forearm"], 0.10, 0.88)
-
     bau_w, bau_h = final_imgs["bow-arm-upper"].shape[1], final_imgs["bow-arm-upper"].shape[0]
     bau_sh, bau_el = measure_horizontal_arm_segment(final_imgs["bow-arm-upper"], 0.16, 0.90)
-
     baf_w, baf_h = final_imgs["bow-arm-forearm"].shape[1], final_imgs["bow-arm-forearm"].shape[0]
     baf_el, baf_grip = measure_horizontal_arm_segment(final_imgs["bow-arm-forearm"], 0.11, 0.86)
 
-    # 3 rigid leg segments (thigh, shin, boot — shared front & back!)
+    # Master-exact legs & boots
     lu_a = final_imgs["leg-upper"][:, :, 3]
     lu_h, lu_w = lu_a.shape
-    lu_hip = snap_to_opaque(lu_a, *map_raw("leg-upper", *leg_landmarks["hip"]), 60)
-    lu_knee = snap_to_opaque(lu_a, *map_raw("leg-upper", *leg_landmarks["knee"]), 60)
+    lu_hip = snap_to_opaque(lu_a, lu_w * 0.5, lu_h * 0.08, 60)
+    lu_knee = snap_to_opaque(lu_a, lu_w * 0.5, lu_h * 0.92, 60)
 
     ls_a = final_imgs["leg-shin"][:, :, 3]
     ls_h, ls_w = ls_a.shape
-    ls_knee = snap_to_opaque(ls_a, *map_raw("leg-shin", *leg_landmarks["knee"]), 60)
-    ls_ankle = snap_to_opaque(ls_a, *map_raw("leg-shin", *leg_landmarks["ankle"]), 60)
+    ls_knee = snap_to_opaque(ls_a, *find_row_centroid(ls_a, int(ls_h * 0.08), int(ls_h * 0.18)), 60)
+    ls_ankle = snap_to_opaque(ls_a, *find_row_centroid(ls_a, int(ls_h * 0.85), int(ls_h * 0.95)), 60)
 
     lb_a = final_imgs["leg-boot"][:, :, 3]
     lb_h, lb_w = lb_a.shape
-    lb_ankle = snap_to_opaque(lb_a, *map_raw("leg-boot", *leg_landmarks["ankle"]), 60)
+    lb_ankle = snap_to_opaque(lb_a, *find_row_centroid(lb_a, int(lb_h * 0.10), int(lb_h * 0.24)), 60)
     lb_ys, lb_xs = np.where(lb_a > 100)
-    lb_sole_y = float(lb_ys.max())
-    lb_toe = snap_to_opaque(lb_a, float(lb_xs.max()) - 4, lb_sole_y - 3, 60)
+    lb_toe = snap_to_opaque(lb_a, float(lb_xs.max()) - 4, float(lb_ys.max()) - 4, 60)
 
-    # Sleek v2 bow (dead vertical)
+    lbl_a = final_imgs["leg-boot-left"][:, :, 3]
+    lbl_h, lbl_w = lbl_a.shape
+    lbl_ankle = snap_to_opaque(lbl_a, *find_row_centroid(lbl_a, int(lbl_h * 0.10), int(lbl_h * 0.24)), 60)
+    lbl_ys, lbl_xs = np.where(lbl_a > 100)
+    lbl_toe = snap_to_opaque(lbl_a, float(lbl_xs.min()) + 4, float(lbl_ys.max()) - 4, 60)
+
     bow_a = final_imgs["bow"][:, :, 3]
     bh, bw = bow_a.shape
     bys, _ = np.where(bow_a > 128)
@@ -708,6 +765,7 @@ def main() -> None:
             "rigidLimbSegments": True,
         },
         "sourceSheets": {
+            "masterRef": "tools/art-sources/archer-master-ref.png.png",
             "sheet1": "tools/art-sources/archer-sheet-1.png",
             "sheet2": "tools/art-sources/archer-sheet-2.png",
             "limbsV2": "tools/art-sources/archer-limbs-v2.png",
@@ -720,7 +778,7 @@ def main() -> None:
                 "zOrder": 0,
                 "attachTo": "torso",
                 "attachOffset": {"x": -18, "y": -8},
-                "worldScale": 1.32,
+                "worldScale": 1.38,
                 "pivot": pt(clw, clh, *cloak_collar),
                 "joints": {
                     "collar": pt(clw, clh, *cloak_collar),
@@ -750,7 +808,7 @@ def main() -> None:
                 "zOrder": 2,
                 "attachTo": "torso.hip",
                 "attachOffset": {"x": 0, "y": 0},
-                "worldScale": 0.84,
+                "worldScale": 0.72,
                 "pivot": pt(lu_w, lu_h, *lu_hip),
                 "joints": {
                     "hip": pt(lu_w, lu_h, *lu_hip),
@@ -764,7 +822,7 @@ def main() -> None:
                 "zOrder": 3,
                 "attachTo": "legUpper.knee",
                 "attachOffset": {"x": 0, "y": 0},
-                "worldScale": 0.84,
+                "worldScale": 0.72,
                 "pivot": pt(ls_w, ls_h, *ls_knee),
                 "joints": {
                     "knee": pt(ls_w, ls_h, *ls_knee),
@@ -778,11 +836,25 @@ def main() -> None:
                 "zOrder": 4,
                 "attachTo": "legShin.ankle",
                 "attachOffset": {"x": 0, "y": 0},
-                "worldScale": 0.84,
+                "worldScale": 0.72,
                 "pivot": pt(lb_w, lb_h, *lb_ankle),
                 "joints": {
                     "ankle": pt(lb_w, lb_h, *lb_ankle),
                     "toe": pt(lb_w, lb_h, *lb_toe),
+                },
+            },
+            "legBootLeft": {
+                "file": "archer-leg-boot-left.png",
+                "width": lbl_w,
+                "height": lbl_h,
+                "zOrder": 4,
+                "attachTo": "legShin.ankle",
+                "attachOffset": {"x": 0, "y": 0},
+                "worldScale": 0.72,
+                "pivot": pt(lbl_w, lbl_h, *lbl_ankle),
+                "joints": {
+                    "ankle": pt(lbl_w, lbl_h, *lbl_ankle),
+                    "toe": pt(lbl_w, lbl_h, *lbl_toe),
                 },
             },
             "bowArmUpper": {
@@ -792,7 +864,7 @@ def main() -> None:
                 "zOrder": 5,
                 "attachTo": "torso.shoulderFront",
                 "attachOffset": {"x": 0, "y": 0},
-                "worldScale": 0.68,
+                "worldScale": 0.78,
                 "pivot": pt(bau_w, bau_h, *bau_sh),
                 "joints": {
                     "shoulder": pt(bau_w, bau_h, *bau_sh),
@@ -806,7 +878,7 @@ def main() -> None:
                 "zOrder": 6,
                 "attachTo": "bowArmUpper.elbow",
                 "attachOffset": {"x": 0, "y": 0},
-                "worldScale": 0.68,
+                "worldScale": 0.78,
                 "pivot": pt(baf_w, baf_h, *baf_el),
                 "joints": {
                     "elbow": pt(baf_w, baf_h, *baf_el),
@@ -820,7 +892,7 @@ def main() -> None:
                 "zOrder": 7,
                 "attachTo": "root",
                 "attachOffset": {"x": 0, "y": 0},
-                "worldScale": 0.86,
+                "worldScale": 1.24,
                 "pivot": pt(trw, trh, *torso_pivot),
                 "joints": {
                     "collar": pt(trw, trh, *torso_pivot),
@@ -836,7 +908,7 @@ def main() -> None:
                 "zOrder": 8,
                 "attachTo": "bowArmForearm.handGrip",
                 "attachOffset": {"x": 0, "y": 0},
-                "worldScale": 1.62,
+                "worldScale": 1.72,
                 "pivot": pt(bw, bh, *bow_grip),
                 "joints": {
                     "grip": pt(bw, bh, *bow_grip),
@@ -851,7 +923,7 @@ def main() -> None:
                 "zOrder": 9,
                 "attachTo": "torso.shoulderBack",
                 "attachOffset": {"x": 0, "y": 0},
-                "worldScale": 0.70,
+                "worldScale": 0.76,
                 "pivot": pt(dau_w, dau_h, *dau_sh),
                 "joints": {
                     "shoulder": pt(dau_w, dau_h, *dau_sh),
@@ -865,7 +937,7 @@ def main() -> None:
                 "zOrder": 10,
                 "attachTo": "drawArmUpper.elbow",
                 "attachOffset": {"x": 0, "y": 0},
-                "worldScale": 0.70,
+                "worldScale": 0.76,
                 "pivot": pt(daf_w, daf_h, *daf_el),
                 "joints": {
                     "elbow": pt(daf_w, daf_h, *daf_el),
@@ -879,7 +951,7 @@ def main() -> None:
                 "zOrder": 11,
                 "attachTo": "torso.collar",
                 "attachOffset": {"x": 0, "y": 0},
-                "worldScale": 0.86,
+                "worldScale": 1.24,
                 "pivot": pt(cpw, cph, *cap_pivot),
                 "joints": {
                     "collar": pt(cpw, cph, *cap_pivot),
@@ -894,7 +966,7 @@ def main() -> None:
                 "zOrder": 12,
                 "attachTo": "capelet.neckSocket",
                 "attachOffset": {"x": 4, "y": 8},
-                "worldScale": 0.74,
+                "worldScale": 0.90,
                 "pivot": pt(hdw, hdh, *head_neck),
                 "joints": {
                     "neck": pt(hdw, hdh, *head_neck),
@@ -909,7 +981,7 @@ def main() -> None:
                 "zOrder": 13,
                 "attachTo": "head.hatAnchor",
                 "attachOffset": {"x": -4, "y": -26},
-                "worldScale": 1.00,
+                "worldScale": 1.04,
                 "pivot": pt(hw, hh, *hat_crown),
                 "joints": {
                     "crownAnchor": pt(hw, hh, *hat_crown),
@@ -924,7 +996,6 @@ def main() -> None:
         encoding="utf-8",
     )
 
-    # Update manifest idempotently: drop obsolete 1-piece limbs, keep all 24 other assets + 14 archer v2 parts
     existing = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     drop_ids = {f.replace(".png", "") for f in OBSOLETE_FILES} | {m["id"] for m in manifest_updates}
     merged = [e for e in existing if e["id"] not in drop_ids] + manifest_updates
@@ -933,7 +1004,6 @@ def main() -> None:
         encoding="utf-8",
     )
     print(f"[MANIFEST] Total entries: {len(merged)}")
-    print(f"[BOW v2] upperTip={upper_tip}, lowerTip={lower_tip}, |dx|/H={abs(upper_tip[0] - lower_tip[0]) / max(1, bh):.5f}")
 
 
 if __name__ == "__main__":

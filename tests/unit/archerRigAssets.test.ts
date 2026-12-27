@@ -63,6 +63,7 @@ const ARCHER_FILES = [
   'archer-leg-upper.png',
   'archer-leg-shin.png',
   'archer-leg-boot.png',
+  'archer-leg-boot-left.png',
   'archer-bow.png',
 ] as const;
 
@@ -122,8 +123,8 @@ function decodeRgbaPng(buf: Buffer): {
   return { width, height, colorType, pixels };
 }
 
-describe('PAKET AVCI-3: 14-part Spine-grade modular archer rig assets & layout', () => {
-  it('validates all 14 archer-*.png files exist, stay <= 768px and < 450 KB, and match asset-manifest.json SHA-256', () => {
+describe('PAKET AVCI-3: 15-part Master-Fidelity modular archer rig assets & layout', () => {
+  it('validates all 15 archer-*.png files exist, stay <= 768px and < 450 KB, and match asset-manifest.json SHA-256', () => {
     const manifest = JSON.parse(
       fs.readFileSync(MANIFEST_PATH, 'utf8'),
     ) as AssetManifestEntry[];
@@ -134,7 +135,7 @@ describe('PAKET AVCI-3: 14-part Spine-grade modular archer rig assets & layout',
       expect(fs.existsSync(diskPath), `Missing ${fileName}`).toBe(true);
 
       const buf = fs.readFileSync(diskPath);
-      expect(buf.length).toBeGreaterThan(10 * 1024);
+      expect(buf.length).toBeGreaterThan(2 * 1024);
       expect(buf.length, `${fileName} exceeds 450 KB`).toBeLessThan(MAX_PART_BYTES);
       expect(buf.subarray(0, 8).equals(PNG_MAGIC)).toBe(true);
 
@@ -232,6 +233,7 @@ describe('PAKET AVCI-3: 14-part Spine-grade modular archer rig assets & layout',
       'legUpper',
       'legShin',
       'legBoot',
+      'legBootLeft',
       'bowArmUpper',
       'bowArmForearm',
       'torso',

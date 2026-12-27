@@ -572,7 +572,7 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   const tabBellBtn = document.createElement('button');
   tabBellBtn.textContent = 'Kör Çan';
   const tabArcherBtn = document.createElement('button');
-  tabArcherBtn.textContent = 'Avcı (14-Parça)';
+  tabArcherBtn.textContent = 'Avcı (15-Parça)';
 
   const telemetryEl = document.createElement('span');
   telemetryEl.style.fontFamily = 'monospace';
@@ -1072,7 +1072,7 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
         const dbg = archerRig.getDebugReadout();
         telemetryEl.textContent = `state=${dbg.state} | weapon=${dbg.weaponProfile} | flex=${dbg.bowFlex.toFixed(2)} | bones=${archerBones.length} | t=${simTimeSec.toFixed(2)}s`;
       } else {
-        telemetryEl.textContent = 'Avcı 14-Parça yükleniyor...';
+        telemetryEl.textContent = 'Avcı 15-Parça yükleniyor...';
       }
       updateGizmos();
       renderer.render(scene, camera);

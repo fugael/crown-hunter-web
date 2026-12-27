@@ -314,26 +314,26 @@
   {
     "id": "archer-capelet",
     "path": "/assets/sprites/archer-capelet.png",
-    "sourceUnityPath": "tools/art-sources/archer-sheet-1.png",
+    "sourceUnityPath": "tools/art-sources/archer-master-ref.png.png",
     "role": "archer_rig_capelet",
-    "width": 652,
-    "height": 466,
+    "width": 498,
+    "height": 348,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 318130,
-    "sha256": "29945cace16573b758f40899ae62590d8a733fa95a0a32d13a4ce1013a63c789"
+    "bytes": 208198,
+    "sha256": "83c80a7b27ff160f7fca25ce2bb3fc2e5055e5c62fee22d20591f7adf2c913f1"
   },
   {
     "id": "archer-torso",
     "path": "/assets/sprites/archer-torso.png",
-    "sourceUnityPath": "tools/art-sources/archer-sheet-1.png",
+    "sourceUnityPath": "tools/art-sources/archer-master-ref.png.png",
     "role": "archer_rig_torso",
-    "width": 495,
-    "height": 592,
+    "width": 580,
+    "height": 712,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 307435,
-    "sha256": "310880ad842236dc5ff9350707332c225d00c169b122ac1f22fc056dcde58336"
+    "bytes": 452727,
+    "sha256": "3e650a4a252cc74e143c02edef077cfd2c75319b02c13847f90cac975a8cc6b4"
   },
   {
     "id": "archer-cloak",
@@ -368,20 +368,20 @@
     "height": 160,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 81010,
-    "sha256": "5ad9a07e481b6393adb19becdb82ca036c109a08a8a7930857e0e581ea8ee878"
+    "bytes": 75542,
+    "sha256": "47f76031d0640c9e80046ebf47e9ad5ad0df62fa6146b4c1cd4897740389910b"
   },
   {
     "id": "archer-draw-arm-forearm",
     "path": "/assets/sprites/archer-draw-arm-forearm.png",
     "sourceUnityPath": "tools/art-sources/archer-limbs-v2.png",
     "role": "archer_rig_draw_arm_forearm",
-    "width": 464,
-    "height": 149,
+    "width": 466,
+    "height": 151,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 82944,
-    "sha256": "1fc43d5a0eac494a81779d941868a50bafb6e502739451ae438a12cd2dd547ce"
+    "bytes": 79249,
+    "sha256": "feaa56b21ede7514b2b4cd189fdda7d862bc4e75e88e14b189cd956729cf8276"
   },
   {
     "id": "archer-bow-arm-upper",
@@ -410,38 +410,50 @@
   {
     "id": "archer-leg-upper",
     "path": "/assets/sprites/archer-leg-upper.png",
-    "sourceUnityPath": "tools/art-sources/archer-limbs-v2.png",
+    "sourceUnityPath": "tools/art-sources/archer-master-ref.png.png",
     "role": "archer_rig_leg_upper",
-    "width": 92,
-    "height": 409,
+    "width": 73,
+    "height": 403,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 34835,
-    "sha256": "f001bf41008831f8d11412be65c5b1d9d6d5e2ff7fc731f61ec126621a5c7d3e"
+    "bytes": 3680,
+    "sha256": "1c709412aba8a58f402029a0156ce3e114692e5ddeca0dfe4d98987d4ef75bc7"
   },
   {
     "id": "archer-leg-shin",
     "path": "/assets/sprites/archer-leg-shin.png",
-    "sourceUnityPath": "tools/art-sources/archer-limbs-v2.png",
+    "sourceUnityPath": "tools/art-sources/archer-master-ref.png.png",
     "role": "archer_rig_leg_shin",
-    "width": 115,
-    "height": 318,
+    "width": 104,
+    "height": 357,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 33366,
-    "sha256": "3991691e6903efaff7499ff97ecc3826b2e5ad9d96600ddc2920a4a3764b36b4"
+    "bytes": 33589,
+    "sha256": "6e381fa6012e2b009d54dc20c39ff6072f34960c34f98a30070bbb2afe264c1d"
   },
   {
     "id": "archer-leg-boot",
     "path": "/assets/sprites/archer-leg-boot.png",
-    "sourceUnityPath": "tools/art-sources/archer-limbs-v2.png",
+    "sourceUnityPath": "tools/art-sources/archer-master-ref.png.png",
     "role": "archer_rig_leg_boot",
-    "width": 240,
-    "height": 183,
+    "width": 294,
+    "height": 212,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 39790,
-    "sha256": "733bbfa0197df2194c897f580dde3efd6af8a8f02a673bb771af1402b0f46bc3"
+    "bytes": 46769,
+    "sha256": "e5447f5a364d02d77c133afa8644a3b1bebb3e8f094c23309db5518223319004"
+  },
+  {
+    "id": "archer-leg-boot-left",
+    "path": "/assets/sprites/archer-leg-boot-left.png",
+    "sourceUnityPath": "tools/art-sources/archer-master-ref.png.png",
+    "role": "archer_rig_leg_boot_left",
+    "width": 252,
+    "height": 267,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 49234,
+    "sha256": "46d4e15dae131e29f71ed0820edc3ef9dbee5538fa885b42bf4979953fc44196"
   },
   {
     "id": "archer-bow",
