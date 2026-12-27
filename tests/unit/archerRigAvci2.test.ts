@@ -221,14 +221,14 @@ describe('PAKET AVCI-2: 10-part skinned Archer rig, 2-bone IK, second-order phys
     expect(p.disruptorPulse).toBeGreaterThan(0.5);
   });
 
-  it('mounts all 10 skinned parts from archer-rig-layout.json, pins boots to ground while crouching, keeps quiver visible & bowstring locked', async () => {
+  it('mounts all 10 skinned parts from archer-rig-layout.json, calibrates AVCI-2b proportions/zOrder/bow/quiver/cloak/hat/defeat, and keeps boots & bowstring locked', async () => {
     const textures = Object.fromEntries(
       ARCHER_PART_KEYS.map((k) => [k, new THREE.Texture()]),
     );
     const rig = await createArcherRig(null, { scale: 0.7, textures });
     expect(rig.getPartNames()).toHaveLength(10);
 
-    // Rest ankles pinned to ground level
+    // Rest ankles pinned to ground level with calibrated AVCI-2b silhouette
     rig.setAimState({
       aimAngleRad: 0.2,
       drawRatio: 0,
@@ -236,9 +236,21 @@ describe('PAKET AVCI-2: 10-part skinned Archer rig, 2-bone IK, second-order phys
       sweetSpotActive: false,
       tremorAngleRad: 0,
       activeBowId: 'hunter',
+      windForce: 0,
     });
     for (let i = 0; i < 20; i++) rig.update(1 / 60);
     const restDbg = rig.getDebugReadout();
+
+    // Leg visibility ~28-33% of hero height & wide sturdy archer stance
+    expect(restDbg.visibleLegRatio).toBeGreaterThanOrEqual(0.28);
+    expect(restDbg.visibleLegRatio).toBeLessThanOrEqual(0.335);
+    expect(restDbg.frontAnkleWorldX - restDbg.backAnkleWorldX).toBeGreaterThanOrEqual(0.42);
+    // Strict zOrder separation: armFront in front of torso, quiver in front of cloak
+    expect(restDbg.armFrontRenderOrder).toBeGreaterThan(restDbg.torsoRenderOrder);
+    expect(restDbg.quiverRenderOrder).toBeGreaterThan(restDbg.cloakRenderOrder);
+    // Imposing gothic bow (~75-85% of hero height)
+    expect(restDbg.bowHeightWorld).toBeGreaterThanOrEqual(1.65);
+    expect(restDbg.bowHeightWorld).toBeLessThanOrEqual(2.05);
 
     // Heavy bone draw crouches deeply — planted ankles remain locked to the cliff ground!
     rig.setAimState({
@@ -248,13 +260,20 @@ describe('PAKET AVCI-2: 10-part skinned Archer rig, 2-bone IK, second-order phys
       sweetSpotActive: true,
       tremorAngleRad: 0,
       activeBowId: 'bone',
+      windForce: 4.5,
     });
-    for (let i = 0; i < 40; i++) rig.update(1 / 60);
+    let maxWindCloakTip = 0;
+    for (let i = 0; i < 60; i++) {
+      rig.update(1 / 60);
+      maxWindCloakTip = Math.max(maxWindCloakTip, Math.abs(rig.getDebugReadout().cloakTipRotRad));
+    }
     const drawDbg = rig.getDebugReadout();
 
     expect(Math.abs(drawDbg.frontAnkleWorldY - restDbg.frontAnkleWorldY)).toBeLessThan(0.02);
     expect(Math.abs(drawDbg.backAnkleWorldY - restDbg.backAnkleWorldY)).toBeLessThan(0.02);
-    expect(drawDbg.bowFlex).toBeGreaterThan(1.2);
+    expect(drawDbg.bowFlex).toBeGreaterThan(1.3);
+    // Dramatic cloak S-wave at high windForce
+    expect(maxWindCloakTip).toBeGreaterThan(0.15);
     // Quiver arrow grab point clearly sits behind the torso X=0 (not collapsed into center)
     expect(drawDbg.quiverGrabWorld.x).toBeLessThan(-0.15);
 
@@ -265,6 +284,54 @@ describe('PAKET AVCI-2: 10-part skinned Archer rig, 2-bone IK, second-order phys
     expect(strAttr.getY(0)).toBeCloseTo(drawDbg.bowUpperTipWorld.y, 3);
     expect(strAttr.getX(2)).toBeCloseTo(drawDbg.bowLowerTipWorld.x, 3);
     expect(strAttr.getY(2)).toBeCloseTo(drawDbg.bowLowerTipWorld.y, 3);
+
+    // Dual-layer high-contrast bowstring quads exist (2 outline + 2 core, excluding the 10 SkinnedMesh parts)
+    let stringQuadCount = 0;
+    rig.root.traverse((obj) => {
+      if (
+        obj instanceof THREE.Mesh &&
+        !(obj instanceof THREE.SkinnedMesh) &&
+        obj.geometry instanceof THREE.PlaneGeometry
+      ) {
+        stringQuadCount += 1;
+      }
+    });
+    expect(stringQuadCount).toBe(4);
+
+    // Hurt whip keeps hat tightly coupled to head (never detaches!)
+    rig.setAimState({
+      aimAngleRad: 0.1,
+      drawRatio: 0,
+      drawFrameIndex: 0,
+      sweetSpotActive: false,
+      tremorAngleRad: 0,
+      activeBowId: 'hunter',
+      windForce: 0,
+    });
+    rig.triggerHurt();
+    let maxHeadHatDelta = 0;
+    for (let i = 0; i < 30; i++) {
+      rig.update(1 / 60);
+      maxHeadHatDelta = Math.max(maxHeadHatDelta, rig.getDebugReadout().headHatDeltaRad);
+    }
+    expect(maxHeadHatDelta).toBeLessThanOrEqual(0.165);
+
+    // Defeat enters a true deep single-knee kneel while boots remain grounded
+    rig.setDefeat(true);
+    rig.setAimState({
+      aimAngleRad: 0,
+      drawRatio: 0,
+      drawFrameIndex: 0,
+      sweetSpotActive: false,
+      tremorAngleRad: 0,
+      activeBowId: 'hunter',
+      isDefeated: true,
+    });
+    for (let i = 0; i < 50; i++) rig.update(1 / 60);
+    const defeatDbg = rig.getDebugReadout();
+    expect(restDbg.hipWorldY - defeatDbg.hipWorldY).toBeGreaterThanOrEqual(0.35);
+    expect(Math.abs(defeatDbg.frontAnkleWorldY - restDbg.frontAnkleWorldY)).toBeLessThan(0.02);
+    expect(Math.abs(defeatDbg.backAnkleWorldY - restDbg.backAnkleWorldY)).toBeLessThan(0.02);
 
     rig.dispose();
     for (const tex of Object.values(textures)) tex.dispose();

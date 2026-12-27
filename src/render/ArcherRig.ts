@@ -211,8 +211,19 @@ export interface ArcherDebugReadout {
   readonly stringPluck: number;
   readonly tremorValue: number;
   readonly reloadProgress: number;
+  readonly hipWorldY: number;
   readonly frontAnkleWorldY: number;
   readonly backAnkleWorldY: number;
+  readonly frontAnkleWorldX: number;
+  readonly backAnkleWorldX: number;
+  readonly visibleLegRatio: number;
+  readonly bowHeightWorld: number;
+  readonly headHatDeltaRad: number;
+  readonly quiverRenderOrder: number;
+  readonly armFrontRenderOrder: number;
+  readonly torsoRenderOrder: number;
+  readonly cloakRenderOrder: number;
+  readonly cloakTipRotRad: number;
   readonly quiverGrabWorld: { x: number; y: number };
   readonly bowUpperTipWorld: { x: number; y: number };
   readonly bowLowerTipWorld: { x: number; y: number };
@@ -351,15 +362,15 @@ export async function createArcherRig(
   root.add(bodyRoot);
 
   // Exact rest-pose world anchors (rig local units, facing +X right, ground y = 0.0)
-  // Kept slightly below max leg reach so knees stay naturally bent and boots NEVER lift!
+  // Tall visible skeletal legs (~30% of hero height), wide sturdy archer stance, boots nailed to ground!
   const baseHipX = 0.0;
-  const baseHipY = 0.9;
-  const plantedFrontAnkleX = 0.14;
-  const plantedBackAnkleX = -0.09;
-  const plantedAnkleY = 0.18;
+  const baseHipY = 1.06;
+  const plantedFrontAnkleX = 0.26;
+  const plantedBackAnkleX = -0.22;
+  const plantedAnkleY = 0.26;
 
   // --- 1. Build 10 modular SkinnedMesh / Mesh parts from archer-rig-layout.json ---
-  const cloakSize = partSize('cloak', 1.08);
+  const cloakSize = partSize('cloak', 1.46);
   const cloakSpec = ARCHER_LAYOUT.parts.cloak;
   const cMidU = partOffset(cloakSpec, 'midUpper', cloakSize.w, cloakSize.h);
   const cMidL = partOffset(cloakSpec, 'midLower', cloakSize.w, cloakSize.h);
@@ -437,13 +448,14 @@ export async function createArcherRig(
     };
   };
 
-  const legBack = buildLimbPart('legBack', 0.95, 'knee', 'ankle', RENDER_ORDER.ACTORS + 1, 0x16161a);
-  const legFront = buildLimbPart('legFront', 0.96, 'knee', 'ankle', RENDER_ORDER.ACTORS + 2, 0x1e1e24);
-  const armBack = buildLimbPart('armBack', 0.72, 'elbow', 'handNock', RENDER_ORDER.ACTORS + 1, 0x1c1c22);
-  const armFront = buildLimbPart('armFront', 0.86, 'elbow', 'handGrip', RENDER_ORDER.ACTORS + 6, 0x26262c);
+  // Explicit 60..69 RENDER_ORDER stack so arms, quiver, cloak, and bow never bury each other!
+  const legBack = buildLimbPart('legBack', 1.24, 'knee', 'ankle', RENDER_ORDER.ACTORS + 1, 0x16161a);
+  const legFront = buildLimbPart('legFront', 1.26, 'knee', 'ankle', RENDER_ORDER.ACTORS + 2, 0x1e1e24);
+  const armBack = buildLimbPart('armBack', 0.96, 'elbow', 'handNock', RENDER_ORDER.ACTORS + 5, 0x1c1c22);
+  const armFront = buildLimbPart('armFront', 1.12, 'elbow', 'handGrip', RENDER_ORDER.ACTORS + 8, 0x26262c);
 
   // Torso (3-bone skinned mesh: collar -> chest -> hem for breath + poncho sway)
-  const torsoSize = partSize('torso', 1.0);
+  const torsoSize = partSize('torso', 0.9);
   const torsoSpec = ARCHER_LAYOUT.parts.torso;
   const torsoHipOff = partOffset(torsoSpec, 'hip', torsoSize.w, torsoSize.h);
   const torsoNeckOff = partOffset(torsoSpec, 'neckSocket', torsoSize.w, torsoSize.h);
@@ -463,12 +475,12 @@ export async function createArcherRig(
     pivotUv: torsoSpec.pivot.uv,
     bones: torsoBones,
     texture: resolvedTextures.torso ?? null,
-    renderOrder: RENDER_ORDER.ACTORS + 3,
+    renderOrder: RENDER_ORDER.ACTORS + 4,
     fallbackColor: 0x222228,
   });
 
-  // Quiver (mounted visibly above the back shoulder seam so crimson cord + fletchings pop!)
-  const quiverSize = partSize('quiver', 0.72);
+  // Quiver (mounted clearly in front of cloak, angled ~30 deg outward on left-back hip/shoulder!)
+  const quiverSize = partSize('quiver', 0.88);
   const quiverSpec = ARCHER_LAYOUT.parts.quiver;
   const quiverGrabOff = partOffset(quiverSpec, 'arrowGrabPoint', quiverSize.w, quiverSize.h);
   const quiverPart = createPuppetSkinnedMesh({
@@ -480,8 +492,7 @@ export async function createArcherRig(
     pivotUv: quiverSpec.pivot.uv,
     bones: [{ name: 'quiverRoot', parentIndex: -1, x: 0, y: 0 }],
     texture: resolvedTextures.quiver ?? null,
-    // Placed right behind head/hat but clearly peeking past the back edge of torso/cloak
-    renderOrder: RENDER_ORDER.ACTORS + 2,
+    renderOrder: RENDER_ORDER.ACTORS + 3,
     fallbackColor: 0x2a2420,
   });
   const quiverGrabMarker = new THREE.Object3D();
@@ -490,7 +501,7 @@ export async function createArcherRig(
   quiverPart.bones[0]!.add(quiverGrabMarker);
 
   // Head (single rigid bone tracking 30-35% of aim pitch)
-  const headSize = partSize('head', 0.74);
+  const headSize = partSize('head', 0.72);
   const headSpec = ARCHER_LAYOUT.parts.head;
   const headHatOff = partOffset(headSpec, 'hatAnchor', headSize.w, headSize.h);
   const headPart = createPuppetSkinnedMesh({
@@ -502,12 +513,12 @@ export async function createArcherRig(
     pivotUv: headSpec.pivot.uv,
     bones: [{ name: 'headRoot', parentIndex: -1, x: 0, y: 0 }],
     texture: resolvedTextures.head ?? null,
-    renderOrder: RENDER_ORDER.ACTORS + 4,
+    renderOrder: RENDER_ORDER.ACTORS + 6,
     fallbackColor: 0xf2efe9,
   });
 
   // Hat (2-bone skinned mesh: crown -> curled tip flexing with wind/recoil)
-  const hatSize = partSize('hat', 0.9);
+  const hatSize = partSize('hat', 0.86);
   const hatSpec = ARCHER_LAYOUT.parts.hat;
   const hatTipOff = partOffset(hatSpec, 'tipAnchor', hatSize.w, hatSize.h);
   const hatBones: PuppetBoneDef[] = [
@@ -523,19 +534,19 @@ export async function createArcherRig(
     pivotUv: hatSpec.pivot.uv,
     bones: hatBones,
     texture: resolvedTextures.hat ?? null,
-    renderOrder: RENDER_ORDER.ACTORS + 5,
+    renderOrder: RENDER_ORDER.ACTORS + 7,
     fallbackColor: 0x18181c,
   });
 
-  // Bow (3-bone flexing skinned recurve bow: grip -> upperLimb -> lowerLimb)
-  const bowSize = partSize('bow', 1.04);
+  // Bow (imposing 3-bone flexing gothic recurve bow: ~75-80% of hero height!)
+  const bowSize = partSize('bow', 1.62);
   const bowSpec = ARCHER_LAYOUT.parts.bow;
   const bowUpOff = partOffset(bowSpec, 'upperTip', bowSize.w, bowSize.h);
   const bowLoOff = partOffset(bowSpec, 'lowerTip', bowSize.w, bowSize.h);
   const bowBones: PuppetBoneDef[] = [
-    { name: 'bowGrip', parentIndex: -1, x: 0, y: 0, weightFalloff: 0.22 },
-    { name: 'bowUpperLimb', parentIndex: 0, x: bowUpOff.x * 0.32, y: bowUpOff.y * 0.32, weightFalloff: 0.38 },
-    { name: 'bowLowerLimb', parentIndex: 0, x: bowLoOff.x * 0.32, y: bowLoOff.y * 0.32, weightFalloff: 0.38 },
+    { name: 'bowGrip', parentIndex: -1, x: 0, y: 0, weightFalloff: 0.3 },
+    { name: 'bowUpperLimb', parentIndex: 0, x: bowUpOff.x * 0.32, y: bowUpOff.y * 0.32, weightFalloff: 0.56 },
+    { name: 'bowLowerLimb', parentIndex: 0, x: bowLoOff.x * 0.32, y: bowLoOff.y * 0.32, weightFalloff: 0.56 },
   ];
   const bowPart = createPuppetSkinnedMesh({
     name: 'Archer:Bow',
@@ -546,7 +557,7 @@ export async function createArcherRig(
     pivotUv: bowSpec.pivot.uv,
     bones: bowBones,
     texture: resolvedTextures.bow ?? null,
-    renderOrder: RENDER_ORDER.ACTORS + 5,
+    renderOrder: RENDER_ORDER.ACTORS + 7,
     fallbackColor: 0x2c241d,
   });
   const bowUpperTipMarker = new THREE.Object3D();
@@ -574,30 +585,55 @@ export async function createArcherRig(
   headPart.mesh.add(hatPart.mesh);
 
   // Set relative static mount offsets inside torsoPivot (origin = collar)
-  cloakPart.mesh.position.set(-0.08, -0.02, -0.03);
-  // Quiver sits clearly over the back-left shoulder peeking above cloak/torso so red cord reads unmistakably
-  quiverPart.mesh.position.set(-0.34, -0.04, -0.015);
-  quiverPart.mesh.rotation.z = 0.24;
+  cloakPart.mesh.position.set(-0.2, -0.02, -0.04);
+  // Quiver sits clearly over the back-left edge IN FRONT of cloak (~30 deg outward tilt)
+  quiverPart.mesh.position.set(-0.46, -0.18, -0.015);
+  quiverPart.mesh.rotation.z = 0.52;
   torsoPart.mesh.position.set(0, 0, 0);
   headPart.mesh.position.set(torsoNeckOff.x + 0.02, torsoNeckOff.y + 0.04, 0.01);
-  hatPart.mesh.position.set(headHatOff.x - 0.02, headHatOff.y + 0.06, 0.01);
+  hatPart.mesh.position.set(headHatOff.x - 0.01, headHatOff.y + 0.045, 0.01);
 
-  // Procedural dynamic 3-point bowstring (zero-GC)
+  // Procedural dynamic 3-point bowstring (high-contrast dual-layer quad + reference Line, zero-GC)
   const bowstringPositions = new Float32Array(9);
   const bowstringGeo = new THREE.BufferGeometry();
   const bowstringAttr = new THREE.BufferAttribute(bowstringPositions, 3);
   bowstringGeo.setAttribute('position', bowstringAttr);
   const bowstringMat = new THREE.LineBasicMaterial({
-    color: INK_BLACK_HEX,
+    color: 0xf2efe9,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.94,
     depthWrite: false,
   });
   const bowstringLine = new THREE.Line(bowstringGeo, bowstringMat);
   bowstringLine.name = 'ArcherBowstring';
-  bowstringLine.renderOrder = RENDER_ORDER.ACTORS + 5;
+  bowstringLine.renderOrder = RENDER_ORDER.ACTORS + 7;
   bowstringLine.frustumCulled = false;
   bodyRoot.add(bowstringLine);
+
+  const stringSegGeo = new THREE.PlaneGeometry(1, 1);
+  const stringOutlineMat = new THREE.MeshBasicMaterial({
+    color: INK_BLACK_HEX,
+    transparent: true,
+    opacity: 0.88,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const stringCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xf2efe9,
+    transparent: true,
+    opacity: 0.94,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const stringUpOutline = new THREE.Mesh(stringSegGeo, stringOutlineMat);
+  const stringLoOutline = new THREE.Mesh(stringSegGeo, stringOutlineMat);
+  const stringUpCore = new THREE.Mesh(stringSegGeo, stringCoreMat);
+  const stringLoCore = new THREE.Mesh(stringSegGeo, stringCoreMat);
+  stringUpOutline.renderOrder = RENDER_ORDER.ACTORS + 7;
+  stringLoOutline.renderOrder = RENDER_ORDER.ACTORS + 7;
+  stringUpCore.renderOrder = RENDER_ORDER.ACTORS + 7;
+  stringLoCore.renderOrder = RENDER_ORDER.ACTORS + 7;
+  bodyRoot.add(stringUpOutline, stringLoOutline, stringUpCore, stringLoCore);
 
   // Diegetic nocked arrow aligned between string nock and bow arrow rest
   const nockedArrowGeo = createNockedArrowGeometry();
@@ -610,7 +646,7 @@ export async function createArcherRig(
   });
   const nockedArrowMesh = new THREE.Mesh(nockedArrowGeo, nockedArrowMat);
   nockedArrowMesh.name = 'ArcherNockedArrow';
-  nockedArrowMesh.renderOrder = RENDER_ORDER.ACTORS + 6;
+  nockedArrowMesh.renderOrder = RENDER_ORDER.ACTORS + 8;
   bodyRoot.add(nockedArrowMesh);
 
   // Sweet-spot gold glint on arrowhead
@@ -636,7 +672,7 @@ export async function createArcherRig(
   sweetGlintMesh.name = 'ArcherSweetSpotGlint';
   sweetGlintMesh.visible = false;
   sweetGlintMesh.position.set(0.96, 0, 0.02);
-  sweetGlintMesh.renderOrder = RENDER_ORDER.ACTORS + 7;
+  sweetGlintMesh.renderOrder = RENDER_ORDER.ACTORS + 9;
   nockedArrowMesh.add(sweetGlintMesh);
 
   // Muzzle anchor directly at bow grip forward edge (kept aligned with gameplay shot origin)
@@ -723,8 +759,10 @@ export async function createArcherRig(
         : Math.max(0, Math.min(1, aimState.drawRatio));
     const effectiveAimAngle =
       pose.state === 'defeat'
-        ? -0.65
-        : aimState.aimAngleRad + aimState.tremorAngleRad * facingSign + pose.tremorValue;
+        ? -0.78
+        : pose.state === 'idle' && aimState.drawRatio <= 0.04
+          ? aimState.aimAngleRad * 0.45 - 0.34
+          : aimState.aimAngleRad + aimState.tremorAngleRad * facingSign + pose.tremorValue;
 
     // 1. Move hip/torso pivot (planted feet NEVER slide/float!)
     const hipX = baseHipX + pose.hipOffsetX;
@@ -748,9 +786,9 @@ export async function createArcherRig(
       cloakPart.bones[i]!.rotation.z = pose.cloakRotRads[i]!;
     }
 
-    // Quiver gentle bounce on release recoil / reload arrow grab
-    quiverPart.mesh.position.y = -0.04 + pose.quiverOffsetY;
-    quiverPart.mesh.rotation.z = 0.24 + pose.quiverRotRad + pose.hairSwayRad * 0.15;
+    // Quiver gentle bounce on release recoil / reload arrow grab (~30 deg outward angle)
+    quiverPart.mesh.position.y = -0.18 + pose.quiverOffsetY;
+    quiverPart.mesh.rotation.z = 0.52 + pose.quiverRotRad + pose.hairSwayRad * 0.15;
 
     // 2. Solve grounded 2-bone IK for both legs (ankles strictly pinned to ground!)
     const frontHipX = hipX + 0.08;
@@ -797,13 +835,17 @@ export async function createArcherRig(
 
     // 3. Position front bow grip target & solve Front Arm 2-bone IK
     const bowReach =
-      pose.state === 'defeat' ? 0.34 : 0.62 - safeDraw * 0.04;
+      pose.state === 'defeat'
+        ? 0.42
+        : pose.state === 'idle'
+          ? 0.68
+          : 0.78 - safeDraw * 0.05;
     const cosA = Math.cos(effectiveAimAngle);
     const sinA = Math.sin(effectiveAimAngle);
     const gripTargetX = tmpShFront.x + cosA * bowReach + pose.frontArmRecoilX;
     const gripTargetY = tmpShFront.y + sinA * bowReach + pose.frontArmRecoilY;
 
-    armFront.part.mesh.position.set(tmpShFront.x, tmpShFront.y, 0.055);
+    armFront.part.mesh.position.set(tmpShFront.x, tmpShFront.y, 0.068);
     solveTwoBoneIK(
       tmpShFront.x,
       tmpShFront.y,
@@ -818,12 +860,12 @@ export async function createArcherRig(
     armFront.lowerBone.rotation.z =
       ikFrontArm.lowerAngleRad - armFront.restLowerAngle - armFront.upperBone.rotation.z;
 
-    // 4. Position & flex 3-bone recurve bow right inside the clenched fist
-    bowPart.mesh.position.set(ikFrontArm.endX, ikFrontArm.endY, 0.042);
+    // 4. Position & flex imposing 3-bone recurve bow right inside the clenched fist
+    bowPart.mesh.position.set(ikFrontArm.endX, ikFrontArm.endY, 0.052);
     bowPart.mesh.rotation.z = effectiveAimAngle;
-    const flexAngle = pose.bowFlex * 0.24;
-    bowPart.bones[1]!.rotation.z = flexAngle; // Upper limb bends backward (-X)
-    bowPart.bones[2]!.rotation.z = -flexAngle; // Lower limb bends backward (-X)
+    const flexAngle = Math.min(0.58, pose.bowFlex * 0.36);
+    bowPart.bones[1]!.rotation.z = flexAngle; // Upper limb bends dramatically backward (-X)
+    bowPart.bones[2]!.rotation.z = -flexAngle; // Lower limb bends dramatically backward (-X)
     bowPart.mesh.updateMatrixWorld(true);
 
     // Sample actual deformed bow tip positions in bodyRoot space for exact string lock
@@ -836,12 +878,12 @@ export async function createArcherRig(
     const midTipY = 0.5 * (tmpTipUp.y + tmpTipLo.y);
     const drawPull =
       pose.state === 'draw' || pose.state === 'focus'
-        ? safeDraw * 0.44
+        ? safeDraw * 0.58
         : pose.state === 'disruptor'
-          ? 0.28 * pose.disruptorPulse
+          ? 0.34 * pose.disruptorPulse
           : 0;
-    const nockX = midTipX - cosA * (drawPull - pose.stringPluck * 0.22);
-    const nockY = midTipY - sinA * (drawPull - pose.stringPluck * 0.22);
+    const nockX = midTipX - cosA * (drawPull - pose.stringPluck * 0.28);
+    const nockY = midTipY - sinA * (drawPull - pose.stringPluck * 0.28);
 
     // 5. Solve Back Drawing Arm 2-bone IK (nock / curved follow-through / quiver arrowGrabPoint!)
     tmpQuiverGrab.set(0, 0, 0);
@@ -882,24 +924,50 @@ export async function createArcherRig(
     armBack.lowerBone.rotation.z =
       ikBackArm.lowerAngleRad - armBack.restLowerAngle - armBack.upperBone.rotation.z;
 
-    // 6. Update procedural 3-point bowstring (gold at full draw, cyan on Disruptor pulse!)
-    bowstringAttr.setXYZ(0, tmpTipUp.x, tmpTipUp.y, 0.046);
-    bowstringAttr.setXYZ(1, nockX, nockY, 0.046);
-    bowstringAttr.setXYZ(2, tmpTipLo.x, tmpTipLo.y, 0.046);
+    // 6. Update dual-layer high-contrast procedural bowstring (#F2EFE9 + #0E0E10 rim, #C9A45C full draw, #29B6C9 Disruptor)
+    bowstringAttr.setXYZ(0, tmpTipUp.x, tmpTipUp.y, 0.056);
+    bowstringAttr.setXYZ(1, nockX, nockY, 0.056);
+    bowstringAttr.setXYZ(2, tmpTipLo.x, tmpTipLo.y, 0.056);
     bowstringAttr.needsUpdate = true;
+
+    const placeSeg = (
+      mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>,
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number,
+      thick: number,
+      z: number,
+    ): void => {
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      mesh.position.set(0.5 * (x0 + x1), 0.5 * (y0 + y1), z);
+      mesh.rotation.z = Math.atan2(dy, dx);
+      mesh.scale.set(Math.max(0.01, Math.hypot(dx, dy)), thick, 1);
+    };
+    placeSeg(stringUpOutline, tmpTipUp.x, tmpTipUp.y, nockX, nockY, 0.024, 0.054);
+    placeSeg(stringLoOutline, nockX, nockY, tmpTipLo.x, tmpTipLo.y, 0.024, 0.054);
+    placeSeg(stringUpCore, tmpTipUp.x, tmpTipUp.y, nockX, nockY, 0.012, 0.056);
+    placeSeg(stringLoCore, nockX, nockY, tmpTipLo.x, tmpTipLo.y, 0.012, 0.056);
 
     if (pose.disruptorPulse > 0.05) {
       bowstringMat.color.setHex(ICE_CYAN_HEX);
-      bowstringMat.opacity = 0.65 + 0.35 * pose.disruptorPulse;
+      stringCoreMat.color.setHex(ICE_CYAN_HEX);
+      bowstringMat.opacity = 0.72 + 0.28 * pose.disruptorPulse;
+      stringCoreMat.opacity = 0.78 + 0.22 * pose.disruptorPulse;
     } else if (aimState.sweetSpotActive || safeDraw >= 0.85) {
       bowstringMat.color.setHex(OLD_GOLD_HEX);
-      bowstringMat.opacity = 0.94;
+      stringCoreMat.color.setHex(OLD_GOLD_HEX);
+      bowstringMat.opacity = 0.96;
+      stringCoreMat.opacity = 0.96;
     } else {
-      bowstringMat.color.setHex(INK_BLACK_HEX);
-      bowstringMat.opacity = 0.85;
+      bowstringMat.color.setHex(0xf2efe9);
+      stringCoreMat.color.setHex(0xf2efe9);
+      bowstringMat.opacity = 0.9;
+      stringCoreMat.opacity = 0.92;
     }
 
-    // 7. Update nocked arrow (dark ink #0E0E10, hidden on release/defeat/null material)
+    // 7. Update proportional nocked arrow locked strictly between nockPoint & bow grip
     const material =
       aimState.nextShotMaterial === undefined ? 'steel' : aimState.nextShotMaterial;
     const showArrow =
@@ -912,18 +980,23 @@ export async function createArcherRig(
         pose.state === 'idle');
     nockedArrowMesh.visible = showArrow;
     if (showArrow) {
-      tmpGripLocal.set(ikFrontArm.endX, ikFrontArm.endY, 0.048);
-      tmpNockLocal.set(nockX, nockY, 0.048);
+      tmpGripLocal.set(ikFrontArm.endX, ikFrontArm.endY, 0.062);
+      tmpNockLocal.set(nockX, nockY, 0.062);
+      const distToGrip = Math.hypot(
+        tmpGripLocal.x - tmpNockLocal.x,
+        tmpGripLocal.y - tmpNockLocal.y,
+      );
       const arrowAngle = Math.atan2(
         tmpGripLocal.y - tmpNockLocal.y,
         tmpGripLocal.x - tmpNockLocal.x,
       );
-      nockedArrowMesh.position.set(nockX, nockY, 0.048);
+      nockedArrowMesh.position.set(nockX, nockY, 0.062);
       nockedArrowMesh.rotation.z = arrowAngle;
 
       const bowId = aimState.activeBowId ?? 'hunter';
-      const thickness = bowId === 'bone' ? 1.38 : bowId === 'willow' ? 0.84 : 1.0;
-      const lengthScale = bowId === 'bone' ? 1.12 : bowId === 'willow' ? 0.94 : 1.0;
+      const thickness = bowId === 'bone' ? 0.94 : bowId === 'willow' ? 0.62 : 0.74;
+      const desiredLenUnits = Math.max(0.68, Math.min(1.06, distToGrip + 0.16));
+      const lengthScale = desiredLenUnits / 0.96;
       nockedArrowMesh.scale.set(
         lengthScale,
         material === 'twig' ? thickness * 0.82 : thickness,
@@ -997,6 +1070,20 @@ export async function createArcherRig(
     bowPart.mesh.getWorldPosition(tmpWorld);
     const nockWx = bowstringAttr.getX(1) * facingSign + root.position.x;
     const nockWy = bowstringAttr.getY(1) + root.position.y;
+    const hipWy = root.position.y + baseHipY + out.hipOffsetY;
+    // Pixel-verified torso hem ratio: (botY=646 - collar=73) / (hip=419 - collar=73) = 1.656
+    const torsoBottomWorldY =
+      root.position.y + (baseHipY + out.hipOffsetY) - torsoHipOff.y + torsoHipOff.y * 1.656;
+    // Pixel-verified assembled rest height (hat top pixel above ground plane y=0)
+    const approxHeroHeight = 2.307;
+    const visibleLegRatio = Math.max(
+      0,
+      Math.min(1, (torsoBottomWorldY - root.position.y) / approxHeroHeight),
+    );
+    const bowHeightWorld = Math.hypot(
+      tmpTipUp.x - tmpTipLo.x,
+      tmpTipUp.y - tmpTipLo.y,
+    );
     return {
       state: out.state,
       weaponProfile: out.weaponProfile,
@@ -1005,8 +1092,19 @@ export async function createArcherRig(
       stringPluck: out.stringPluck,
       tremorValue: out.tremorValue,
       reloadProgress: out.reloadProgress,
+      hipWorldY: hipWy,
       frontAnkleWorldY: root.position.y + ikFrontLeg.endY,
       backAnkleWorldY: root.position.y + ikBackLeg.endY,
+      frontAnkleWorldX: root.position.x + ikFrontLeg.endX * facingSign,
+      backAnkleWorldX: root.position.x + ikBackLeg.endX * facingSign,
+      visibleLegRatio,
+      bowHeightWorld,
+      headHatDeltaRad: Math.abs(out.hatPitchRad - out.headPitchRad),
+      quiverRenderOrder: quiverPart.mesh.renderOrder,
+      armFrontRenderOrder: armFront.part.mesh.renderOrder,
+      torsoRenderOrder: torsoPart.mesh.renderOrder,
+      cloakRenderOrder: cloakPart.mesh.renderOrder,
+      cloakTipRotRad: out.cloakRotRads[3] ?? 0,
       quiverGrabWorld: { x: tmpQuiverGrab.x, y: tmpQuiverGrab.y },
       bowUpperTipWorld: { x: tmpTipUp.x, y: tmpTipUp.y },
       bowLowerTipWorld: { x: tmpTipLo.x, y: tmpTipLo.y },
@@ -1032,6 +1130,9 @@ export async function createArcherRig(
     shadowMat.dispose();
     bowstringGeo.dispose();
     bowstringMat.dispose();
+    stringSegGeo.dispose();
+    stringOutlineMat.dispose();
+    stringCoreMat.dispose();
     nockedArrowGeo.dispose();
     nockedArrowMat.dispose();
     sweetGlintGeo.dispose();

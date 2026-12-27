@@ -233,19 +233,19 @@ export function createFourBoneCloakPhysics(): FourBoneCloakPhysics {
     const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, MAX_FRAME_DT_SEC) : 0;
     const safeWind = Number.isFinite(windForce) ? windForce : 0;
     const safeRecoil = Number.isFinite(bodyRecoilVel) ? bodyRecoilVel : 0;
-    wavePhase += safeDt * (2.4 + Math.abs(safeWind) * 1.4);
+    wavePhase += safeDt * (2.8 + Math.abs(safeWind) * 1.9);
 
-    // Negative wind blows cloak further left/back (+clockwise? handled cleanly by caller sign)
-    const windBias = safeWind * 0.085;
-    const ripple0 = Math.sin(wavePhase) * (0.025 + Math.abs(safeWind) * 0.018);
-    const ripple1 = Math.sin(wavePhase - 0.85) * (0.045 + Math.abs(safeWind) * 0.028);
-    const ripple2 = Math.sin(wavePhase - 1.7) * (0.065 + Math.abs(safeWind) * 0.04);
-    const ripple3 = Math.sin(wavePhase - 2.55) * (0.085 + Math.abs(safeWind) * 0.052);
+    // Dramatic S-wave cloak flow reacting strongly to windForce and shot recoil
+    const windBias = safeWind * 0.165;
+    const ripple0 = Math.sin(wavePhase) * (0.04 + Math.abs(safeWind) * 0.032);
+    const ripple1 = Math.sin(wavePhase - 0.9) * (0.075 + Math.abs(safeWind) * 0.055);
+    const ripple2 = Math.sin(wavePhase - 1.8) * (0.115 + Math.abs(safeWind) * 0.082);
+    const ripple3 = Math.sin(wavePhase - 2.7) * (0.155 + Math.abs(safeWind) * 0.11);
 
-    const a0 = s0.step(baseAngleRad + windBias * 0.35 + ripple0 - safeRecoil * 0.04, safeDt);
-    const a1 = s1.step(a0 * 0.42 + windBias * 0.55 + ripple1 - safeRecoil * 0.06, safeDt);
-    const a2 = s2.step(a1 * 0.45 + windBias * 0.72 + ripple2 - safeRecoil * 0.08, safeDt);
-    const a3 = s3.step(a2 * 0.48 + windBias * 0.92 + ripple3 - safeRecoil * 0.1, safeDt);
+    const a0 = s0.step(baseAngleRad + windBias * 0.42 + ripple0 - safeRecoil * 0.06, safeDt);
+    const a1 = s1.step(a0 * 0.48 + windBias * 0.65 + ripple1 - safeRecoil * 0.09, safeDt);
+    const a2 = s2.step(a1 * 0.52 + windBias * 0.85 + ripple2 - safeRecoil * 0.12, safeDt);
+    const a3 = s3.step(a2 * 0.56 + windBias * 1.08 + ripple3 - safeRecoil * 0.16, safeDt);
 
     if (outAngles.length >= 4) {
       outAngles[0] = a0;

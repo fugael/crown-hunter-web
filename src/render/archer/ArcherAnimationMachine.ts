@@ -166,17 +166,17 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
   const hipXSpring = new SecondOrderDynamics(3.6, 0.85, 0.0, 0);
   const hipYSpring = new SecondOrderDynamics(3.8, 0.82, 0.0, 0);
   const torsoPitchSpring = new SecondOrderDynamics(4.2, 0.72, 0.25, 0);
-  // Head tracks 30-35% of aim angle smoothly; hat lags ~75-90ms behind head!
-  const headSpring = new SecondOrderDynamics(4.8, 0.78, 0.1, 0);
-  const hatLagSpring = new SecondOrderDynamics(2.6, 0.68, -0.05, 0);
-  const hatTipSpring = new SecondOrderDynamics(3.2, 0.36, 0.2, 0);
-  const hairSpring = new SecondOrderDynamics(2.4, 0.42, 0.0, 0);
-  const quiverYSpring = new SecondOrderDynamics(4.5, 0.52, 0.35, 0);
-  const quiverRotSpring = new SecondOrderDynamics(3.6, 0.48, 0.2, 0);
-  // Underdamped bowstring pluck (zeta = 0.16 => crisp realistic twang!)
-  const stringPluckSpring = new SecondOrderDynamics(9.2, 0.16, 0.0, 0);
-  const frontRecoilXSpring = new SecondOrderDynamics(5.4, 0.62, 0.4, 0);
-  const frontRecoilYSpring = new SecondOrderDynamics(5.0, 0.64, 0.3, 0);
+  // Head tracks 30-35% of aim angle smoothly; hat lags ~75-85ms tightly without detaching!
+  const headSpring = new SecondOrderDynamics(5.0, 0.78, 0.1, 0);
+  const hatLagSpring = new SecondOrderDynamics(4.2, 0.78, -0.04, 0);
+  const hatTipSpring = new SecondOrderDynamics(3.6, 0.38, 0.22, 0);
+  const hairSpring = new SecondOrderDynamics(2.6, 0.42, 0.0, 0);
+  const quiverYSpring = new SecondOrderDynamics(4.8, 0.48, 0.42, 0);
+  const quiverRotSpring = new SecondOrderDynamics(3.8, 0.44, 0.25, 0);
+  // Underdamped bowstring pluck (zeta = 0.14 => bold realistic twang!)
+  const stringPluckSpring = new SecondOrderDynamics(10.0, 0.14, 0.0, 0);
+  const frontRecoilXSpring = new SecondOrderDynamics(5.4, 0.6, 0.45, 0);
+  const frontRecoilYSpring = new SecondOrderDynamics(5.0, 0.62, 0.35, 0);
 
   const output: ArcherPoseOutput = {
     state: 'idle',
@@ -211,34 +211,34 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
     state = next;
     stateTimeSec = 0;
     if (next === 'release') {
-      stringPluckSpring.reset(0.28 * Math.min(1.4, wp.bowFlexFactor));
-      stringPluckSpring.impulse(-4.8 * wp.recoilKick);
-      cloakPhysics.impulse(-2.6 * wp.cloakShock);
-      hatLagSpring.impulse(-2.2 * wp.headLagScale);
-      hatTipSpring.impulse(-3.4 * wp.cloakShock);
-      hairSpring.impulse(-2.4 * wp.cloakShock);
-      quiverYSpring.impulse(0.75 * wp.recoilKick);
-      quiverRotSpring.impulse(-1.4 * wp.recoilKick);
-      frontRecoilXSpring.impulse(-1.15 * wp.recoilKick);
-      frontRecoilYSpring.impulse(-0.65 * wp.recoilKick);
-      torsoPitchSpring.impulse(2.8 * wp.recoilKick);
+      stringPluckSpring.reset(0.42 * Math.min(1.4, wp.bowFlexFactor));
+      stringPluckSpring.impulse(-6.8 * wp.recoilKick);
+      cloakPhysics.impulse(-4.2 * wp.cloakShock);
+      hatLagSpring.impulse(-1.4 * wp.headLagScale);
+      hatTipSpring.impulse(-4.5 * wp.cloakShock);
+      hairSpring.impulse(-3.4 * wp.cloakShock);
+      quiverYSpring.impulse(1.15 * wp.recoilKick);
+      quiverRotSpring.impulse(-2.0 * wp.recoilKick);
+      frontRecoilXSpring.impulse(-1.75 * wp.recoilKick);
+      frontRecoilYSpring.impulse(-1.15 * wp.recoilKick);
+      torsoPitchSpring.impulse(3.8 * wp.recoilKick);
     } else if (next === 'reload') {
       reloadDurationSec = wp.reloadSec;
-      quiverYSpring.impulse(0.42);
-      quiverRotSpring.impulse(0.65);
+      quiverYSpring.impulse(0.75);
+      quiverRotSpring.impulse(1.1);
     } else if (next === 'hurt') {
-      cloakPhysics.impulse(-3.4);
-      hatLagSpring.impulse(-3.8);
-      hatTipSpring.impulse(-4.2);
-      hairSpring.impulse(-3.1);
-      torsoPitchSpring.impulse(4.4);
+      cloakPhysics.impulse(-5.4);
+      hatLagSpring.impulse(-2.0);
+      hatTipSpring.impulse(-5.2);
+      hairSpring.impulse(-4.2);
+      torsoPitchSpring.impulse(5.8);
     } else if (next === 'disruptor') {
       disruptorPulse = 1.0;
-      stringPluckSpring.reset(0.18);
-      stringPluckSpring.impulse(-6.2);
-      cloakPhysics.impulse(-2.2);
-      frontRecoilXSpring.impulse(-1.35);
-      frontRecoilYSpring.impulse(0.55);
+      stringPluckSpring.reset(0.28);
+      stringPluckSpring.impulse(-8.5);
+      cloakPhysics.impulse(-3.6);
+      frontRecoilXSpring.impulse(-1.95);
+      frontRecoilYSpring.impulse(0.85);
     }
   };
 
@@ -367,10 +367,10 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
       tremor = wave * wp.tremorAmp * intensity;
     }
 
-    let targetHipX = -0.02 + Math.sin(totalTimeSec * 0.9) * 0.014;
-    let targetHipY = -0.015 + breath * 0.024;
-    let targetTorsoPitch = 0.02 + breath * 0.032;
-    let targetHeadPitch = Math.max(-0.32, Math.min(0.38, safeAim * 0.32));
+    let targetHipX = -0.02 + Math.sin(totalTimeSec * 0.9) * 0.02;
+    let targetHipY = -0.02 + breath * 0.042;
+    let targetTorsoPitch = 0.025 + breath * 0.048;
+    let targetHeadPitch = Math.max(-0.34, Math.min(0.4, safeAim * 0.32));
     let targetFrontX = 0;
     let targetFrontY = 0;
     let bowFlex = safeDraw * wp.bowFlexFactor;
@@ -382,16 +382,19 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
     switch (state) {
       case 'idle': {
         bowFlex = 0;
+        targetFrontY = -0.06 + breath * 0.02;
         handMode = 'rest';
         break;
       }
       case 'draw': {
-        const effectiveDraw = input.stateOverride === 'draw' && safeDraw <= 0.05 ? 0.78 : safeDraw;
+        const effectiveDraw =
+          input.stateOverride === 'draw' && safeDraw <= 0.05 ? 0.85 : safeDraw;
         bowFlex = effectiveDraw * wp.bowFlexFactor;
-        targetHipX = -0.075 * effectiveDraw * (0.7 + wp.crouchDepth * 2.2);
-        targetHipY = -wp.crouchDepth * (0.55 + effectiveDraw * 0.65);
-        targetTorsoPitch = 0.11 * effectiveDraw * wp.headLagScale;
-        targetHeadPitch = Math.max(-0.35, Math.min(0.42, safeAim * 0.34)) - 0.06 * effectiveDraw;
+        targetHipX = -0.115 * effectiveDraw * (0.72 + wp.crouchDepth * 2.0);
+        targetHipY = -wp.crouchDepth * (0.7 + effectiveDraw * 0.85);
+        targetTorsoPitch = 0.16 * effectiveDraw * wp.headLagScale;
+        targetHeadPitch =
+          Math.max(-0.36, Math.min(0.42, safeAim * 0.35)) - 0.08 * effectiveDraw;
         handMode = 'nock';
         break;
       }
@@ -400,11 +403,11 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
         const kick = Math.sin(t * Math.PI);
         bowFlex = 0;
         nockedVisible = false;
-        targetHipX = -0.095 * wp.recoilKick * (1 - t * 0.6);
-        targetHipY = -wp.crouchDepth * 0.85 * kick;
-        targetTorsoPitch = 0.2 * wp.recoilKick * (1 - t * 0.45);
-        targetFrontX = -0.07 * wp.recoilKick * kick;
-        targetFrontY = -0.08 * wp.recoilKick * kick;
+        targetHipX = -0.145 * wp.recoilKick * (1 - t * 0.55);
+        targetHipY = -wp.crouchDepth * 1.15 * kick;
+        targetTorsoPitch = 0.28 * wp.recoilKick * (1 - t * 0.4);
+        targetFrontX = -0.11 * wp.recoilKick * kick;
+        targetFrontY = -0.14 * wp.recoilKick * kick;
         handMode = 'follow_through';
         handArcPhase = t;
         break;
@@ -413,33 +416,33 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
         reloadProgress = Math.max(0, Math.min(1, stateTimeSec / Math.max(0.05, reloadDurationSec)));
         bowFlex = 0;
         nockedVisible = reloadProgress >= 0.45;
-        targetHipX = -0.03 * (1 - reloadProgress);
-        targetHipY = -0.025 * Math.sin(reloadProgress * Math.PI);
-        targetTorsoPitch = 0.05 * Math.sin(reloadProgress * Math.PI);
+        targetHipX = -0.05 * (1 - reloadProgress);
+        targetHipY = -0.055 * Math.sin(reloadProgress * Math.PI);
+        targetTorsoPitch = 0.085 * Math.sin(reloadProgress * Math.PI);
         handMode = reloadProgress < 0.5 ? 'reload_grab' : 'reload_nock';
         handArcPhase = reloadProgress < 0.5 ? reloadProgress * 2 : (reloadProgress - 0.5) * 2;
         break;
       }
       case 'focus': {
-        const effectiveDraw = Math.max(0.35, safeDraw);
+        const effectiveDraw = Math.max(0.45, safeDraw);
         bowFlex = effectiveDraw * wp.bowFlexFactor;
-        targetHipX = -0.055;
-        targetHipY = -0.085 - wp.crouchDepth * 0.3;
-        targetTorsoPitch = 0.065;
-        targetHeadPitch = Math.max(-0.34, Math.min(0.4, safeAim * 0.35)) - 0.08;
+        targetHipX = -0.08;
+        targetHipY = -0.14 - wp.crouchDepth * 0.35;
+        targetTorsoPitch = 0.095;
+        targetHeadPitch = Math.max(-0.34, Math.min(0.4, safeAim * 0.35)) - 0.11;
         handMode = 'nock';
         break;
       }
       case 'hurt': {
         const t = Math.min(1, stateTimeSec / HURT_DURATION_SEC);
-        const snap = Math.sin(t * Math.PI) * (1 - t * 0.3);
+        const snap = Math.sin(t * Math.PI) * (1 - t * 0.28);
         bowFlex = 0;
-        targetHipX = -0.15 * snap;
-        targetHipY = -0.08 * snap;
-        targetTorsoPitch = 0.34 * snap;
-        targetHeadPitch = -0.28 * snap;
-        targetFrontX = -0.11 * snap;
-        targetFrontY = -0.14 * snap;
+        targetHipX = -0.2 * snap;
+        targetHipY = -0.12 * snap;
+        targetTorsoPitch = 0.42 * snap;
+        targetHeadPitch = -0.3 * snap;
+        targetFrontX = -0.15 * snap;
+        targetFrontY = -0.18 * snap;
         handMode = 'rest';
         break;
       }
@@ -447,24 +450,25 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
         const t = Math.min(1, stateTimeSec / DISRUPTOR_DURATION_SEC);
         const pulse = Math.max(0, 1 - t);
         disruptorPulse = pulse;
-        bowFlex = 0.28 * Math.sin(t * Math.PI * 2) * pulse;
-        targetHipX = -0.06 * pulse;
-        targetHipY = -0.045 * pulse;
-        targetTorsoPitch = 0.1 * pulse;
-        targetFrontX = -0.065 * Math.sin(t * Math.PI * 3) * pulse;
-        targetFrontY = 0.04 * Math.sin(t * Math.PI * 2) * pulse;
+        bowFlex = 0.42 * Math.sin(t * Math.PI * 2) * pulse;
+        targetHipX = 0.06 * pulse;
+        targetHipY = -0.075 * pulse;
+        targetTorsoPitch = -0.11 * pulse;
+        targetFrontX = 0.08 * Math.sin(t * Math.PI * 3) * pulse;
+        targetFrontY = 0.06 * Math.sin(t * Math.PI * 2) * pulse;
         handMode = 'nock';
         break;
       }
       case 'defeat': {
         bowFlex = 0;
         nockedVisible = false;
-        targetHipX = -0.06;
-        targetHipY = -0.26;
-        targetTorsoPitch = -0.34;
-        targetHeadPitch = -0.44;
-        targetFrontX = -0.12;
-        targetFrontY = -0.26;
+        // True single-knee kneel slump toward the cliff stone
+        targetHipX = -0.08;
+        targetHipY = -0.44;
+        targetTorsoPitch = -0.52;
+        targetHeadPitch = -0.42;
+        targetFrontX = -0.16;
+        targetFrontY = -0.38;
         handMode = 'rest';
         break;
       }
@@ -484,13 +488,16 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
     const headPitch = headSpring.step(targetHeadPitch + tremor * 0.35, safeDt);
     const hatTarget =
       state === 'defeat'
-        ? headPitch - 0.18
+        ? headPitch - 0.14
         : state === 'draw' || focusFreeze
-          ? headPitch - 0.07
+          ? headPitch - 0.08
           : headPitch;
-    const hatPitch = hatLagSpring.step(hatTarget, safeDt);
+    // Clamp hat relative tilt tightly to head so hat lags cleanly without detaching
+    const rawHatPitch = hatLagSpring.step(hatTarget, safeDt);
+    const hatDelta = Math.max(-0.16, Math.min(0.16, rawHatPitch - headPitch));
+    const hatPitch = headPitch + hatDelta;
     const hatTipFlex = hatTipSpring.step(
-      safeWind * 0.12 - torsoVel * 0.045 + Math.sin(totalTimeSec * 2.1) * 0.025,
+      safeWind * 0.18 - torsoVel * 0.06 + Math.sin(totalTimeSec * 2.4) * 0.035,
       safeDt,
     );
     const hairSway = hairSpring.step(
