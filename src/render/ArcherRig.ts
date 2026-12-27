@@ -1,6 +1,20 @@
 import * as THREE from 'three';
 import type { BowId } from '../core/schemas/gameDataSchemas';
+import archerLayoutRaw from '../data/archer-rig-layout.json';
+import {
+  type PuppetBoneDef,
+  type PuppetSkinnedPart,
+  createPuppetSkinnedMesh,
+  uvToMeshOffset,
+} from './Puppet2DSkeleton';
 import type { SpriteAtlasLoader } from './SpriteAtlasLoader';
+import {
+  type ArcherAnimStateId,
+  type ArcherAnimationMachine,
+  type ArcherWeaponProfileId,
+  createArcherAnimationMachine,
+} from './archer/ArcherAnimationMachine';
+import { createIKResult, solveTwoBoneIK } from './archer/ArcherKinematics';
 import { RENDER_ORDER } from './dioramaConstants';
 
 export const ARCHER_AIM_HINT_MAX_LENGTH = 1.2;
@@ -8,8 +22,7 @@ export const ARCHER_AIM_HINT_SEGMENTS = 6;
 export const ARCHER_AIM_HINT_CURVE_EXAGGERATION = 2.6;
 
 /**
- * Exact parent-child hierarchy extracted read-only from
- * Assets/Scenes/SampleScene.unity (Archer Body, pixelsPerUnit=100).
+ * Legacy hierarchy constants preserved for unit/integration reference tests.
  */
 export const ARCHER_UNITY_HIERARCHY = Object.freeze({
   archerBodyDefaultScale: 0.7,
@@ -36,9 +49,80 @@ export const ARCHER_UNITY_HIERARCHY = Object.freeze({
   bowScale: 0.85,
 });
 
+export type ArcherPartKey =
+  | 'cloak'
+  | 'armBack'
+  | 'legBack'
+  | 'quiver'
+  | 'legFront'
+  | 'torso'
+  | 'head'
+  | 'hat'
+  | 'bow'
+  | 'armFront';
+
+export const ARCHER_PART_KEYS: readonly ArcherPartKey[] = Object.freeze([
+  'cloak',
+  'armBack',
+  'legBack',
+  'quiver',
+  'legFront',
+  'torso',
+  'head',
+  'hat',
+  'bow',
+  'armFront',
+]);
+
+interface LayoutCoord {
+  readonly pixel: { readonly x: number; readonly y: number };
+  readonly uv: { readonly u: number; readonly v: number };
+}
+
+interface LayoutPartSpec {
+  readonly file: string;
+  readonly width: number;
+  readonly height: number;
+  readonly zOrder: number;
+  readonly worldScale: number;
+  readonly pivot: LayoutCoord;
+  readonly joints: Readonly<Record<string, LayoutCoord>>;
+}
+
+interface ArcherRigLayoutData {
+  readonly version: number;
+  readonly parts: Readonly<Record<ArcherPartKey, LayoutPartSpec>>;
+}
+
+const ARCHER_LAYOUT = archerLayoutRaw as unknown as ArcherRigLayoutData;
+
+const INK_BLACK_HEX = 0x0e0e10;
 const CHARCOAL_WEAK_HEX = 0x6b6b70;
 const OLD_GOLD_HEX = 0xc9a45c;
-const INK_BLACK_HEX = 0x0e0e10;
+const ICE_CYAN_HEX = 0x29b6c9;
+
+function normalizeBaseUrl(rawBase: string | undefined): string {
+  const base = rawBase && rawBase.length > 0 ? rawBase : '/';
+  return base.endsWith('/') ? base : `${base}/`;
+}
+
+export function resolveArcherPartSpritePaths(
+  baseUrl?: string,
+): Record<ArcherPartKey, string> {
+  const base = normalizeBaseUrl(baseUrl ?? import.meta.env.BASE_URL);
+  return {
+    cloak: `${base}assets/sprites/${ARCHER_LAYOUT.parts.cloak.file}`,
+    armBack: `${base}assets/sprites/${ARCHER_LAYOUT.parts.armBack.file}`,
+    legBack: `${base}assets/sprites/${ARCHER_LAYOUT.parts.legBack.file}`,
+    quiver: `${base}assets/sprites/${ARCHER_LAYOUT.parts.quiver.file}`,
+    legFront: `${base}assets/sprites/${ARCHER_LAYOUT.parts.legFront.file}`,
+    torso: `${base}assets/sprites/${ARCHER_LAYOUT.parts.torso.file}`,
+    head: `${base}assets/sprites/${ARCHER_LAYOUT.parts.head.file}`,
+    hat: `${base}assets/sprites/${ARCHER_LAYOUT.parts.hat.file}`,
+    bow: `${base}assets/sprites/${ARCHER_LAYOUT.parts.bow.file}`,
+    armFront: `${base}assets/sprites/${ARCHER_LAYOUT.parts.armFront.file}`,
+  };
+}
 
 export interface ArcherAimState {
   aimAngleRad: number;
@@ -52,6 +136,10 @@ export interface ArcherAimState {
   windSensitivity?: number;
   launchSpeed?: number;
   gravity?: number;
+  isFocusActive?: boolean;
+  isDefeated?: boolean;
+  stateOverride?: ArcherAnimStateId | null;
+  weaponOverride?: ArcherWeaponProfileId | null;
 }
 
 export interface BallisticAimHintInput {
@@ -115,8 +203,27 @@ export function computeBallisticAimHintLocalPoints(
   };
 }
 
+export interface ArcherDebugReadout {
+  readonly state: ArcherAnimStateId;
+  readonly weaponProfile: ArcherWeaponProfileId;
+  readonly bowFlex: number;
+  readonly disruptorPulse: number;
+  readonly stringPluck: number;
+  readonly tremorValue: number;
+  readonly reloadProgress: number;
+  readonly frontAnkleWorldY: number;
+  readonly backAnkleWorldY: number;
+  readonly quiverGrabWorld: { x: number; y: number };
+  readonly bowUpperTipWorld: { x: number; y: number };
+  readonly bowLowerTipWorld: { x: number; y: number };
+  readonly bowGripWorld: { x: number; y: number };
+  readonly nockWorld: { x: number; y: number };
+}
+
 export interface ArcherRigOptions {
   scale?: number;
+  loadTexture?: (path: string) => Promise<THREE.Texture>;
+  textures?: Partial<Record<ArcherPartKey, THREE.Texture | null>>;
 }
 
 export interface ArcherRig {
@@ -124,6 +231,14 @@ export interface ArcherRig {
   setPosition(x: number, y: number, z?: number): void;
   setFacing(facingX: 1 | -1): void;
   setAimState(state: ArcherAimState): void;
+  setPartTextures(textures: Partial<Record<ArcherPartKey, THREE.Texture | null>>): void;
+  getPartNames(): readonly ArcherPartKey[];
+  triggerRelease(): void;
+  triggerHurt(): void;
+  triggerDisruptor(): void;
+  setDefeat(defeated: boolean): void;
+  getAnimState(): ArcherAnimStateId;
+  getDebugReadout(): ArcherDebugReadout;
   getAimPivotWorldPosition(out: THREE.Vector3): THREE.Vector3;
   getMuzzleWorldPosition(out: THREE.Vector3): THREE.Vector3;
   update(dt: number): void;
@@ -131,24 +246,50 @@ export interface ArcherRig {
 }
 
 function createNockedArrowGeometry(): THREE.ShapeGeometry {
-  // Crisp arrow resting on the bow: tail nock at x=0, broadhead tip at x=1.22
   const s = new THREE.Shape();
-  s.moveTo(0.0, -0.022);
-  s.lineTo(0.98, -0.02);
-  s.lineTo(0.95, -0.085);
-  s.lineTo(1.24, 0.0);
-  s.lineTo(0.95, 0.085);
-  s.lineTo(0.98, 0.02);
-  s.lineTo(0.0, 0.022);
-  s.lineTo(-0.1, 0.075);
-  s.lineTo(-0.03, 0.0);
-  s.lineTo(-0.1, -0.075);
+  s.moveTo(0.0, -0.017);
+  s.lineTo(0.76, -0.015);
+  s.lineTo(0.74, -0.062);
+  s.lineTo(0.96, 0.0);
+  s.lineTo(0.74, 0.062);
+  s.lineTo(0.76, 0.015);
+  s.lineTo(0.0, 0.017);
+  s.lineTo(-0.08, 0.056);
+  s.lineTo(-0.02, 0.0);
+  s.lineTo(-0.08, -0.056);
   s.closePath();
   return new THREE.ShapeGeometry(s);
 }
 
+function partOffset(
+  spec: LayoutPartSpec,
+  jointName: string,
+  wUnits: number,
+  hUnits: number,
+): { x: number; y: number } {
+  const j = spec.joints[jointName] ?? spec.pivot;
+  return uvToMeshOffset(
+    j.uv.u,
+    j.uv.v,
+    wUnits,
+    hUnits,
+    spec.pivot.uv.u,
+    spec.pivot.uv.v,
+  );
+}
+
+function resolveWeaponProfile(
+  activeBowId: BowId | undefined,
+  override: ArcherWeaponProfileId | null | undefined,
+): ArcherWeaponProfileId {
+  if (override) return override;
+  if (activeBowId === 'willow') return 'willow';
+  if (activeBowId === 'bone') return 'bone';
+  return 'hunter';
+}
+
 export async function createArcherRig(
-  atlas: SpriteAtlasLoader,
+  _atlas: SpriteAtlasLoader | null,
   options: ArcherRigOptions = {},
 ): Promise<ArcherRig> {
   const scale = options.scale ?? ARCHER_UNITY_HIERARCHY.archerBodyDefaultScale;
@@ -156,10 +297,22 @@ export async function createArcherRig(
     throw new Error(`ArcherRig scale must be positive finite, got ${scale}.`);
   }
 
+  // Normalize pixel dimensions so the assembled Archer stands ~2.55 units tall at scale=0.7
+  // with shoulder/aim pivot sitting precisely at y ≈ 1.60 above the cliff ground plane (y=0).
+  const pxToWorld = (scale / 0.7) * (0.98 / ARCHER_LAYOUT.parts.torso.height);
+  const partSize = (key: ArcherPartKey, scaleOverride?: number): { w: number; h: number } => {
+    const spec = ARCHER_LAYOUT.parts[key];
+    const mult = scaleOverride ?? spec.worldScale;
+    return {
+      w: spec.width * pxToWorld * mult,
+      h: spec.height * pxToWorld * mult,
+    };
+  };
+
   const root = new THREE.Group();
   root.name = 'ArcherRig';
 
-  // Soft ink contact shadow anchoring the hunter's boots to the cliff ledge
+  // Soft ink contact shadow anchoring the boots to the cliff ledge
   const shadowGeo = new THREE.CircleGeometry(0.68 * scale, 20);
   const shadowMat = new THREE.MeshBasicMaterial({
     color: INK_BLACK_HEX,
@@ -169,193 +322,284 @@ export async function createArcherRig(
   });
   const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
   contactShadow.name = 'ArcherContactShadow';
-  contactShadow.scale.set(1.15, 0.22, 1);
-  contactShadow.position.set(0.02, 0.02, -0.02);
+  contactShadow.scale.set(1.2, 0.22, 1);
+  contactShadow.position.set(0.02, 0.015, -0.04);
   contactShadow.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS + 4;
   root.add(contactShadow);
 
-  // archer.png sprites are drawn facing LEFT (-X) in texture space.
-  // Mirroring bodyScaleGroup by -scale on X makes facingX=+1 genuinely face RIGHT (+X)
-  // matching Unity SampleScene's Archer Body localScale=(-0.7, 0.7, 0.7).
-  const bodyScaleGroup = new THREE.Group();
-  bodyScaleGroup.name = 'ArcherBodyScaleGroup';
-  bodyScaleGroup.scale.set(-scale, scale, 1);
-  root.add(bodyScaleGroup);
-
-  const [
-    cloak0,
-    head1,
-    legs2,
-    torso3,
-    aimArm4,
-    bow0,
-    bow1,
-    bow2,
-    bow3,
-  ] = await Promise.all([
-    atlas.createSpriteMesh('archer', 'Archer_0', {
-      scale: 1,
-      zOffset: 0.03,
-      trackForDispose: false,
-    }),
-    atlas.createSpriteMesh('archer', 'Archer_1', {
-      scale: 1,
-      zOffset: 0.01,
-      trackForDispose: false,
-    }),
-    atlas.createSpriteMesh('archer', 'Archer_2', {
-      scale: 1,
-      zOffset: 0.0,
-      trackForDispose: false,
-    }),
-    atlas.createSpriteMesh('archer', 'Archer_3', {
-      scale: 1,
-      zOffset: 0.02,
-      trackForDispose: false,
-    }),
-    atlas.createSpriteMesh('archer', 'Archer_4', {
-      scale: 1,
-      zOffset: 0.05,
-      trackForDispose: false,
-    }),
-    atlas.createSpriteMesh('bow-frames', 'Bow frames_0', {
-      scale: 1,
-      zOffset: 0.06,
-      trackForDispose: false,
-    }),
-    atlas.createSpriteMesh('bow-frames', 'Bow frames_1', {
-      scale: 1,
-      zOffset: 0.06,
-      trackForDispose: false,
-    }),
-    atlas.createSpriteMesh('bow-frames', 'Bow frames_2', {
-      scale: 1,
-      zOffset: 0.06,
-      trackForDispose: false,
-    }),
-    atlas.createSpriteMesh('bow-frames', 'Bow frames_3', {
-      scale: 1,
-      zOffset: 0.06,
-      trackForDispose: false,
-    }),
-  ]);
-
-  // Exact SampleScene.unity body hierarchy:
-  // Archer_2 (legs) -> Archer_3 (torso) -> Archer_1 (head) -> Archer_0 (cloak/hat)
-  legs2.position.set(
-    ARCHER_UNITY_HIERARCHY.archer2Legs.x,
-    ARCHER_UNITY_HIERARCHY.archer2Legs.y,
-    0.0,
-  );
-  legs2.renderOrder = RENDER_ORDER.ACTORS;
-  bodyScaleGroup.add(legs2);
-
-  torso3.position.set(
-    ARCHER_UNITY_HIERARCHY.archer3Torso.x,
-    ARCHER_UNITY_HIERARCHY.archer3Torso.y,
-    0.02,
-  );
-  torso3.renderOrder = RENDER_ORDER.ACTORS;
-  legs2.add(torso3);
-
-  head1.position.set(
-    ARCHER_UNITY_HIERARCHY.archer1Head.x,
-    ARCHER_UNITY_HIERARCHY.archer1Head.y,
-    -0.01,
-  );
-  head1.rotation.z = ARCHER_UNITY_HIERARCHY.archer1Head.rotZRad;
-  head1.renderOrder = RENDER_ORDER.ACTORS + 1;
-  torso3.add(head1);
-
-  cloak0.position.set(
-    ARCHER_UNITY_HIERARCHY.archer0Cloak.x,
-    ARCHER_UNITY_HIERARCHY.archer0Cloak.y,
-    0.02,
-  );
-  cloak0.rotation.z = ARCHER_UNITY_HIERARCHY.archer0Cloak.rotZRad;
-  cloak0.renderOrder = RENDER_ORDER.ACTORS + 1;
-  head1.add(cloak0);
-
-  // Keep aimPivot directly under root with POSITIVE (+scale, +scale, 1)
-  // so +X always points forward toward targets when facingX=+1 and mirrors cleanly on facingX=-1.
-  const baseShoulderX =
-    -(ARCHER_UNITY_HIERARCHY.archer3Torso.x +
-      ARCHER_UNITY_HIERARCHY.archer4AimArm.x) *
-    scale;
-  const baseShoulderY =
-    (ARCHER_UNITY_HIERARCHY.archer3Torso.y +
-      ARCHER_UNITY_HIERARCHY.archer4AimArm.y) *
-    scale;
-
-  const aimPivot = new THREE.Group();
-  aimPivot.name = 'ArcherAimPivot';
-  aimPivot.scale.set(scale, scale, 1);
-  aimPivot.position.set(baseShoulderX, baseShoulderY, 0.06);
-  root.add(aimPivot);
-
-  // Archer_4 pivot is top-right shoulder and extends down-left (-135°).
-  // Mirroring X (-scale) points it down-right (-45°), and rotating +45° (+PI/4)
-  // aligns the forearm & hand directly along +X (0 rad) onto the bow grip.
-  aimArm4.position.set(0, 0, 0.01);
-  aimArm4.scale.set(
-    -ARCHER_UNITY_HIERARCHY.archer4AimArm.scale,
-    ARCHER_UNITY_HIERARCHY.archer4AimArm.scale,
-    1,
-  );
-  aimArm4.rotation.z = Math.PI / 4;
-  aimArm4.renderOrder = RENDER_ORDER.ACTORS + 1;
-  aimPivot.add(aimArm4);
-
-  const bowMeshes: readonly [
-    THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>,
-    THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>,
-    THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>,
-    THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>,
-  ] = [bow0, bow1, bow2, bow3];
-
-  const bowScale = ARCHER_UNITY_HIERARCHY.bowScale;
-  for (let i = 0; i < bowMeshes.length; i++) {
-    const mesh = bowMeshes[i]!;
-    mesh.scale.set(bowScale, bowScale, 1);
-    mesh.position.set(0.98 - 1.48 * bowScale, -1.28 * bowScale, 0.04);
-    mesh.visible = i === 0;
-    mesh.renderOrder = RENDER_ORDER.ACTORS + 2;
-    aimPivot.add(mesh);
+  // Load optional textures progressively so headless tests build with visible silhouettes immediately
+  const resolvedTextures: Partial<Record<ArcherPartKey, THREE.Texture | null>> = {
+    ...(options.textures ?? {}),
+  };
+  const spritePaths = resolveArcherPartSpritePaths();
+  if (options.loadTexture) {
+    await Promise.all(
+      ARCHER_PART_KEYS.map(async (key) => {
+        if (resolvedTextures[key] !== undefined) return;
+        try {
+          resolvedTextures[key] = await options.loadTexture!(spritePaths[key]);
+        } catch {
+          resolvedTextures[key] = null;
+        }
+      }),
+    );
   }
 
-  // Dynamic 3-point bowstring (shown softly only while drawing so rest frame matches baked bow art)
-  const bowTipX = 0.62;
-  const bowTipY = 0.86;
-  const stringRestX = 0.56;
-  const bowstringPositions = new Float32Array([
-    bowTipX,
-    bowTipY,
-    0.052,
-    stringRestX,
-    0,
-    0.052,
-    bowTipX,
-    -bowTipY,
-    0.052,
-  ]);
-  const bowstringGeo = new THREE.BufferGeometry();
-  bowstringGeo.setAttribute(
-    'position',
-    new THREE.BufferAttribute(bowstringPositions, 3),
+  // Body container shifted upward from ground plane so planted boots rest at y = 0.0
+  const bodyRoot = new THREE.Group();
+  bodyRoot.name = 'ArcherBodyRoot';
+  root.add(bodyRoot);
+
+  // Exact rest-pose world anchors (rig local units, facing +X right, ground y = 0.0)
+  // Kept slightly below max leg reach so knees stay naturally bent and boots NEVER lift!
+  const baseHipX = 0.0;
+  const baseHipY = 0.9;
+  const plantedFrontAnkleX = 0.14;
+  const plantedBackAnkleX = -0.09;
+  const plantedAnkleY = 0.18;
+
+  // --- 1. Build 10 modular SkinnedMesh / Mesh parts from archer-rig-layout.json ---
+  const cloakSize = partSize('cloak', 1.08);
+  const cloakSpec = ARCHER_LAYOUT.parts.cloak;
+  const cMidU = partOffset(cloakSpec, 'midUpper', cloakSize.w, cloakSize.h);
+  const cMidL = partOffset(cloakSpec, 'midLower', cloakSize.w, cloakSize.h);
+  const cHem = partOffset(cloakSpec, 'hemTip', cloakSize.w, cloakSize.h);
+  const cloakBones: PuppetBoneDef[] = [
+    { name: 'cloakCollar', parentIndex: -1, x: 0, y: 0 },
+    { name: 'cloakMidUpper', parentIndex: 0, x: cMidU.x, y: cMidU.y },
+    { name: 'cloakMidLower', parentIndex: 1, x: cMidL.x, y: cMidL.y },
+    { name: 'cloakHemTip', parentIndex: 2, x: cHem.x, y: cHem.y },
+  ];
+  const cloakPart = createPuppetSkinnedMesh({
+    name: 'Archer:Cloak',
+    width: cloakSize.w,
+    height: cloakSize.h,
+    segmentsX: 12,
+    segmentsY: 12,
+    pivotUv: cloakSpec.pivot.uv,
+    bones: cloakBones,
+    texture: resolvedTextures.cloak ?? null,
+    renderOrder: RENDER_ORDER.ACTORS,
+    fallbackColor: 0x1a1a1f,
+  });
+
+  // Legs (2-bone IK skinned meshes)
+  const buildLimbPart = (
+    key: 'legBack' | 'legFront' | 'armBack' | 'armFront',
+    scaleMult: number,
+    midJoint: string,
+    endJoint: string,
+    renderOrder: number,
+    fallbackColor: number,
+  ): {
+    part: PuppetSkinnedPart;
+    upperBone: THREE.Bone;
+    lowerBone: THREE.Bone;
+    upperLen: number;
+    lowerLen: number;
+    restUpperAngle: number;
+    restLowerAngle: number;
+  } => {
+    const spec = ARCHER_LAYOUT.parts[key];
+    const sz = partSize(key, scaleMult);
+    const midOff = partOffset(spec, midJoint, sz.w, sz.h);
+    const endOff = partOffset(spec, endJoint, sz.w, sz.h);
+    const bones: PuppetBoneDef[] = [
+      { name: `${key}Root`, parentIndex: -1, x: 0, y: 0 },
+      { name: `${key}Mid`, parentIndex: 0, x: midOff.x, y: midOff.y },
+      { name: `${key}End`, parentIndex: 1, x: endOff.x, y: endOff.y },
+    ];
+    const part = createPuppetSkinnedMesh({
+      name: `Archer:${key}`,
+      width: sz.w,
+      height: sz.h,
+      segmentsX: 8,
+      segmentsY: 10,
+      pivotUv: spec.pivot.uv,
+      bones,
+      texture: resolvedTextures[key] ?? null,
+      renderOrder,
+      fallbackColor,
+    });
+    const upperLen = Math.max(0.08, Math.hypot(midOff.x, midOff.y));
+    const lowerLen = Math.max(
+      0.08,
+      Math.hypot(endOff.x - midOff.x, endOff.y - midOff.y),
+    );
+    return {
+      part,
+      upperBone: part.bones[0]!,
+      lowerBone: part.bones[1]!,
+      upperLen,
+      lowerLen,
+      restUpperAngle: Math.atan2(midOff.y, midOff.x),
+      restLowerAngle: Math.atan2(endOff.y - midOff.y, endOff.x - midOff.x),
+    };
+  };
+
+  const legBack = buildLimbPart('legBack', 0.95, 'knee', 'ankle', RENDER_ORDER.ACTORS + 1, 0x16161a);
+  const legFront = buildLimbPart('legFront', 0.96, 'knee', 'ankle', RENDER_ORDER.ACTORS + 2, 0x1e1e24);
+  const armBack = buildLimbPart('armBack', 0.72, 'elbow', 'handNock', RENDER_ORDER.ACTORS + 1, 0x1c1c22);
+  const armFront = buildLimbPart('armFront', 0.86, 'elbow', 'handGrip', RENDER_ORDER.ACTORS + 6, 0x26262c);
+
+  // Torso (3-bone skinned mesh: collar -> chest -> hem for breath + poncho sway)
+  const torsoSize = partSize('torso', 1.0);
+  const torsoSpec = ARCHER_LAYOUT.parts.torso;
+  const torsoHipOff = partOffset(torsoSpec, 'hip', torsoSize.w, torsoSize.h);
+  const torsoNeckOff = partOffset(torsoSpec, 'neckSocket', torsoSize.w, torsoSize.h);
+  const torsoShFrontOff = partOffset(torsoSpec, 'shoulderFront', torsoSize.w, torsoSize.h);
+  const torsoShBackOff = partOffset(torsoSpec, 'shoulderBack', torsoSize.w, torsoSize.h);
+  const torsoBones: PuppetBoneDef[] = [
+    { name: 'torsoCollar', parentIndex: -1, x: 0, y: 0 },
+    { name: 'torsoChest', parentIndex: 0, x: torsoHipOff.x * 0.45, y: torsoHipOff.y * 0.45 },
+    { name: 'torsoHem', parentIndex: 1, x: torsoHipOff.x * 1.35, y: torsoHipOff.y * 1.35 },
+  ];
+  const torsoPart = createPuppetSkinnedMesh({
+    name: 'Archer:Torso',
+    width: torsoSize.w,
+    height: torsoSize.h,
+    segmentsX: 10,
+    segmentsY: 12,
+    pivotUv: torsoSpec.pivot.uv,
+    bones: torsoBones,
+    texture: resolvedTextures.torso ?? null,
+    renderOrder: RENDER_ORDER.ACTORS + 3,
+    fallbackColor: 0x222228,
+  });
+
+  // Quiver (mounted visibly above the back shoulder seam so crimson cord + fletchings pop!)
+  const quiverSize = partSize('quiver', 0.72);
+  const quiverSpec = ARCHER_LAYOUT.parts.quiver;
+  const quiverGrabOff = partOffset(quiverSpec, 'arrowGrabPoint', quiverSize.w, quiverSize.h);
+  const quiverPart = createPuppetSkinnedMesh({
+    name: 'Archer:Quiver',
+    width: quiverSize.w,
+    height: quiverSize.h,
+    segmentsX: 4,
+    segmentsY: 6,
+    pivotUv: quiverSpec.pivot.uv,
+    bones: [{ name: 'quiverRoot', parentIndex: -1, x: 0, y: 0 }],
+    texture: resolvedTextures.quiver ?? null,
+    // Placed right behind head/hat but clearly peeking past the back edge of torso/cloak
+    renderOrder: RENDER_ORDER.ACTORS + 2,
+    fallbackColor: 0x2a2420,
+  });
+  const quiverGrabMarker = new THREE.Object3D();
+  quiverGrabMarker.name = 'ArcherQuiverGrabAnchor';
+  quiverGrabMarker.position.set(quiverGrabOff.x, quiverGrabOff.y, 0);
+  quiverPart.bones[0]!.add(quiverGrabMarker);
+
+  // Head (single rigid bone tracking 30-35% of aim pitch)
+  const headSize = partSize('head', 0.74);
+  const headSpec = ARCHER_LAYOUT.parts.head;
+  const headHatOff = partOffset(headSpec, 'hatAnchor', headSize.w, headSize.h);
+  const headPart = createPuppetSkinnedMesh({
+    name: 'Archer:Head',
+    width: headSize.w,
+    height: headSize.h,
+    segmentsX: 6,
+    segmentsY: 6,
+    pivotUv: headSpec.pivot.uv,
+    bones: [{ name: 'headRoot', parentIndex: -1, x: 0, y: 0 }],
+    texture: resolvedTextures.head ?? null,
+    renderOrder: RENDER_ORDER.ACTORS + 4,
+    fallbackColor: 0xf2efe9,
+  });
+
+  // Hat (2-bone skinned mesh: crown -> curled tip flexing with wind/recoil)
+  const hatSize = partSize('hat', 0.9);
+  const hatSpec = ARCHER_LAYOUT.parts.hat;
+  const hatTipOff = partOffset(hatSpec, 'tipAnchor', hatSize.w, hatSize.h);
+  const hatBones: PuppetBoneDef[] = [
+    { name: 'hatCrown', parentIndex: -1, x: 0, y: 0 },
+    { name: 'hatTip', parentIndex: 0, x: hatTipOff.x * 0.65, y: hatTipOff.y * 0.65 },
+  ];
+  const hatPart = createPuppetSkinnedMesh({
+    name: 'Archer:Hat',
+    width: hatSize.w,
+    height: hatSize.h,
+    segmentsX: 8,
+    segmentsY: 6,
+    pivotUv: hatSpec.pivot.uv,
+    bones: hatBones,
+    texture: resolvedTextures.hat ?? null,
+    renderOrder: RENDER_ORDER.ACTORS + 5,
+    fallbackColor: 0x18181c,
+  });
+
+  // Bow (3-bone flexing skinned recurve bow: grip -> upperLimb -> lowerLimb)
+  const bowSize = partSize('bow', 1.04);
+  const bowSpec = ARCHER_LAYOUT.parts.bow;
+  const bowUpOff = partOffset(bowSpec, 'upperTip', bowSize.w, bowSize.h);
+  const bowLoOff = partOffset(bowSpec, 'lowerTip', bowSize.w, bowSize.h);
+  const bowBones: PuppetBoneDef[] = [
+    { name: 'bowGrip', parentIndex: -1, x: 0, y: 0, weightFalloff: 0.22 },
+    { name: 'bowUpperLimb', parentIndex: 0, x: bowUpOff.x * 0.32, y: bowUpOff.y * 0.32, weightFalloff: 0.38 },
+    { name: 'bowLowerLimb', parentIndex: 0, x: bowLoOff.x * 0.32, y: bowLoOff.y * 0.32, weightFalloff: 0.38 },
+  ];
+  const bowPart = createPuppetSkinnedMesh({
+    name: 'Archer:Bow',
+    width: bowSize.w,
+    height: bowSize.h,
+    segmentsX: 6,
+    segmentsY: 16,
+    pivotUv: bowSpec.pivot.uv,
+    bones: bowBones,
+    texture: resolvedTextures.bow ?? null,
+    renderOrder: RENDER_ORDER.ACTORS + 5,
+    fallbackColor: 0x2c241d,
+  });
+  const bowUpperTipMarker = new THREE.Object3D();
+  bowUpperTipMarker.name = 'ArcherBowUpperTip';
+  bowUpperTipMarker.position.set(bowUpOff.x * 0.68, bowUpOff.y * 0.68, 0);
+  bowPart.bones[1]!.add(bowUpperTipMarker);
+
+  const bowLowerTipMarker = new THREE.Object3D();
+  bowLowerTipMarker.name = 'ArcherBowLowerTip';
+  bowLowerTipMarker.position.set(bowLoOff.x * 0.68, bowLoOff.y * 0.68, 0);
+  bowPart.bones[2]!.add(bowLowerTipMarker);
+
+  // Assemble hierarchical torso group (hips & legs stay grounded directly in bodyRoot)
+  const torsoPivot = new THREE.Group();
+  torsoPivot.name = 'ArcherTorsoPivot';
+  bodyRoot.add(
+    legBack.part.mesh,
+    legFront.part.mesh,
+    armBack.part.mesh,
+    torsoPivot,
+    armFront.part.mesh,
+    bowPart.mesh,
   );
+  torsoPivot.add(cloakPart.mesh, quiverPart.mesh, torsoPart.mesh, headPart.mesh);
+  headPart.mesh.add(hatPart.mesh);
+
+  // Set relative static mount offsets inside torsoPivot (origin = collar)
+  cloakPart.mesh.position.set(-0.08, -0.02, -0.03);
+  // Quiver sits clearly over the back-left shoulder peeking above cloak/torso so red cord reads unmistakably
+  quiverPart.mesh.position.set(-0.34, -0.04, -0.015);
+  quiverPart.mesh.rotation.z = 0.24;
+  torsoPart.mesh.position.set(0, 0, 0);
+  headPart.mesh.position.set(torsoNeckOff.x + 0.02, torsoNeckOff.y + 0.04, 0.01);
+  hatPart.mesh.position.set(headHatOff.x - 0.02, headHatOff.y + 0.06, 0.01);
+
+  // Procedural dynamic 3-point bowstring (zero-GC)
+  const bowstringPositions = new Float32Array(9);
+  const bowstringGeo = new THREE.BufferGeometry();
+  const bowstringAttr = new THREE.BufferAttribute(bowstringPositions, 3);
+  bowstringGeo.setAttribute('position', bowstringAttr);
   const bowstringMat = new THREE.LineBasicMaterial({
     color: INK_BLACK_HEX,
     transparent: true,
-    opacity: 0,
+    opacity: 0.9,
     depthWrite: false,
   });
   const bowstringLine = new THREE.Line(bowstringGeo, bowstringMat);
   bowstringLine.name = 'ArcherBowstring';
-  bowstringLine.visible = false;
-  bowstringLine.renderOrder = RENDER_ORDER.ACTORS + 2;
-  aimPivot.add(bowstringLine);
+  bowstringLine.renderOrder = RENDER_ORDER.ACTORS + 5;
+  bowstringLine.frustumCulled = false;
+  bodyRoot.add(bowstringLine);
 
-  // Live Diegetic Nocked Arrow (transparent: true keeps it in the RENDER_ORDER pass above sky/platform)
+  // Diegetic nocked arrow aligned between string nock and bow arrow rest
   const nockedArrowGeo = createNockedArrowGeometry();
   const nockedArrowMat = new THREE.MeshBasicMaterial({
     color: INK_BLACK_HEX,
@@ -366,22 +610,20 @@ export async function createArcherRig(
   });
   const nockedArrowMesh = new THREE.Mesh(nockedArrowGeo, nockedArrowMat);
   nockedArrowMesh.name = 'ArcherNockedArrow';
-  nockedArrowMesh.position.set(stringRestX, 0, 0.058);
-  nockedArrowMesh.renderOrder = RENDER_ORDER.ACTORS + 2;
-  aimPivot.add(nockedArrowMesh);
+  nockedArrowMesh.renderOrder = RENDER_ORDER.ACTORS + 6;
+  bodyRoot.add(nockedArrowMesh);
 
-  // Sweet Spot gold tip glint on the nocked arrowhead
+  // Sweet-spot gold glint on arrowhead
   const glintShape = new THREE.Shape();
-  glintShape.moveTo(0, 0.22);
-  glintShape.lineTo(0.06, 0.06);
-  glintShape.lineTo(0.24, 0);
-  glintShape.lineTo(0.06, -0.06);
-  glintShape.lineTo(0, -0.22);
-  glintShape.lineTo(-0.06, -0.06);
-  glintShape.lineTo(-0.24, 0);
-  glintShape.lineTo(-0.06, 0.06);
+  glintShape.moveTo(0, 0.16);
+  glintShape.lineTo(0.045, 0.045);
+  glintShape.lineTo(0.18, 0);
+  glintShape.lineTo(0.045, -0.045);
+  glintShape.lineTo(0, -0.16);
+  glintShape.lineTo(-0.045, -0.045);
+  glintShape.lineTo(-0.18, 0);
+  glintShape.lineTo(-0.045, 0.045);
   glintShape.closePath();
-
   const sweetGlintGeo = new THREE.ShapeGeometry(glintShape);
   const sweetGlintMat = new THREE.MeshBasicMaterial({
     color: OLD_GOLD_HEX,
@@ -393,60 +635,324 @@ export async function createArcherRig(
   const sweetGlintMesh = new THREE.Mesh(sweetGlintGeo, sweetGlintMat);
   sweetGlintMesh.name = 'ArcherSweetSpotGlint';
   sweetGlintMesh.visible = false;
-  sweetGlintMesh.position.set(1.24, 0, 0.065);
-  sweetGlintMesh.renderOrder = RENDER_ORDER.ACTORS + 3;
+  sweetGlintMesh.position.set(0.96, 0, 0.02);
+  sweetGlintMesh.renderOrder = RENDER_ORDER.ACTORS + 7;
   nockedArrowMesh.add(sweetGlintMesh);
 
-  // Exact muzzle anchor at the bow's front arrow rest
+  // Muzzle anchor directly at bow grip forward edge (kept aligned with gameplay shot origin)
   const muzzleAnchor = new THREE.Object3D();
   muzzleAnchor.name = 'ArcherMuzzleAnchor';
-  muzzleAnchor.position.set(1.22, 0, 0.06);
-  aimPivot.add(muzzleAnchor);
+  muzzleAnchor.position.set(0.18, 0, 0.04);
+  bowPart.mesh.add(muzzleAnchor);
 
-  // Diegetic curved ballistic aim hint clamped strictly <= 1.2m in world space (zero-GC)
-  const hintPositions = new Float32Array((ARCHER_AIM_HINT_SEGMENTS + 1) * 3);
-  for (let i = 0; i <= ARCHER_AIM_HINT_SEGMENTS; i++) {
-    hintPositions[i * 3] = muzzleAnchor.position.x;
-    hintPositions[i * 3 + 1] = 0;
-    hintPositions[i * 3 + 2] = 0.07;
-  }
-  const hintGeometry = new THREE.BufferGeometry();
-  hintGeometry.setAttribute(
-    'position',
-    new THREE.BufferAttribute(hintPositions, 3),
-  );
-  const hintMaterial = new THREE.LineBasicMaterial({
-    color: INK_BLACK_HEX,
-    transparent: true,
-    opacity: 0.9,
-    depthWrite: false,
-  });
-  const aimHintLine = new THREE.Line(hintGeometry, hintMaterial);
-  aimHintLine.name = 'ArcherAimHintLine';
-  aimHintLine.visible = false;
-  aimHintLine.renderOrder = RENDER_ORDER.ACTORS + 3;
-  aimPivot.add(aimHintLine);
+  // Aim pivot marker at front shoulder for ArenaController aim-angle math
+  const aimPivot = new THREE.Object3D();
+  aimPivot.name = 'ArcherAimPivot';
+  aimPivot.position.set(torsoShFrontOff.x, torsoShFrontOff.y, 0);
+  torsoPivot.add(aimPivot);
 
-  const tipGeometry = new THREE.CircleGeometry(0.075, 10);
-  const tipMaterial = new THREE.MeshBasicMaterial({
-    color: OLD_GOLD_HEX,
-    transparent: true,
-    opacity: 0.9,
-    depthWrite: false,
-  });
-  const aimHintTip = new THREE.Mesh(tipGeometry, tipMaterial);
-  aimHintTip.name = 'ArcherAimHintTip';
-  aimHintTip.visible = false;
-  aimHintTip.renderOrder = RENDER_ORDER.ACTORS + 3;
-  aimPivot.add(aimHintTip);
+  // Register all 10 skinned parts cleanly
+  const partMap: Record<ArcherPartKey, PuppetSkinnedPart> = {
+    cloak: cloakPart,
+    armBack: armBack.part,
+    legBack: legBack.part,
+    quiver: quiverPart,
+    legFront: legFront.part,
+    torso: torsoPart,
+    head: headPart,
+    hat: hatPart,
+    bow: bowPart,
+    armFront: armFront.part,
+  };
 
-  const baseCloakRotZ = ARCHER_UNITY_HIERARCHY.archer0Cloak.rotZRad;
-  const baseTorsoY = ARCHER_UNITY_HIERARCHY.archer3Torso.y;
-  let breathPhaseSec = 0;
+  // Pure choreography machine & reusable scratch allocations (ZERO-GC frame loop!)
+  const animMachine: ArcherAnimationMachine = createArcherAnimationMachine();
+  const ikFrontLeg = createIKResult();
+  const ikBackLeg = createIKResult();
+  const ikFrontArm = createIKResult();
+  const ikBackArm = createIKResult();
+  const tmpShFront = new THREE.Vector3();
+  const tmpShBack = new THREE.Vector3();
+  const tmpTipUp = new THREE.Vector3();
+  const tmpTipLo = new THREE.Vector3();
+  const tmpQuiverGrab = new THREE.Vector3();
+  const tmpGripLocal = new THREE.Vector3();
+  const tmpNockLocal = new THREE.Vector3();
+  const tmpWorld = new THREE.Vector3();
+
   let facingSign: 1 | -1 = 1;
+  let aimState: ArcherAimState = {
+    aimAngleRad: 0.15,
+    drawRatio: 0,
+    drawFrameIndex: 0,
+    sweetSpotActive: false,
+    tremorAngleRad: 0,
+    activeBowId: 'hunter',
+    nextShotMaterial: 'steel',
+    windForce: 0,
+    isFocusActive: false,
+    isDefeated: false,
+    stateOverride: null,
+    weaponOverride: null,
+  };
+  let glintClockSec = 0;
   let disposed = false;
 
-  const setPosition = (x: number, y: number, z: number = 0): void => {
+  const updatePoseAndIK = (dt: number): void => {
+    const weaponProfile = resolveWeaponProfile(
+      aimState.activeBowId,
+      aimState.weaponOverride,
+    );
+    const pose = animMachine.step(
+      {
+        aimAngleRad: aimState.aimAngleRad,
+        drawRatio: aimState.drawRatio,
+        isDrawing: aimState.drawRatio > 0.04,
+        windForce: aimState.windForce ?? 0,
+        isFocusActive: Boolean(aimState.isFocusActive),
+        isDefeated: Boolean(aimState.isDefeated),
+        weaponProfile,
+        stateOverride: aimState.stateOverride ?? null,
+      },
+      dt,
+    );
+
+    const safeDraw =
+      aimState.stateOverride === 'draw' && aimState.drawRatio <= 0.05
+        ? 0.78
+        : Math.max(0, Math.min(1, aimState.drawRatio));
+    const effectiveAimAngle =
+      pose.state === 'defeat'
+        ? -0.65
+        : aimState.aimAngleRad + aimState.tremorAngleRad * facingSign + pose.tremorValue;
+
+    // 1. Move hip/torso pivot (planted feet NEVER slide/float!)
+    const hipX = baseHipX + pose.hipOffsetX;
+    const hipY = baseHipY + pose.hipOffsetY;
+    const collarY = hipY - torsoHipOff.y;
+    const collarX = hipX - torsoHipOff.x;
+    torsoPivot.position.set(collarX, collarY, 0);
+    torsoPivot.rotation.z = pose.torsoPitchRad;
+
+    // Breathing chest expansion & poncho hem sway
+    torsoPart.bones[1]!.scale.set(1, pose.chestScaleY, 1);
+    torsoPart.bones[2]!.rotation.z = pose.ponchoSwayRad;
+
+    // Head (30-35% aim tracking) & lagging hat + tip flex
+    headPart.mesh.rotation.z = pose.headPitchRad - pose.torsoPitchRad * 0.45;
+    hatPart.mesh.rotation.z = pose.hatPitchRad - pose.headPitchRad * 0.65;
+    hatPart.bones[1]!.rotation.z = pose.hatTipFlexRad;
+
+    // 4-bone cascading cloak cloth chain
+    for (let i = 0; i < 4; i++) {
+      cloakPart.bones[i]!.rotation.z = pose.cloakRotRads[i]!;
+    }
+
+    // Quiver gentle bounce on release recoil / reload arrow grab
+    quiverPart.mesh.position.y = -0.04 + pose.quiverOffsetY;
+    quiverPart.mesh.rotation.z = 0.24 + pose.quiverRotRad + pose.hairSwayRad * 0.15;
+
+    // 2. Solve grounded 2-bone IK for both legs (ankles strictly pinned to ground!)
+    const frontHipX = hipX + 0.08;
+    const backHipX = hipX - 0.08;
+    legFront.part.mesh.position.set(frontHipX, hipY, 0.015);
+    legBack.part.mesh.position.set(backHipX, hipY, -0.01);
+
+    solveTwoBoneIK(
+      frontHipX,
+      hipY,
+      plantedFrontAnkleX,
+      plantedAnkleY,
+      legFront.upperLen,
+      legFront.lowerLen,
+      1, // Knee bends forward (+X)
+      ikFrontLeg,
+    );
+    legFront.upperBone.rotation.z = ikFrontLeg.upperAngleRad - legFront.restUpperAngle;
+    legFront.lowerBone.rotation.z =
+      ikFrontLeg.lowerAngleRad - legFront.restLowerAngle - legFront.upperBone.rotation.z;
+
+    solveTwoBoneIK(
+      backHipX,
+      hipY,
+      plantedBackAnkleX,
+      plantedAnkleY,
+      legBack.upperLen,
+      legBack.lowerLen,
+      1,
+      ikBackLeg,
+    );
+    legBack.upperBone.rotation.z = ikBackLeg.upperAngleRad - legBack.restUpperAngle;
+    legBack.lowerBone.rotation.z =
+      ikBackLeg.lowerAngleRad - legBack.restLowerAngle - legBack.upperBone.rotation.z;
+
+    // Update torso transform to compute exact shoulder world/rig-local positions
+    torsoPivot.updateMatrixWorld(true);
+    bodyRoot.worldToLocal(
+      tmpShFront.set(torsoShFrontOff.x, torsoShFrontOff.y, 0).applyMatrix4(torsoPivot.matrixWorld),
+    );
+    bodyRoot.worldToLocal(
+      tmpShBack.set(torsoShBackOff.x, torsoShBackOff.y, 0).applyMatrix4(torsoPivot.matrixWorld),
+    );
+
+    // 3. Position front bow grip target & solve Front Arm 2-bone IK
+    const bowReach =
+      pose.state === 'defeat' ? 0.34 : 0.62 - safeDraw * 0.04;
+    const cosA = Math.cos(effectiveAimAngle);
+    const sinA = Math.sin(effectiveAimAngle);
+    const gripTargetX = tmpShFront.x + cosA * bowReach + pose.frontArmRecoilX;
+    const gripTargetY = tmpShFront.y + sinA * bowReach + pose.frontArmRecoilY;
+
+    armFront.part.mesh.position.set(tmpShFront.x, tmpShFront.y, 0.055);
+    solveTwoBoneIK(
+      tmpShFront.x,
+      tmpShFront.y,
+      gripTargetX,
+      gripTargetY,
+      armFront.upperLen,
+      armFront.lowerLen,
+      -1, // Elbow drops downward/back naturally
+      ikFrontArm,
+    );
+    armFront.upperBone.rotation.z = ikFrontArm.upperAngleRad - armFront.restUpperAngle;
+    armFront.lowerBone.rotation.z =
+      ikFrontArm.lowerAngleRad - armFront.restLowerAngle - armFront.upperBone.rotation.z;
+
+    // 4. Position & flex 3-bone recurve bow right inside the clenched fist
+    bowPart.mesh.position.set(ikFrontArm.endX, ikFrontArm.endY, 0.042);
+    bowPart.mesh.rotation.z = effectiveAimAngle;
+    const flexAngle = pose.bowFlex * 0.24;
+    bowPart.bones[1]!.rotation.z = flexAngle; // Upper limb bends backward (-X)
+    bowPart.bones[2]!.rotation.z = -flexAngle; // Lower limb bends backward (-X)
+    bowPart.mesh.updateMatrixWorld(true);
+
+    // Sample actual deformed bow tip positions in bodyRoot space for exact string lock
+    bowUpperTipMarker.getWorldPosition(tmpTipUp);
+    bodyRoot.worldToLocal(tmpTipUp);
+    bowLowerTipMarker.getWorldPosition(tmpTipLo);
+    bodyRoot.worldToLocal(tmpTipLo);
+
+    const midTipX = 0.5 * (tmpTipUp.x + tmpTipLo.x);
+    const midTipY = 0.5 * (tmpTipUp.y + tmpTipLo.y);
+    const drawPull =
+      pose.state === 'draw' || pose.state === 'focus'
+        ? safeDraw * 0.44
+        : pose.state === 'disruptor'
+          ? 0.28 * pose.disruptorPulse
+          : 0;
+    const nockX = midTipX - cosA * (drawPull - pose.stringPluck * 0.22);
+    const nockY = midTipY - sinA * (drawPull - pose.stringPluck * 0.22);
+
+    // 5. Solve Back Drawing Arm 2-bone IK (nock / curved follow-through / quiver arrowGrabPoint!)
+    tmpQuiverGrab.set(0, 0, 0);
+    quiverGrabMarker.getWorldPosition(tmpQuiverGrab);
+    bodyRoot.worldToLocal(tmpQuiverGrab);
+
+    let backTargetX = nockX;
+    let backTargetY = nockY;
+    if (pose.drawHandBlendMode === 'follow_through') {
+      const arc = pose.drawHandArcPhase;
+      backTargetX = nockX - cosA * (0.28 * arc) - 0.16 * Math.sin(arc * Math.PI);
+      backTargetY = nockY + 0.12 * Math.sin(arc * Math.PI);
+    } else if (pose.drawHandBlendMode === 'reload_grab') {
+      const t = pose.drawHandArcPhase;
+      backTargetX = tmpShBack.x - 0.12 + (tmpQuiverGrab.x - (tmpShBack.x - 0.12)) * t;
+      backTargetY = tmpShBack.y + (tmpQuiverGrab.y - tmpShBack.y) * t + 0.08 * Math.sin(t * Math.PI);
+    } else if (pose.drawHandBlendMode === 'reload_nock') {
+      const t = pose.drawHandArcPhase;
+      backTargetX = tmpQuiverGrab.x + (nockX - tmpQuiverGrab.x) * t;
+      backTargetY = tmpQuiverGrab.y + (nockY - tmpQuiverGrab.y) * t + 0.14 * Math.sin(t * Math.PI);
+    } else if (pose.drawHandBlendMode === 'rest') {
+      backTargetX = midTipX - cosA * 0.06;
+      backTargetY = midTipY - sinA * 0.06 - 0.04;
+    }
+
+    armBack.part.mesh.position.set(tmpShBack.x, tmpShBack.y, -0.02);
+    solveTwoBoneIK(
+      tmpShBack.x,
+      tmpShBack.y,
+      backTargetX,
+      backTargetY,
+      armBack.upperLen,
+      armBack.lowerLen,
+      -1,
+      ikBackArm,
+    );
+    armBack.upperBone.rotation.z = ikBackArm.upperAngleRad - armBack.restUpperAngle;
+    armBack.lowerBone.rotation.z =
+      ikBackArm.lowerAngleRad - armBack.restLowerAngle - armBack.upperBone.rotation.z;
+
+    // 6. Update procedural 3-point bowstring (gold at full draw, cyan on Disruptor pulse!)
+    bowstringAttr.setXYZ(0, tmpTipUp.x, tmpTipUp.y, 0.046);
+    bowstringAttr.setXYZ(1, nockX, nockY, 0.046);
+    bowstringAttr.setXYZ(2, tmpTipLo.x, tmpTipLo.y, 0.046);
+    bowstringAttr.needsUpdate = true;
+
+    if (pose.disruptorPulse > 0.05) {
+      bowstringMat.color.setHex(ICE_CYAN_HEX);
+      bowstringMat.opacity = 0.65 + 0.35 * pose.disruptorPulse;
+    } else if (aimState.sweetSpotActive || safeDraw >= 0.85) {
+      bowstringMat.color.setHex(OLD_GOLD_HEX);
+      bowstringMat.opacity = 0.94;
+    } else {
+      bowstringMat.color.setHex(INK_BLACK_HEX);
+      bowstringMat.opacity = 0.85;
+    }
+
+    // 7. Update nocked arrow (dark ink #0E0E10, hidden on release/defeat/null material)
+    const material =
+      aimState.nextShotMaterial === undefined ? 'steel' : aimState.nextShotMaterial;
+    const showArrow =
+      material !== null &&
+      pose.nockedArrowVisible &&
+      (pose.state === 'draw' ||
+        pose.state === 'focus' ||
+        pose.state === 'disruptor' ||
+        pose.state === 'reload' ||
+        pose.state === 'idle');
+    nockedArrowMesh.visible = showArrow;
+    if (showArrow) {
+      tmpGripLocal.set(ikFrontArm.endX, ikFrontArm.endY, 0.048);
+      tmpNockLocal.set(nockX, nockY, 0.048);
+      const arrowAngle = Math.atan2(
+        tmpGripLocal.y - tmpNockLocal.y,
+        tmpGripLocal.x - tmpNockLocal.x,
+      );
+      nockedArrowMesh.position.set(nockX, nockY, 0.048);
+      nockedArrowMesh.rotation.z = arrowAngle;
+
+      const bowId = aimState.activeBowId ?? 'hunter';
+      const thickness = bowId === 'bone' ? 1.38 : bowId === 'willow' ? 0.84 : 1.0;
+      const lengthScale = bowId === 'bone' ? 1.12 : bowId === 'willow' ? 0.94 : 1.0;
+      nockedArrowMesh.scale.set(
+        lengthScale,
+        material === 'twig' ? thickness * 0.82 : thickness,
+        1,
+      );
+      nockedArrowMat.color.setHex(
+        pose.disruptorPulse > 0.1
+          ? ICE_CYAN_HEX
+          : aimState.sweetSpotActive
+            ? OLD_GOLD_HEX
+            : material === 'twig'
+              ? CHARCOAL_WEAK_HEX
+              : INK_BLACK_HEX,
+      );
+      sweetGlintMesh.visible = aimState.sweetSpotActive;
+      if (aimState.sweetSpotActive) {
+        const pulse = 0.9 + Math.sin(glintClockSec * 28) * 0.24;
+        sweetGlintMesh.scale.set(pulse, pulse, 1);
+      }
+    }
+
+    root.scale.x = facingSign;
+    bodyRoot.updateMatrixWorld(true);
+  };
+
+  // Run initial neutral pose immediately (dt=0) so bone matrices & tips are valid on frame 0
+  updatePoseAndIK(0);
+
+  const setPosition = (x: number, y: number, z = 0): void => {
     root.position.set(x, y, z);
   };
 
@@ -457,101 +963,19 @@ export async function createArcherRig(
 
   const setAimState = (state: ArcherAimState): void => {
     if (disposed) return;
+    aimState = state;
+  };
 
-    aimPivot.rotation.z = state.aimAngleRad + state.tremorAngleRad * facingSign;
-
-    for (let i = 0; i < bowMeshes.length; i++) {
-      bowMeshes[i]!.visible = i === state.drawFrameIndex;
-    }
-
-    const clampedDraw = Math.max(0, Math.min(1, state.drawRatio));
-    const pullDist = clampedDraw * 0.62;
-    const nockX = stringRestX - pullDist;
-
-    // Update dynamic bowstring bend (only visible while drawing to avoid clashing with baked rest string)
-    const strAttr = bowstringGeo.getAttribute('position') as THREE.BufferAttribute;
-    const tipBendX = bowTipX - clampedDraw * 0.14;
-    strAttr.setXYZ(0, tipBendX, bowTipY, 0.052);
-    strAttr.setXYZ(1, nockX, 0, 0.052);
-    strAttr.setXYZ(2, tipBendX, -bowTipY, 0.052);
-    strAttr.needsUpdate = true;
-    bowstringLine.visible = clampedDraw > 0.04;
-    bowstringMat.opacity = state.sweetSpotActive ? 0.92 : Math.min(0.75, clampedDraw * 0.85);
-    bowstringMat.color.setHex(
-      state.sweetSpotActive ? OLD_GOLD_HEX : INK_BLACK_HEX,
-    );
-
-    // Update diegetic nocked arrow visibility, material & bow weight silhouette
-    const material = state.nextShotMaterial === undefined ? 'steel' : state.nextShotMaterial;
-    if (material === null) {
-      nockedArrowMesh.visible = false;
-    } else {
-      nockedArrowMesh.visible = true;
-      nockedArrowMesh.position.set(nockX, 0, 0.058);
-
-      const bowId = state.activeBowId ?? 'hunter';
-      const thickness =
-        bowId === 'bone' ? 1.38 : bowId === 'willow' ? 0.84 : 1.0;
-      const lengthScale = bowId === 'bone' ? 1.12 : bowId === 'willow' ? 0.94 : 1.0;
-      nockedArrowMesh.scale.set(
-        lengthScale,
-        material === 'twig' ? thickness * 0.85 : thickness,
-        1,
-      );
-
-      nockedArrowMat.color.setHex(
-        state.sweetSpotActive
-          ? OLD_GOLD_HEX
-          : material === 'twig'
-            ? CHARCOAL_WEAK_HEX
-            : INK_BLACK_HEX,
-      );
-      sweetGlintMesh.visible = state.sweetSpotActive;
-      if (state.sweetSpotActive) {
-        const pulse = 0.9 + Math.sin(breathPhaseSec * 28) * 0.25;
-        sweetGlintMesh.scale.set(pulse, pulse, 1);
+  const setPartTextures = (
+    textures: Partial<Record<ArcherPartKey, THREE.Texture | null>>,
+  ): void => {
+    if (disposed) return;
+    for (const key of ARCHER_PART_KEYS) {
+      const tex = textures[key];
+      if (tex !== undefined) {
+        partMap[key].setTexture(tex);
       }
     }
-
-    if (clampedDraw <= 0) {
-      aimHintLine.visible = false;
-      aimHintTip.visible = false;
-      return;
-    }
-
-    const isWeak = clampedDraw < 0.25;
-    const posAttr = hintGeometry.getAttribute('position') as THREE.BufferAttribute;
-    const { tipLocalX, tipLocalY } = computeBallisticAimHintLocalPoints(
-      {
-        muzzleLocalX: muzzleAnchor.position.x,
-        rigScale: scale,
-        facingSign,
-        localAimAngleRad: aimPivot.rotation.z,
-        drawRatio: clampedDraw,
-        launchSpeed: state.launchSpeed ?? 21.5,
-        gravity: state.gravity ?? -16.5,
-        windForce: state.windForce ?? 0,
-        windSensitivity: state.windSensitivity ?? 1.0,
-      },
-      hintPositions,
-      ARCHER_AIM_HINT_SEGMENTS,
-    );
-    posAttr.needsUpdate = true;
-
-    const lineColorHex = state.sweetSpotActive
-      ? OLD_GOLD_HEX
-      : isWeak
-        ? CHARCOAL_WEAK_HEX
-        : INK_BLACK_HEX;
-    const lineOpacity = isWeak ? 0.45 : state.sweetSpotActive ? 0.98 : 0.9;
-    hintMaterial.color.setHex(lineColorHex);
-    hintMaterial.opacity = lineOpacity;
-    tipMaterial.color.setHex(isWeak ? CHARCOAL_WEAK_HEX : OLD_GOLD_HEX);
-    tipMaterial.opacity = isWeak ? 0.5 : 0.96;
-    aimHintTip.scale.setScalar(state.sweetSpotActive ? 1.35 : isWeak ? 0.65 : 1.0);
-    aimHintTip.position.set(tipLocalX, tipLocalY, 0.075);
-    aimHintLine.visible = true;
-    aimHintTip.visible = true;
   };
 
   const getAimPivotWorldPosition = (out: THREE.Vector3): THREE.Vector3 => {
@@ -564,27 +988,46 @@ export async function createArcherRig(
     return muzzleAnchor.getWorldPosition(out);
   };
 
+  const getDebugReadout = (): ArcherDebugReadout => {
+    root.updateMatrixWorld(true);
+    const out = animMachine.getOutput();
+    bowUpperTipMarker.getWorldPosition(tmpTipUp);
+    bowLowerTipMarker.getWorldPosition(tmpTipLo);
+    quiverGrabMarker.getWorldPosition(tmpQuiverGrab);
+    bowPart.mesh.getWorldPosition(tmpWorld);
+    const nockWx = bowstringAttr.getX(1) * facingSign + root.position.x;
+    const nockWy = bowstringAttr.getY(1) + root.position.y;
+    return {
+      state: out.state,
+      weaponProfile: out.weaponProfile,
+      bowFlex: out.bowFlex,
+      disruptorPulse: out.disruptorPulse,
+      stringPluck: out.stringPluck,
+      tremorValue: out.tremorValue,
+      reloadProgress: out.reloadProgress,
+      frontAnkleWorldY: root.position.y + ikFrontLeg.endY,
+      backAnkleWorldY: root.position.y + ikBackLeg.endY,
+      quiverGrabWorld: { x: tmpQuiverGrab.x, y: tmpQuiverGrab.y },
+      bowUpperTipWorld: { x: tmpTipUp.x, y: tmpTipUp.y },
+      bowLowerTipWorld: { x: tmpTipLo.x, y: tmpTipLo.y },
+      bowGripWorld: { x: tmpWorld.x, y: tmpWorld.y },
+      nockWorld: { x: nockWx, y: nockWy },
+    };
+  };
+
   const update = (dt: number): void => {
-    if (disposed || !Number.isFinite(dt) || dt <= 0) return;
-    const safeDt = Math.min(dt, 0.1);
-    breathPhaseSec += safeDt;
-    const breathOffset = Math.sin(breathPhaseSec * 2.1) * 0.032;
-    torso3.position.y = baseTorsoY + breathOffset;
-    aimPivot.position.y = baseShoulderY + breathOffset * scale;
-    cloak0.rotation.z = baseCloakRotZ + Math.sin(breathPhaseSec * 1.45) * 0.04;
-    root.scale.x = facingSign;
+    if (disposed || !Number.isFinite(dt) || dt < 0) return;
+    const safeDt = Math.min(dt, 0.05);
+    glintClockSec += safeDt;
+    updatePoseAndIK(safeDt);
   };
 
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
-
-    const meshes = [cloak0, head1, legs2, torso3, aimArm4, bow0, bow1, bow2, bow3];
-    for (const mesh of meshes) {
-      mesh.geometry.dispose();
-      mesh.material.dispose();
+    for (const key of ARCHER_PART_KEYS) {
+      partMap[key].dispose();
     }
-
     shadowGeo.dispose();
     shadowMat.dispose();
     bowstringGeo.dispose();
@@ -593,10 +1036,6 @@ export async function createArcherRig(
     nockedArrowMat.dispose();
     sweetGlintGeo.dispose();
     sweetGlintMat.dispose();
-    hintGeometry.dispose();
-    hintMaterial.dispose();
-    tipGeometry.dispose();
-    tipMaterial.dispose();
     root.clear();
   };
 
@@ -605,6 +1044,14 @@ export async function createArcherRig(
     setPosition,
     setFacing,
     setAimState,
+    setPartTextures,
+    getPartNames: () => ARCHER_PART_KEYS,
+    triggerRelease: () => animMachine.triggerRelease(),
+    triggerHurt: () => animMachine.triggerHurt(),
+    triggerDisruptor: () => animMachine.triggerDisruptor(),
+    setDefeat: (defeated: boolean) => animMachine.setDefeat(defeated),
+    getAnimState: () => animMachine.getOutput().state,
+    getDebugReadout,
     getAimPivotWorldPosition,
     getMuzzleWorldPosition,
     update,

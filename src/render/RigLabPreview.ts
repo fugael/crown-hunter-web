@@ -8,11 +8,22 @@ import {
   type BlindBellSnapshot,
 } from '../core/ai/bosses/BlindBellBoss';
 import {
+  type ArcherRig,
+  createArcherRig,
+  resolveArcherPartSpritePaths,
+} from './ArcherRig';
+import {
   type BlindBellRig,
   createBlindBellRig,
   resolveBlindBellSpritePaths,
 } from './BlindBellRig';
+import type {
+  ArcherAnimStateId,
+  ArcherWeaponProfileId,
+} from './archer/ArcherAnimationMachine';
 import { clampDevicePixelRatio } from './dioramaConstants';
+
+export type RigLabTabId = 'blind_bell' | 'archer';
 
 export type RigLabPresetId =
   | 'patrol'
@@ -27,6 +38,16 @@ export type RigLabSwayMode = 'off' | 'normal' | 'heavy';
 
 export interface RigLabPresetDef {
   readonly id: RigLabPresetId;
+  readonly label: string;
+}
+
+export interface RigLabArcherStateDef {
+  readonly id: ArcherAnimStateId;
+  readonly label: string;
+}
+
+export interface RigLabArcherWeaponDef {
+  readonly id: ArcherWeaponProfileId;
   readonly label: string;
 }
 
@@ -49,6 +70,24 @@ export const RIG_LAB_PRESETS: readonly RigLabPresetDef[] = Object.freeze([
   { id: 'parry_staggered', label: 'Parry Sersemleme' },
 ]);
 
+export const RIG_LAB_ARCHER_STATES: readonly RigLabArcherStateDef[] = Object.freeze([
+  { id: 'idle', label: 'Idle' },
+  { id: 'draw', label: 'Draw' },
+  { id: 'release', label: 'Release' },
+  { id: 'reload', label: 'Reload' },
+  { id: 'focus', label: 'Focus' },
+  { id: 'hurt', label: 'Hurt' },
+  { id: 'disruptor', label: 'Disruptor' },
+  { id: 'defeat', label: 'Defeat' },
+]);
+
+export const RIG_LAB_ARCHER_WEAPONS: readonly RigLabArcherWeaponDef[] = Object.freeze([
+  { id: 'hunter', label: 'Avcı Yayı' },
+  { id: 'willow', label: 'Söğüt Yayı' },
+  { id: 'bone', label: 'Kemik Ağır Yay' },
+  { id: 'disruptor', label: 'Disruptor' },
+]);
+
 const SWAY_MODES: readonly { id: RigLabSwayMode; label: string }[] = [
   { id: 'off', label: 'Salınım: Kapalı' },
   { id: 'normal', label: 'Salınım: Normal' },
@@ -58,6 +97,7 @@ const SWAY_MODES: readonly { id: RigLabSwayMode; label: string }[] = [
 const SPEED_OPTIONS: readonly number[] = [1.0, 0.5, 0.25];
 const SINGLE_FRAME_DT = 1 / 60;
 const ORTHO_HALF_HEIGHT = 3.85;
+const ARCHER_ORTHO_HALF_HEIGHT = 1.95;
 const CIRCLE_SEGMENTS = 48;
 
 // Strict 4-color gothic engraving palette tokens
@@ -241,10 +281,11 @@ function styleButton(
 }
 
 /**
- * Isolated `?riglab=1` live preview room for inspecting the 11-bone Blind Bell rig,
- * bone hierarchy gizmo, hitbox circles, and frame-by-frame wing articulation.
+ * Isolated `?riglab=1` live preview room for inspecting both the 11-bone Blind Bell rig
+ * and the 10-part modular Archer rig (IK, springs, 3-bone flexing bow, quiver, bowstring).
  */
 export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle {
+  let activeTab: RigLabTabId = 'blind_bell';
   let preset: RigLabPresetId = 'patrol';
   let facingX: 1 | -1 = -1;
   let swayMode: RigLabSwayMode = 'normal';
@@ -257,6 +298,18 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   let lastFrameMs = 0;
   let rafId = 0;
   let disposed = false;
+
+  // Archer tab live control state
+  let archerState: ArcherAnimStateId = 'idle';
+  let archerWeapon: ArcherWeaponProfileId = 'hunter';
+  let archerAimDeg = 12;
+  let archerDrawPct = 0;
+  let archerWind = 0;
+  let archerShowDebug = false;
+  let archerRig: ArcherRig | null = null;
+  let archerLoading = false;
+  let archerBones: THREE.Bone[] = [];
+  let archerBonePairs: Array<[THREE.Bone, THREE.Bone]> = [];
 
   const wrapper = document.createElement('div');
   wrapper.style.position = 'fixed';
@@ -305,7 +358,6 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   const rig: BlindBellRig = createBlindBellRig();
   scene.add(rig.root);
 
-  // Lazy-load all 4 engraving textures (visible fallback remains during load or failure)
   const loadedTextures: THREE.Texture[] = [];
   const textureLoader = new THREE.TextureLoader();
   const spritePaths = resolveBlindBellSpritePaths();
@@ -326,21 +378,52 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
       },
       undefined,
       () => {
-        // Keep visible fallback silhouette cleanly on load error
+        // Keep visible fallback silhouette on load error
       },
     );
   };
 
   loadTex(spritePaths.torsoPath, (tex) => rig.setPartTextures({ torso: tex }));
-  loadTex(spritePaths.wingFrontPath, (tex) =>
-    rig.setPartTextures({ wingFront: tex }),
-  );
-  loadTex(spritePaths.wingBackPath, (tex) =>
-    rig.setPartTextures({ wingBack: tex }),
-  );
+  loadTex(spritePaths.wingFrontPath, (tex) => rig.setPartTextures({ wingFront: tex }));
+  loadTex(spritePaths.wingBackPath, (tex) => rig.setPartTextures({ wingBack: tex }));
   loadTex(spritePaths.bellPath, (tex) => rig.setPartTextures({ bell: tex }));
 
-  // Pre-collect bone pairs once for zero-GC skeleton gizmo updates
+  const ensureArcherRig = (): void => {
+    if (archerRig || archerLoading || disposed) return;
+    archerLoading = true;
+    const archerPaths = resolveArcherPartSpritePaths();
+    void createArcherRig(null, { scale: 0.7 }).then((created) => {
+      archerLoading = false;
+      if (disposed) {
+        created.dispose();
+        return;
+      }
+      archerRig = created;
+      archerRig.setPosition(-0.2, -1.25, 0);
+      archerRig.root.visible = activeTab === 'archer';
+      scene.add(archerRig.root);
+
+      archerBones = [];
+      archerBonePairs = [];
+      archerRig.root.traverse((obj) => {
+        if (obj instanceof THREE.Bone) {
+          archerBones.push(obj);
+          if (obj.parent instanceof THREE.Bone) {
+            archerBonePairs.push([obj.parent, obj]);
+          }
+        }
+      });
+
+      const keys = created.getPartNames();
+      for (const k of keys) {
+        loadTex(archerPaths[k], (tex) => {
+          created.setPartTextures({ [k]: tex });
+        });
+      }
+    });
+  };
+
+  // Pre-collect Blind Bell bones for zero-GC gizmo updates
   const bonePairs: Array<[THREE.Bone, THREE.Bone]> = [];
   const allBones: THREE.Bone[] = [];
   rig.root.traverse((obj) => {
@@ -352,10 +435,12 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
     }
   });
 
-  const boneLinePositions = new Float32Array(Math.max(1, bonePairs.length) * 6);
+  const maxBoneSegs = 64;
+  const boneLinePositions = new Float32Array(maxBoneSegs * 6);
   const boneLineGeo = new THREE.BufferGeometry();
   const boneLineAttr = new THREE.BufferAttribute(boneLinePositions, 3);
   boneLineGeo.setAttribute('position', boneLineAttr);
+  boneLineGeo.setDrawRange(0, 0);
   const boneLineMat = new THREE.LineBasicMaterial({
     color: BONE_LINE_HEX,
     depthTest: false,
@@ -369,10 +454,12 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   boneLines.visible = false;
   scene.add(boneLines);
 
-  const jointPositions = new Float32Array(Math.max(1, allBones.length) * 3);
+  const maxJointPts = 64;
+  const jointPositions = new Float32Array(maxJointPts * 3);
   const jointGeo = new THREE.BufferGeometry();
   const jointAttr = new THREE.BufferAttribute(jointPositions, 3);
   jointGeo.setAttribute('position', jointAttr);
+  jointGeo.setDrawRange(0, 0);
   const jointMat = new THREE.PointsMaterial({
     color: JOINT_DOT_HEX,
     size: 8,
@@ -388,7 +475,27 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   jointPoints.visible = false;
   scene.add(jointPoints);
 
-  // Pre-allocated hitbox & pendulum verification gizmos
+  // Pre-allocated anchor markers for Archer debug mode (bow tips, grip, nock, quiver grab)
+  const archerAnchorPositions = new Float32Array(5 * 3);
+  const archerAnchorGeo = new THREE.BufferGeometry();
+  const archerAnchorAttr = new THREE.BufferAttribute(archerAnchorPositions, 3);
+  archerAnchorGeo.setAttribute('position', archerAnchorAttr);
+  const archerAnchorMat = new THREE.PointsMaterial({
+    color: BODY_HITBOX_HEX,
+    size: 10,
+    sizeAttenuation: false,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const archerAnchors = new THREE.Points(archerAnchorGeo, archerAnchorMat);
+  archerAnchors.renderOrder = 102;
+  archerAnchors.frustumCulled = false;
+  archerAnchors.visible = false;
+  scene.add(archerAnchors);
+
+  // Pre-allocated Blind Bell hitbox & pendulum gizmos
   const bodyHitboxGeo = buildCircleGeometry(BLIND_BELL_BODY_RADIUS);
   const bodyHitboxMat = new THREE.LineBasicMaterial({
     color: BODY_HITBOX_HEX,
@@ -432,11 +539,11 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   pendulumRod.visible = false;
   scene.add(pendulumRod);
 
-  // Pre-allocated scratch vectors (ZERO GC in frame loop)
+  // Reusable scratch vectors (ZERO GC in frame loop)
   const tmpA = new THREE.Vector3();
   const tmpB = new THREE.Vector3();
 
-  // Top gothic header strip (DOM element builders + textContent only)
+  // Top header bar with Blind Bell / Archer (10-Part) tab switcher
   const topBar = document.createElement('div');
   topBar.style.position = 'absolute';
   topBar.style.top = '0';
@@ -446,26 +553,32 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   topBar.style.alignItems = 'center';
   topBar.style.justifyContent = 'space-between';
   topBar.style.padding = '10px 16px';
-  topBar.style.background = 'rgba(14, 14, 16, 0.86)';
+  topBar.style.background = 'rgba(14, 14, 16, 0.88)';
   topBar.style.borderBottom = `1px solid ${PAL_DARK_BRUSH}`;
   wrapper.appendChild(topBar);
 
   const titleWrap = document.createElement('div');
   titleWrap.style.display = 'flex';
-  titleWrap.style.alignItems = 'baseline';
-  titleWrap.style.gap = '14px';
+  titleWrap.style.alignItems = 'center';
+  titleWrap.style.gap = '10px';
   const titleEl = document.createElement('span');
-  titleEl.textContent = 'RIG LAB · KÖR ÇAN';
+  titleEl.textContent = 'RIG LAB';
   titleEl.style.fontFamily = "'Cinzel', Georgia, serif";
   titleEl.style.fontWeight = '600';
   titleEl.style.fontSize = '15px';
   titleEl.style.letterSpacing = '0.14em';
   titleEl.style.color = PAL_OLD_GOLD;
+
+  const tabBellBtn = document.createElement('button');
+  tabBellBtn.textContent = 'Kör Çan';
+  const tabArcherBtn = document.createElement('button');
+  tabArcherBtn.textContent = 'Avcı (10-Parça)';
+
   const telemetryEl = document.createElement('span');
   telemetryEl.style.fontFamily = 'monospace';
   telemetryEl.style.fontSize = '12px';
   telemetryEl.style.color = PAL_ASH_PARCHMENT;
-  titleWrap.append(titleEl, telemetryEl);
+  titleWrap.append(titleEl, tabBellBtn, tabArcherBtn, telemetryEl);
 
   const returnLink = document.createElement('a');
   returnLink.href = import.meta.env.BASE_URL || '/';
@@ -480,7 +593,7 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   returnLink.style.background = 'rgba(14, 14, 16, 0.9)';
   topBar.append(titleWrap, returnLink);
 
-  // Bottom gothic director bar
+  // Bottom bar switching cleanly between Blind Bell controls and Archer controls
   const bottomBar = document.createElement('div');
   bottomBar.style.position = 'absolute';
   bottomBar.style.bottom = '0';
@@ -494,6 +607,12 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   bottomBar.style.borderTop = `1px solid ${PAL_DARK_BRUSH}`;
   wrapper.appendChild(bottomBar);
 
+  // --- Blind Bell controls ---
+  const bellControlsWrap = document.createElement('div');
+  bellControlsWrap.style.display = 'flex';
+  bellControlsWrap.style.flexDirection = 'column';
+  bellControlsWrap.style.gap = '6px';
+
   const presetRow = document.createElement('div');
   presetRow.style.display = 'flex';
   presetRow.style.flexWrap = 'wrap';
@@ -505,18 +624,105 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   utilityRow.style.flexWrap = 'wrap';
   utilityRow.style.gap = '6px';
   utilityRow.style.justifyContent = 'center';
-  bottomBar.append(presetRow, utilityRow);
+  bellControlsWrap.append(presetRow, utilityRow);
+
+  // --- Archer (10-part) controls ---
+  const archerControlsWrap = document.createElement('div');
+  archerControlsWrap.style.display = 'none';
+  archerControlsWrap.style.flexDirection = 'column';
+  archerControlsWrap.style.gap = '6px';
+
+  const archerStateRow = document.createElement('div');
+  archerStateRow.style.display = 'flex';
+  archerStateRow.style.flexWrap = 'wrap';
+  archerStateRow.style.gap = '6px';
+  archerStateRow.style.justifyContent = 'center';
+
+  const archerWeaponRow = document.createElement('div');
+  archerWeaponRow.style.display = 'flex';
+  archerWeaponRow.style.flexWrap = 'wrap';
+  archerWeaponRow.style.gap = '6px';
+  archerWeaponRow.style.justifyContent = 'center';
+
+  const archerSliderRow = document.createElement('div');
+  archerSliderRow.style.display = 'flex';
+  archerSliderRow.style.flexWrap = 'wrap';
+  archerSliderRow.style.gap = '14px';
+  archerSliderRow.style.alignItems = 'center';
+  archerSliderRow.style.justifyContent = 'center';
+  archerControlsWrap.append(archerStateRow, archerWeaponRow, archerSliderRow);
+
+  bottomBar.append(bellControlsWrap, archerControlsWrap);
 
   const presetButtons = new Map<RigLabPresetId, HTMLButtonElement>();
   const speedButtons = new Map<number, HTMLButtonElement>();
+  const archerStateButtons = new Map<ArcherAnimStateId, HTMLButtonElement>();
+  const archerWeaponButtons = new Map<ArcherWeaponProfileId, HTMLButtonElement>();
+
+  const makeSlider = (
+    labelText: string,
+    min: number,
+    max: number,
+    step: number,
+    value: number,
+    formatVal: (v: number) => string,
+    onChange: (v: number) => void,
+  ): { wrap: HTMLLabelElement; valEl: HTMLSpanElement } => {
+    const wrap = document.createElement('label');
+    wrap.style.display = 'inline-flex';
+    wrap.style.alignItems = 'center';
+    wrap.style.gap = '6px';
+    wrap.style.fontSize = '13px';
+    wrap.style.color = PAL_ASH_PARCHMENT;
+    const text = document.createElement('span');
+    text.textContent = labelText;
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.value = String(value);
+    input.style.width = '112px';
+    input.style.accentColor = PAL_OLD_GOLD;
+    const valEl = document.createElement('span');
+    valEl.style.fontFamily = 'monospace';
+    valEl.style.fontSize = '12px';
+    valEl.style.color = PAL_OLD_GOLD;
+    valEl.style.minWidth = '42px';
+    valEl.textContent = formatVal(value);
+    input.addEventListener('input', () => {
+      const num = Number(input.value);
+      valEl.textContent = formatVal(num);
+      onChange(num);
+    });
+    wrap.append(text, input, valEl);
+    return { wrap, valEl };
+  };
+
+  const applyCameraForTab = (): void => {
+    const w = Math.max(1, container.clientWidth || window.innerWidth || 1280);
+    const h = Math.max(1, container.clientHeight || window.innerHeight || 720);
+    const nextAspect = w / h;
+    const halfH = activeTab === 'archer' ? ARCHER_ORTHO_HALF_HEIGHT : ORTHO_HALF_HEIGHT;
+    camera.left = -halfH * nextAspect;
+    camera.right = halfH * nextAspect;
+    camera.top = halfH;
+    camera.bottom = -halfH;
+    camera.position.set(0, activeTab === 'archer' ? -0.05 : 0.2, 10);
+    camera.lookAt(0, activeTab === 'archer' ? -0.05 : 0.2, 0);
+    camera.updateProjectionMatrix();
+  };
 
   const updateControlsUi = (): void => {
-    for (const [id, btn] of presetButtons) {
-      styleButton(btn, id === preset, 'red');
-    }
-    for (const [spd, btn] of speedButtons) {
-      styleButton(btn, spd === speedMult, 'gold');
-    }
+    styleButton(tabBellBtn, activeTab === 'blind_bell', 'gold');
+    styleButton(tabArcherBtn, activeTab === 'archer', 'gold');
+    bellControlsWrap.style.display = activeTab === 'blind_bell' ? 'flex' : 'none';
+    archerControlsWrap.style.display = activeTab === 'archer' ? 'flex' : 'none';
+    rig.root.visible = activeTab === 'blind_bell';
+    if (archerRig) archerRig.root.visible = activeTab === 'archer';
+
+    for (const [id, btn] of presetButtons) styleButton(btn, id === preset, 'red');
+    for (const [spd, btn] of speedButtons) styleButton(btn, spd === speedMult, 'gold');
     styleButton(pauseBtn, paused, 'gold');
     pauseBtn.textContent = paused ? 'Devam (Space)' : 'Duraklat (Space)';
     stepBtn.disabled = !paused;
@@ -530,7 +736,38 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
     styleButton(hitboxBtn, showHitboxes, 'cyan');
     bgBtn.textContent = darkBg ? 'Zemin: Koyu Kömür' : 'Zemin: Kül Parşömen';
     styleButton(bgBtn, !darkBg, 'gold');
+
+    for (const [id, btn] of archerStateButtons) styleButton(btn, id === archerState, 'red');
+    for (const [id, btn] of archerWeaponButtons) styleButton(btn, id === archerWeapon, 'gold');
+    styleButton(archerDebugBtn, archerShowDebug, 'cyan');
+    archerBgBtn.textContent = darkBg ? 'Zemin: Koyu Kömür' : 'Zemin: Kül Parşömen';
+    styleButton(archerBgBtn, !darkBg, 'gold');
   };
+
+  tabBellBtn.addEventListener('click', () => {
+    activeTab = 'blind_bell';
+    bodyHitboxLoop.visible = showHitboxes;
+    bellHitboxLoop.visible = showHitboxes;
+    pendulumRod.visible = showHitboxes;
+    archerAnchors.visible = false;
+    boneLines.visible = showBones;
+    jointPoints.visible = showBones;
+    applyCameraForTab();
+    updateControlsUi();
+  });
+
+  tabArcherBtn.addEventListener('click', () => {
+    activeTab = 'archer';
+    ensureArcherRig();
+    bodyHitboxLoop.visible = false;
+    bellHitboxLoop.visible = false;
+    pendulumRod.visible = false;
+    boneLines.visible = archerShowDebug;
+    jointPoints.visible = archerShowDebug;
+    archerAnchors.visible = archerShowDebug;
+    applyCameraForTab();
+    updateControlsUi();
+  });
 
   for (const def of RIG_LAB_PRESETS) {
     const btn = document.createElement('button');
@@ -552,7 +789,6 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   shudderBtn.textContent = 'Direnç Darbesi';
   styleButton(shudderBtn, false, 'gold');
   shudderBtn.addEventListener('click', () => rig.triggerResistantHitShudder());
-
   utilityRow.append(stunBtn, shudderBtn);
 
   for (const spd of SPEED_OPTIONS) {
@@ -601,8 +837,10 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   bonesBtn.textContent = 'Kemikler (B)';
   bonesBtn.addEventListener('click', () => {
     showBones = !showBones;
-    boneLines.visible = showBones;
-    jointPoints.visible = showBones;
+    if (activeTab === 'blind_bell') {
+      boneLines.visible = showBones;
+      jointPoints.visible = showBones;
+    }
     updateControlsUi();
   });
 
@@ -610,37 +848,118 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   hitboxBtn.textContent = 'Hitbox (H)';
   hitboxBtn.addEventListener('click', () => {
     showHitboxes = !showHitboxes;
-    bodyHitboxLoop.visible = showHitboxes;
-    bellHitboxLoop.visible = showHitboxes;
-    pendulumRod.visible = showHitboxes;
+    if (activeTab === 'blind_bell') {
+      bodyHitboxLoop.visible = showHitboxes;
+      bellHitboxLoop.visible = showHitboxes;
+      pendulumRod.visible = showHitboxes;
+    }
     updateControlsUi();
   });
 
-  const bgBtn = document.createElement('button');
-  bgBtn.addEventListener('click', () => {
+  const toggleBg = (): void => {
     darkBg = !darkBg;
     const bgHex = darkBg ? BG_INK_HEX : BG_PARCHMENT_HEX;
     scene.background = darkBg ? bgInkColor : bgParchmentColor;
     renderer.setClearColor(bgHex, 1);
     wrapper.style.background = darkBg ? PAL_INK : PAL_ASH_PARCHMENT;
     updateControlsUi();
-  });
+  };
 
-  utilityRow.append(
-    pauseBtn,
-    stepBtn,
-    facingBtn,
-    swayBtn,
-    bonesBtn,
-    hitboxBtn,
-    bgBtn,
+  const bgBtn = document.createElement('button');
+  bgBtn.addEventListener('click', toggleBg);
+  utilityRow.append(pauseBtn, stepBtn, facingBtn, swayBtn, bonesBtn, hitboxBtn, bgBtn);
+
+  // Build Archer tab controls
+  for (const st of RIG_LAB_ARCHER_STATES) {
+    const btn = document.createElement('button');
+    btn.textContent = st.label;
+    btn.addEventListener('click', () => {
+      archerState = st.id;
+      if (st.id === 'release') archerRig?.triggerRelease();
+      if (st.id === 'hurt') archerRig?.triggerHurt();
+      if (st.id === 'disruptor') archerRig?.triggerDisruptor();
+      archerRig?.setDefeat(st.id === 'defeat');
+      updateControlsUi();
+    });
+    archerStateButtons.set(st.id, btn);
+    archerStateRow.appendChild(btn);
+  }
+
+  for (const wp of RIG_LAB_ARCHER_WEAPONS) {
+    const btn = document.createElement('button');
+    btn.textContent = wp.label;
+    btn.addEventListener('click', () => {
+      archerWeapon = wp.id;
+      updateControlsUi();
+    });
+    archerWeaponButtons.set(wp.id, btn);
+    archerWeaponRow.appendChild(btn);
+  }
+
+  const aimSlider = makeSlider(
+    'Nişan Açısı',
+    -45,
+    75,
+    1,
+    archerAimDeg,
+    (v) => `${Math.round(v)}°`,
+    (v) => {
+      archerAimDeg = v;
+    },
   );
+  const drawSlider = makeSlider(
+    'Germe',
+    0,
+    100,
+    1,
+    archerDrawPct,
+    (v) => `${Math.round(v)}%`,
+    (v) => {
+      archerDrawPct = v;
+    },
+  );
+  const windSlider = makeSlider(
+    'Rüzgâr',
+    -1,
+    1,
+    0.05,
+    archerWind,
+    (v) => v.toFixed(2),
+    (v) => {
+      archerWind = v;
+    },
+  );
+  const archerDebugBtn = document.createElement('button');
+  archerDebugBtn.textContent = 'İskelet / IK / Pivot Göster';
+  archerDebugBtn.addEventListener('click', () => {
+    archerShowDebug = !archerShowDebug;
+    boneLines.visible = archerShowDebug;
+    jointPoints.visible = archerShowDebug;
+    archerAnchors.visible = archerShowDebug;
+    updateControlsUi();
+  });
+  const archerBgBtn = document.createElement('button');
+  archerBgBtn.addEventListener('click', toggleBg);
+  archerSliderRow.append(
+    aimSlider.wrap,
+    drawSlider.wrap,
+    windSlider.wrap,
+    archerDebugBtn,
+    archerBgBtn,
+  );
+
   updateControlsUi();
 
   const updateGizmos = (): void => {
-    if (showBones) {
-      for (let i = 0; i < bonePairs.length; i++) {
-        const [parentBone, childBone] = bonePairs[i]!;
+    const isArcher = activeTab === 'archer';
+    const showSkeleton = isArcher ? archerShowDebug : showBones;
+    const activePairs = isArcher ? archerBonePairs : bonePairs;
+    const activeList = isArcher ? archerBones : allBones;
+
+    if (showSkeleton) {
+      const segCount = Math.min(maxBoneSegs, activePairs.length);
+      for (let i = 0; i < segCount; i++) {
+        const [parentBone, childBone] = activePairs[i]!;
         parentBone.getWorldPosition(tmpA);
         childBone.getWorldPosition(tmpB);
         const o = i * 6;
@@ -651,19 +970,42 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
         boneLinePositions[o + 4] = tmpB.y;
         boneLinePositions[o + 5] = 2;
       }
+      boneLineGeo.setDrawRange(0, segCount * 2);
       boneLineAttr.needsUpdate = true;
 
-      for (let i = 0; i < allBones.length; i++) {
-        allBones[i]!.getWorldPosition(tmpA);
+      const ptCount = Math.min(maxJointPts, activeList.length);
+      for (let i = 0; i < ptCount; i++) {
+        activeList[i]!.getWorldPosition(tmpA);
         const o = i * 3;
         jointPositions[o] = tmpA.x;
         jointPositions[o + 1] = tmpA.y;
         jointPositions[o + 2] = 2.05;
       }
+      jointGeo.setDrawRange(0, ptCount);
       jointAttr.needsUpdate = true;
     }
 
-    if (showHitboxes) {
+    if (isArcher && archerShowDebug && archerRig) {
+      const dbg = archerRig.getDebugReadout();
+      archerAnchorPositions[0] = dbg.bowUpperTipWorld.x;
+      archerAnchorPositions[1] = dbg.bowUpperTipWorld.y;
+      archerAnchorPositions[2] = 2.1;
+      archerAnchorPositions[3] = dbg.bowLowerTipWorld.x;
+      archerAnchorPositions[4] = dbg.bowLowerTipWorld.y;
+      archerAnchorPositions[5] = 2.1;
+      archerAnchorPositions[6] = dbg.bowGripWorld.x;
+      archerAnchorPositions[7] = dbg.bowGripWorld.y;
+      archerAnchorPositions[8] = 2.1;
+      archerAnchorPositions[9] = dbg.nockWorld.x;
+      archerAnchorPositions[10] = dbg.nockWorld.y;
+      archerAnchorPositions[11] = 2.1;
+      archerAnchorPositions[12] = dbg.quiverGrabWorld.x;
+      archerAnchorPositions[13] = dbg.quiverGrabWorld.y;
+      archerAnchorPositions[14] = 2.1;
+      archerAnchorAttr.needsUpdate = true;
+    }
+
+    if (!isArcher && showHitboxes) {
       bodyHitboxLoop.position.set(rig.root.position.x, rig.root.position.y, 2.1);
 
       rig.parts.bellPivot.getWorldPosition(tmpA);
@@ -684,6 +1026,33 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   };
 
   const renderTick = (stepDt: number): void => {
+    if (activeTab === 'archer') {
+      if (archerRig) {
+        const drawRatio = archerDrawPct / 100;
+        archerRig.setAimState({
+          aimAngleRad: (archerAimDeg * Math.PI) / 180,
+          drawRatio,
+          drawFrameIndex: drawRatio < 0.25 ? 0 : drawRatio < 0.6 ? 1 : drawRatio < 0.9 ? 2 : 3,
+          sweetSpotActive: drawRatio >= 0.92,
+          tremorAngleRad: 0,
+          activeBowId: archerWeapon === 'disruptor' ? 'hunter' : archerWeapon,
+          windForce: archerWind * 4.5,
+          isFocusActive: archerState === 'focus',
+          isDefeated: archerState === 'defeat',
+          stateOverride: archerState,
+          weaponOverride: archerWeapon,
+        });
+        archerRig.update(stepDt);
+        const dbg = archerRig.getDebugReadout();
+        telemetryEl.textContent = `state=${dbg.state} | weapon=${dbg.weaponProfile} | flex=${dbg.bowFlex.toFixed(2)} | bones=${archerBones.length} | t=${simTimeSec.toFixed(2)}s`;
+      } else {
+        telemetryEl.textContent = 'Avcı 10-Parça yükleniyor...';
+      }
+      updateGizmos();
+      renderer.render(scene, camera);
+      return;
+    }
+
     const snap = buildRigLabBossSnapshot(preset, simTimeSec, {
       facingX,
       swayMode,
@@ -699,12 +1068,7 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
     if (disposed) return;
     const w = Math.max(1, container.clientWidth || window.innerWidth || 1280);
     const h = Math.max(1, container.clientHeight || window.innerHeight || 720);
-    const nextAspect = w / h;
-    camera.left = -ORTHO_HALF_HEIGHT * nextAspect;
-    camera.right = ORTHO_HALF_HEIGHT * nextAspect;
-    camera.top = ORTHO_HALF_HEIGHT;
-    camera.bottom = -ORTHO_HALF_HEIGHT;
-    camera.updateProjectionMatrix();
+    applyCameraForTab();
     renderer.setPixelRatio(clampDevicePixelRatio(window.devicePixelRatio || 1));
     renderer.setSize(w, h);
   };
@@ -715,15 +1079,24 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
       paused = !paused;
       updateControlsUi();
     } else if (event.code === 'KeyB') {
-      showBones = !showBones;
-      boneLines.visible = showBones;
-      jointPoints.visible = showBones;
+      if (activeTab === 'archer') {
+        archerShowDebug = !archerShowDebug;
+        boneLines.visible = archerShowDebug;
+        jointPoints.visible = archerShowDebug;
+        archerAnchors.visible = archerShowDebug;
+      } else {
+        showBones = !showBones;
+        boneLines.visible = showBones;
+        jointPoints.visible = showBones;
+      }
       updateControlsUi();
     } else if (event.code === 'KeyH') {
-      showHitboxes = !showHitboxes;
-      bodyHitboxLoop.visible = showHitboxes;
-      bellHitboxLoop.visible = showHitboxes;
-      pendulumRod.visible = showHitboxes;
+      if (activeTab === 'blind_bell') {
+        showHitboxes = !showHitboxes;
+        bodyHitboxLoop.visible = showHitboxes;
+        bellHitboxLoop.visible = showHitboxes;
+        pendulumRod.visible = showHitboxes;
+      }
       updateControlsUi();
     } else if (paused && (event.code === 'ArrowRight' || event.key === '.')) {
       stepOneFrame();
@@ -754,14 +1127,16 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
     window.removeEventListener('resize', onResize);
     window.removeEventListener('keydown', onKeyDown);
     rig.dispose();
-    for (const tex of loadedTextures) {
-      tex.dispose();
-    }
+    archerRig?.dispose();
+    archerRig = null;
+    for (const tex of loadedTextures) tex.dispose();
     loadedTextures.length = 0;
     boneLineGeo.dispose();
     boneLineMat.dispose();
     jointGeo.dispose();
     jointMat.dispose();
+    archerAnchorGeo.dispose();
+    archerAnchorMat.dispose();
     bodyHitboxGeo.dispose();
     bodyHitboxMat.dispose();
     bellHitboxGeo.dispose();

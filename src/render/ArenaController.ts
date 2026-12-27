@@ -915,6 +915,7 @@ export function createArenaController(
           vfxPool.spawnShockwave(tmpMuzzle.x, tmpMuzzle.y, 0.85, PAPER_WHITE_HEX);
           vfxPool.spawnSparks(tmpMuzzle.x, tmpMuzzle.y, 4, OLD_GOLD_HEX);
         }
+        archerRig?.triggerRelease();
       }),
     );
 
@@ -1073,6 +1074,7 @@ export function createArenaController(
       sim.events.on('hunter:damaged', () => {
         corruptionSpike = 0.62;
         shakeIntensity = Math.max(shakeIntensity, 0.3);
+        archerRig?.triggerHurt();
       }),
     );
 
@@ -1315,6 +1317,7 @@ export function createArenaController(
     if (!simulation) return;
     options.audio?.resetForRetry();
     ballisticAimArc.hide();
+    archerRig?.setDefeat(false);
     vfxPool.syncArrows([]);
     vfxPool.clearParticles();
     for (const rig of funeralVisualPool) {
@@ -1357,7 +1360,9 @@ export function createArenaController(
         diorama.loadTexture4K('/assets/sprites/crow-helm.png').catch(() => null),
         diorama.loadTexture4K(propPaths.lanternPath).catch(() => null),
         diorama.loadTexture4K(propPaths.crackedRockPath).catch(() => null),
-        createArcherRig(atlasLoader),
+        createArcherRig(atlasLoader, {
+          loadTexture: (texPath) => diorama.loadTexture4K(texPath),
+        }),
       ]);
     if (disposed) {
       loadedArcher.dispose();
@@ -1422,6 +1427,7 @@ export function createArenaController(
           const fired = simulation?.fireDisruptor(worldAimAngleRad);
           if (fired) {
             options.audio?.onDisruptorFire();
+            archerRig?.triggerDisruptor();
           }
         },
         onSelectBow: (bowId) => {
@@ -1485,6 +1491,8 @@ export function createArenaController(
         windSensitivity: effectiveWindSens,
         launchSpeed: baseSpeed,
         gravity: DEFAULT_GRAVITY,
+        isFocusActive: snapshot.focusAndParry.focusActive,
+        isDefeated: snapshot.outcome === 'defeat',
       });
       archerRig.update(safeDt);
 
