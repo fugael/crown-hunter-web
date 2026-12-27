@@ -58,6 +58,7 @@ const LAYOUT_PATH = path.resolve(ROOT_DIR, 'src/data/archer-rig-layout.json');
 const ARCHER_FILES = [
   'archer-hat.png',
   'archer-head.png',
+  'archer-capelet.png',
   'archer-torso.png',
   'archer-cloak.png',
   'archer-arm-front.png',
@@ -164,8 +165,8 @@ function measureLegBootDirection(decoded: {
   };
 }
 
-describe('PAKET AVCI-1: 10-part modular archer rig assets & layout', () => {
-  it('validates all 10 archer-*.png files exist, stay <= 768px and < 450 KB, and match asset-manifest.json SHA-256', () => {
+describe('PAKET AVCI-1/2c: 11-part modular archer rig assets & layout', () => {
+  it('validates all 11 archer-*.png files exist, stay <= 768px and < 450 KB, and match asset-manifest.json SHA-256', () => {
     const manifest = JSON.parse(
       fs.readFileSync(MANIFEST_PATH, 'utf8'),
     ) as AssetManifestEntry[];
@@ -279,15 +280,16 @@ describe('PAKET AVCI-1: 10-part modular archer rig assets & layout', () => {
 
     const expectedKeys = [
       'cloak',
-      'armBack',
-      'legBack',
       'quiver',
+      'legBack',
       'legFront',
       'torso',
-      'head',
-      'hat',
+      'armBack',
       'bow',
       'armFront',
+      'capelet',
+      'head',
+      'hat',
     ];
     expect(Object.keys(layout.parts).sort()).toEqual([...expectedKeys].sort());
 

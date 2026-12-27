@@ -216,7 +216,78 @@ def calibrate_bow_vertical(arr: np.ndarray) -> tuple[np.ndarray, float]:
     return rot_arr, tilt_deg
 
 
-def finalize_part(arr: np.ndarray, out_path: Path) -> tuple[np.ndarray, int, int, int]:
+def split_torso_capelet_and_skirt(raw_torso: np.ndarray) -> tuple[np.ndarray, np.ndarray, tuple[float, float]]:
+    """Split raw torso into upper ragged capelet and overlapping lower tunic/skirt with shared anchor."""
+    h, w, _ = raw_torso.shape
+    xs = np.arange(w)
+    yy = np.arange(h)[:, None]
+
+    # Exact hand-traced ragged bottom hem of the upper capelet on raw torso (703 x 831)
+    cape_hem_pts = [
+        (0, 428),
+        (45, 405),
+        (75, 412),
+        (112, 385),
+        (145, 370),
+        (175, 388),
+        (194, 410),
+        (226, 384),
+        (255, 380),
+        (270, 402),
+        (266, 456),
+        (304, 426),
+        (324, 398),
+        (345, 394),
+        (352, 415),
+        (368, 392),
+        (398, 336),
+        (412, 355),
+        (427, 318),
+        (445, 245),
+        (458, 250),
+        (494, 376),
+        (512, 412),
+        (518, 496),
+        (556, 434),
+        (576, 452),
+        (590, 478),
+        (606, 426),
+        (636, 444),
+        (664, 464),
+        (703, 502),
+    ]
+    hem_y = np.interp(xs, [pt[0] for pt in cape_hem_pts], [pt[1] for pt in cape_hem_pts])
+    capelet = raw_torso.copy()
+    capelet[yy > hem_y[None, :]] = 0
+
+    # Lower tunic/skirt starts tucked cleanly underneath the capelet so breathing never opens a gap
+    # and tapers away smoothly from overhanging left/right capelet wings
+    skirt_top_pts = [
+        (0, 620),
+        (150, 505),
+        (195, 425),
+        (245, 320),
+        (330, 240),
+        (445, 195),
+        (535, 265),
+        (585, 385),
+        (612, 505),
+        (703, 620),
+    ]
+    skirt_top_y = np.interp(xs, [pt[0] for pt in skirt_top_pts], [pt[1] for pt in skirt_top_pts])
+    skirt = raw_torso.copy()
+    skirt[yy < skirt_top_y[None, :]] = 0
+
+    # Shared opaque registration point directly below the bone clasp (exists in both capelet & skirt)
+    shared_anchor = (445.0, 222.0)
+    return capelet, skirt, shared_anchor
+
+
+def finalize_part(
+    arr: np.ndarray,
+    out_path: Path,
+    forced_scale: float | None = None,
+) -> tuple[np.ndarray, int, int, int, dict[str, float]]:
     """Tight-crop with 8px padding, cap long edge <= 768px, scrub borders/halos/dirty RGB, save PNG."""
     clean = scrub_alpha_and_halo(arr, alpha_floor=8)
     ys, xs = np.where(clean[:, :, 3] > 8)
@@ -226,7 +297,7 @@ def finalize_part(arr: np.ndarray, out_path: Path) -> tuple[np.ndarray, int, int
 
     th, tw, _ = tight.shape
     inner_max = MAX_LONG_EDGE - PAD_PX * 2
-    scale = min(1.0, inner_max / max(tw, th))
+    scale = forced_scale if forced_scale is not None else min(1.0, inner_max / max(tw, th))
     rw = max(1, round(tw * scale))
     rh = max(1, round(th * scale))
 
@@ -246,10 +317,12 @@ def finalize_part(arr: np.ndarray, out_path: Path) -> tuple[np.ndarray, int, int
 
     Image.fromarray(padded, mode="RGBA").save(out_path, format="PNG", optimize=True)
     size_bytes = out_path.stat().st_size
+    used_scale = scale
     if size_bytes >= MAX_BYTES:
         # Step down slightly only if needed to satisfy strict < 450 KB cap
-        rw2 = max(1, round(rw * 0.85))
-        rh2 = max(1, round(rh * 0.85))
+        used_scale = scale * 0.85
+        rw2 = max(1, round(tw * used_scale))
+        rh2 = max(1, round(th * used_scale))
         resized2 = np.array(
             Image.fromarray(tight, mode="RGBA").resize((rw2, rh2), Image.Resampling.LANCZOS)
         )
@@ -265,7 +338,8 @@ def finalize_part(arr: np.ndarray, out_path: Path) -> tuple[np.ndarray, int, int
         padded = padded2
         size_bytes = out_path.stat().st_size
 
-    return padded, padded.shape[1], padded.shape[0], size_bytes
+    meta = {"x0": float(x0), "y0": float(y0), "scale": float(used_scale), "pad": float(PAD_PX)}
+    return padded, padded.shape[1], padded.shape[0], size_bytes, meta
 
 
 def snap_to_opaque(alpha: np.ndarray, px: float, py: float, threshold: int = 128) -> tuple[float, float]:
@@ -299,8 +373,20 @@ def dist(a: dict[str, Any], b: dict[str, Any]) -> float:
     )
 
 
-def measure_parts_layout(final_imgs: dict[str, np.ndarray], bow_tilt_deg: float) -> dict[str, Any]:
+def measure_parts_layout(
+    final_imgs: dict[str, np.ndarray],
+    crop_metas: dict[str, dict[str, float]],
+    shared_torso_anchor: tuple[float, float],
+    bow_tilt_deg: float,
+) -> dict[str, Any]:
     """Measure every pivot, IK joint, and string/tip anchor directly from final PNG pixels."""
+
+    def map_raw_pt(part_key: str, rx: float, ry: float) -> tuple[float, float]:
+        m = crop_metas[part_key]
+        return (
+            (rx - m["x0"]) * m["scale"] + m["pad"],
+            (ry - m["y0"]) * m["scale"] + m["pad"],
+        )
 
     # --- Hat ---
     hat_a = final_imgs["hat"][:, :, 3]
@@ -331,18 +417,20 @@ def measure_parts_layout(final_imgs: dict[str, np.ndarray], bow_tilt_deg: float)
     ht_i = int(np.argmax(hair_score))
     head_hair_tip = snap_to_opaque(head_a, float(hd_xs[ht_i]), float(hd_ys[ht_i]))
 
-    # --- Torso ---
+    # --- Capelet (upper collar, bone clasp & tattered shoulder mantle) ---
+    cap_a = final_imgs["capelet"][:, :, 3]
+    cph, cpw = cap_a.shape
+    cap_pivot = snap_to_opaque(cap_a, *map_raw_pt("capelet", *shared_torso_anchor))
+    cap_neck_socket = snap_to_opaque(cap_a, *map_raw_pt("capelet", 435.0, 96.0))
+    cap_clasp = snap_to_opaque(cap_a, *map_raw_pt("capelet", 458.0, 178.0))
+
+    # --- Torso (lower ribbed tunic & tattered skirt — exact 0px shared anchor with capelet!) ---
     torso_a = final_imgs["torso"][:, :, 3]
     trh, trw = torso_a.shape
-    collar_x, collar_y = find_row_centroid(torso_a, int(trh * 0.06), int(trh * 0.16))
-    torso_pivot = snap_to_opaque(torso_a, collar_x, collar_y)
-    # Neck top socket, front shoulder (left edge upper chest), back shoulder (right edge upper chest), hip
-    neck_socket = snap_to_opaque(torso_a, collar_x + 4, trh * 0.10)
-    sh_front_l, sh_front_r, _ = find_row_bounds(torso_a, int(trh * 0.28))
-    shoulder_front = snap_to_opaque(torso_a, sh_front_r - (sh_front_r - sh_front_l) * 0.20, trh * 0.28)
-    shoulder_back = snap_to_opaque(torso_a, sh_front_l + (sh_front_r - sh_front_l) * 0.24, trh * 0.26)
-    hip_cx, _ = find_row_centroid(torso_a, int(trh * 0.56), int(trh * 0.72))
-    hip_center = snap_to_opaque(torso_a, hip_cx, trh * 0.64)
+    torso_pivot = snap_to_opaque(torso_a, *map_raw_pt("torso", *shared_torso_anchor))
+    shoulder_front = snap_to_opaque(torso_a, *map_raw_pt("torso", 500.0, 315.0))
+    shoulder_back = snap_to_opaque(torso_a, *map_raw_pt("torso", 268.0, 310.0))
+    hip_center = snap_to_opaque(torso_a, *map_raw_pt("torso", 378.0, 525.0))
 
     # --- Cloak (4-bone chain from collar down to trailing left hem tip) ---
     cloak_a = final_imgs["cloak"][:, :, 3]
@@ -478,7 +566,7 @@ def measure_parts_layout(final_imgs: dict[str, np.ndarray], bow_tilt_deg: float)
                 "zOrder": 0,
                 "attachTo": "torso",
                 "attachOffset": {"x": -18, "y": -8},
-                "worldScale": 1.06,
+                "worldScale": 1.24,
                 "pivot": pt(clw, clh, *cloak_collar),
                 "joints": {
                     "collar": pt(clw, clh, *cloak_collar),
@@ -487,21 +575,19 @@ def measure_parts_layout(final_imgs: dict[str, np.ndarray], bow_tilt_deg: float)
                     "hemTip": pt(clw, clh, *cloak_hem),
                 },
             },
-            "armBack": {
-                "file": "archer-arm-back.png",
-                "width": ab_w,
-                "height": ab_h,
+            "quiver": {
+                "file": "archer-quiver.png",
+                "width": qvw,
+                "height": qvh,
                 "zOrder": 1,
-                "attachTo": "torso.shoulderBack",
-                "attachOffset": {"x": -6, "y": 4},
+                "attachTo": "torso.hip",
+                "attachOffset": {"x": -48, "y": -92},
                 "worldScale": 0.62,
-                "pivot": ab_sh_d,
+                "pivot": pt(qvw, qvh, *qv_hip),
                 "joints": {
-                    "shoulder": ab_sh_d,
-                    "elbow": ab_el_d,
-                    "handNock": ab_nk_d,
+                    "hipAttach": pt(qvw, qvh, *qv_hip),
+                    "arrowGrabPoint": pt(qvw, qvh, *qv_grab),
                 },
-                "ikLengths": make_ik(ab_sh_d, ab_el_d, ab_nk_d, ab_w, ab_h),
             },
             "legBack": {
                 "file": "archer-leg-back.png",
@@ -510,7 +596,7 @@ def measure_parts_layout(final_imgs: dict[str, np.ndarray], bow_tilt_deg: float)
                 "zOrder": 2,
                 "attachTo": "torso.hip",
                 "attachOffset": {"x": -18, "y": 24},
-                "worldScale": 0.86,
+                "worldScale": 1.12,
                 "pivot": lb_hp_d,
                 "joints": {
                     "hip": lb_hp_d,
@@ -519,28 +605,14 @@ def measure_parts_layout(final_imgs: dict[str, np.ndarray], bow_tilt_deg: float)
                 },
                 "ikLengths": make_ik(lb_hp_d, lb_kn_d, lb_an_d, lb_w, lb_h),
             },
-            "quiver": {
-                "file": "archer-quiver.png",
-                "width": qvw,
-                "height": qvh,
-                "zOrder": 3,
-                "attachTo": "torso.hip",
-                "attachOffset": {"x": -48, "y": -92},
-                "worldScale": 0.66,
-                "pivot": pt(qvw, qvh, *qv_hip),
-                "joints": {
-                    "hipAttach": pt(qvw, qvh, *qv_hip),
-                    "arrowGrabPoint": pt(qvw, qvh, *qv_grab),
-                },
-            },
             "legFront": {
                 "file": "archer-leg-front.png",
                 "width": lf_w,
                 "height": lf_h,
-                "zOrder": 4,
+                "zOrder": 3,
                 "attachTo": "torso.hip",
                 "attachOffset": {"x": 16, "y": 22},
-                "worldScale": 0.88,
+                "worldScale": 1.14,
                 "pivot": lf_hp_d,
                 "joints": {
                     "hip": lf_hp_d,
@@ -553,25 +625,86 @@ def measure_parts_layout(final_imgs: dict[str, np.ndarray], bow_tilt_deg: float)
                 "file": "archer-torso.png",
                 "width": trw,
                 "height": trh,
-                "zOrder": 5,
+                "zOrder": 4,
                 "attachTo": "root",
                 "attachOffset": {"x": 0, "y": 0},
-                "worldScale": 1.0,
+                "worldScale": 0.92,
                 "pivot": pt(trw, trh, *torso_pivot),
                 "joints": {
                     "collar": pt(trw, trh, *torso_pivot),
-                    "neckSocket": pt(trw, trh, *neck_socket),
                     "shoulderFront": pt(trw, trh, *shoulder_front),
                     "shoulderBack": pt(trw, trh, *shoulder_back),
                     "hip": pt(trw, trh, *hip_center),
+                },
+            },
+            "armBack": {
+                "file": "archer-arm-back.png",
+                "width": ab_w,
+                "height": ab_h,
+                "zOrder": 5,
+                "attachTo": "torso.shoulderBack",
+                "attachOffset": {"x": -6, "y": 4},
+                "worldScale": 0.68,
+                "pivot": ab_sh_d,
+                "joints": {
+                    "shoulder": ab_sh_d,
+                    "elbow": ab_el_d,
+                    "handNock": ab_nk_d,
+                },
+                "ikLengths": make_ik(ab_sh_d, ab_el_d, ab_nk_d, ab_w, ab_h),
+            },
+            "bow": {
+                "file": "archer-bow.png",
+                "width": bw,
+                "height": bh,
+                "zOrder": 6,
+                "attachTo": "armFront.handGrip",
+                "attachOffset": {"x": 4, "y": 0},
+                "worldScale": 1.54,
+                "pivot": bow_gr_d,
+                "joints": {
+                    "grip": bow_gr_d,
+                    "upperTip": bow_ut_d,
+                    "lowerTip": bow_lt_d,
+                },
+            },
+            "armFront": {
+                "file": "archer-arm-front.png",
+                "width": af_w,
+                "height": af_h,
+                "zOrder": 7,
+                "attachTo": "torso.shoulderFront",
+                "attachOffset": {"x": 14, "y": 4},
+                "worldScale": 0.72,
+                "pivot": af_sh_d,
+                "joints": {
+                    "shoulder": af_sh_d,
+                    "elbow": af_el_d,
+                    "handGrip": af_gr_d,
+                },
+                "ikLengths": make_ik(af_sh_d, af_el_d, af_gr_d, af_w, af_h),
+            },
+            "capelet": {
+                "file": "archer-capelet.png",
+                "width": cpw,
+                "height": cph,
+                "zOrder": 8,
+                "attachTo": "torso.collar",
+                "attachOffset": {"x": 0, "y": 0},
+                "worldScale": 0.92,
+                "pivot": pt(cpw, cph, *cap_pivot),
+                "joints": {
+                    "collar": pt(cpw, cph, *cap_pivot),
+                    "clasp": pt(cpw, cph, *cap_clasp),
+                    "neckSocket": pt(cpw, cph, *cap_neck_socket),
                 },
             },
             "head": {
                 "file": "archer-head.png",
                 "width": hdw,
                 "height": hdh,
-                "zOrder": 6,
-                "attachTo": "torso.neckSocket",
+                "zOrder": 9,
+                "attachTo": "capelet.neckSocket",
                 "attachOffset": {"x": 4, "y": 8},
                 "worldScale": 0.72,
                 "pivot": pt(hdw, hdh, *head_neck),
@@ -585,46 +718,15 @@ def measure_parts_layout(final_imgs: dict[str, np.ndarray], bow_tilt_deg: float)
                 "file": "archer-hat.png",
                 "width": hw,
                 "height": hh,
-                "zOrder": 7,
+                "zOrder": 10,
                 "attachTo": "head.hatAnchor",
                 "attachOffset": {"x": -4, "y": -26},
-                "worldScale": 0.90,
+                "worldScale": 0.96,
                 "pivot": pt(hw, hh, *hat_crown),
                 "joints": {
                     "crownAnchor": pt(hw, hh, *hat_crown),
                     "tipAnchor": pt(hw, hh, *hat_tip),
                 },
-            },
-            "bow": {
-                "file": "archer-bow.png",
-                "width": bw,
-                "height": bh,
-                "zOrder": 8,
-                "attachTo": "armFront.handGrip",
-                "attachOffset": {"x": 4, "y": 0},
-                "worldScale": 1.06,
-                "pivot": bow_gr_d,
-                "joints": {
-                    "grip": bow_gr_d,
-                    "upperTip": bow_ut_d,
-                    "lowerTip": bow_lt_d,
-                },
-            },
-            "armFront": {
-                "file": "archer-arm-front.png",
-                "width": af_w,
-                "height": af_h,
-                "zOrder": 9,
-                "attachTo": "torso.shoulderFront",
-                "attachOffset": {"x": 14, "y": 4},
-                "worldScale": 0.68,
-                "pivot": af_sh_d,
-                "joints": {
-                    "shoulder": af_sh_d,
-                    "elbow": af_el_d,
-                    "handGrip": af_gr_d,
-                },
-                "ikLengths": make_ik(af_sh_d, af_el_d, af_gr_d, af_w, af_h),
             },
         },
     }
@@ -665,6 +767,7 @@ def render_assembly_previews(final_imgs: dict[str, np.ndarray], layout: dict[str
     # Order dependencies so parent joints resolve before children
     resolve_order = [
         "torso",
+        "capelet",
         "cloak",
         "quiver",
         "legBack",
@@ -679,11 +782,10 @@ def render_assembly_previews(final_imgs: dict[str, np.ndarray], layout: dict[str
     for name in resolve_order:
         spec = parts[name]
         sc = base_scale * float(spec["worldScale"])
-        # Normalize disparate pixel canvas resolutions cleanly to realistic hero silhouette
-        # Also keep quiver peeking over back shoulder
         sc *= {
             "torso": 1.0,
-            "cloak": 1.02,
+            "capelet": 1.0,
+            "cloak": 1.0,
             "head": 0.96,
             "hat": 0.98,
             "quiver": 0.86,
@@ -691,7 +793,7 @@ def render_assembly_previews(final_imgs: dict[str, np.ndarray], layout: dict[str
             "legBack": 0.98,
             "armFront": 0.95,
             "armBack": 0.98,
-            "bow": 1.08,
+            "bow": 1.0,
         }[name]
 
         attach = spec["attachTo"]
@@ -790,12 +892,20 @@ def main() -> None:
         },
     )
 
+    # Split raw torso cleanly into upper capelet (covers shoulders) + overlapping lower skirt
+    raw_torso = parts_s1["torso"]
+    capelet_raw, skirt_raw, shared_torso_anchor = split_torso_capelet_and_skirt(raw_torso)
+    parts_s1["capelet"] = capelet_raw
+    parts_s1["torso"] = skirt_raw
+    shared_torso_scale = min(1.0, (MAX_LONG_EDGE - PAD_PX * 2) / max(raw_torso.shape[0], raw_torso.shape[1]))
+
     # Mandatory geometry calibrations
     parts_s2["leg-front"] = np.fliplr(parts_s2["leg-front"]).copy()
     parts_s2["bow"], bow_tilt_deg = calibrate_bow_vertical(parts_s2["bow"])
 
     all_raw = {**parts_s1, **parts_s2}
     final_imgs: dict[str, np.ndarray] = {}
+    crop_metas: dict[str, dict[str, float]] = {}
     manifest_updates: list[dict[str, Any]] = []
 
     print(f"Bow source tilt compensated: {bow_tilt_deg:.3f} deg")
@@ -804,6 +914,7 @@ def main() -> None:
     ordered_names = [
         ("hat", "tools/art-sources/archer-sheet-1.png", "archer_rig_hat"),
         ("head", "tools/art-sources/archer-sheet-1.png", "archer_rig_head"),
+        ("capelet", "tools/art-sources/archer-sheet-1.png", "archer_rig_capelet"),
         ("torso", "tools/art-sources/archer-sheet-1.png", "archer_rig_torso"),
         ("cloak", "tools/art-sources/archer-sheet-1.png", "archer_rig_cloak"),
         ("arm-front", "tools/art-sources/archer-sheet-2.png", "archer_rig_arm_front"),
@@ -816,8 +927,10 @@ def main() -> None:
     for name, src_path, role in ordered_names:
         file_name = f"archer-{name}.png"
         out_path = SPRITES_DIR / file_name
-        arr, w, h, sz = finalize_part(all_raw[name], out_path)
+        forced = shared_torso_scale if name in ("capelet", "torso") else None
+        arr, w, h, sz, meta = finalize_part(all_raw[name], out_path, forced_scale=forced)
         final_imgs[name] = arr
+        crop_metas[name] = meta
         sz_b, halo, border_pct, dirty_zero = verify_stats(arr, out_path)
         print(f"| {file_name} | {w}x{h} | {sz_b/1024:.1f} | {halo} | {border_pct:.1f}% | {dirty_zero} |")
         manifest_updates.append(
@@ -835,7 +948,7 @@ def main() -> None:
             }
         )
 
-    layout = measure_parts_layout(final_imgs, bow_tilt_deg)
+    layout = measure_parts_layout(final_imgs, crop_metas, shared_torso_anchor, bow_tilt_deg)
     LAYOUT_PATH.write_text(
         json.dumps(layout, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",

@@ -23,6 +23,10 @@ export interface PuppetBoneDef {
   readonly x: number;
   /** Bind-pose Y coordinate in local mesh space (origin = pivotUv). */
   readonly y: number;
+  /** Optional segment endpoint X for `skinMode: 'segment'` leaf bones. */
+  readonly tipX?: number;
+  /** Optional segment endpoint Y for `skinMode: 'segment'` leaf bones. */
+  readonly tipY?: number;
   /** Optional Gaussian falloff sigma override (in local mesh units). */
   readonly weightFalloff?: number;
 }
@@ -35,6 +39,8 @@ export interface PuppetSkinnedMeshConfig {
   /** Pivot UV in OpenGL/Three.js convention: u=[0..1] left->right, v=[0..1] bottom->top. */
   readonly pivotUv: PuppetPivotUv;
   readonly bones: readonly PuppetBoneDef[];
+  /** Skin weight distance metric: `'point'` (default) or `'segment'` (capsule distance for bent limbs). */
+  readonly skinMode?: 'point' | 'segment';
   readonly texture: THREE.Texture | null;
   readonly renderOrder: number;
   readonly fallbackColor?: number;
@@ -169,6 +175,36 @@ export function createPuppetSkinnedMesh(
   const vertexCount = positionAttr.count;
   const boneCount = config.bones.length;
   const defaultSigma = computeDefaultBoneSigma(config.bones);
+  const useSegmentMode = config.skinMode === 'segment';
+
+  // Precompute segment endpoints for each bone when skinMode === 'segment'
+  const segEndX = new Float32Array(boneCount);
+  const segEndY = new Float32Array(boneCount);
+  if (useSegmentMode) {
+    for (let b = 0; b < boneCount; b++) {
+      const bone = config.bones[b]!;
+      if (bone.tipX !== undefined && bone.tipY !== undefined) {
+        segEndX[b] = bone.tipX;
+        segEndY[b] = bone.tipY;
+      } else {
+        // Default segment spans from bone origin to its first child bone
+        let childIdx = -1;
+        for (let c = 0; c < boneCount; c++) {
+          if (config.bones[c]!.parentIndex === b) {
+            childIdx = c;
+            break;
+          }
+        }
+        if (childIdx >= 0) {
+          segEndX[b] = config.bones[childIdx]!.x;
+          segEndY[b] = config.bones[childIdx]!.y;
+        } else {
+          segEndX[b] = bone.x;
+          segEndY[b] = bone.y;
+        }
+      }
+    }
+  }
 
   const skinIndices = new Uint16Array(vertexCount * MAX_SKIN_INFLUENCES);
   const skinWeights = new Float32Array(vertexCount * MAX_SKIN_INFLUENCES);
@@ -188,9 +224,32 @@ export function createPuppetSkinnedMesh(
 
     for (let b = 0; b < boneCount; b++) {
       const bone = config.bones[b]!;
-      const dx = vx - bone.x;
-      const dy = vy - bone.y;
-      const distSq = dx * dx + dy * dy;
+      let distSq: number;
+      if (useSegmentMode) {
+        const ax = bone.x;
+        const ay = bone.y;
+        const abx = segEndX[b]! - ax;
+        const aby = segEndY[b]! - ay;
+        const abLenSq = abx * abx + aby * aby;
+        if (abLenSq > 1e-9) {
+          let t = ((vx - ax) * abx + (vy - ay) * aby) / abLenSq;
+          if (t < 0) t = 0;
+          else if (t > 1) t = 1;
+          const cx = ax + abx * t;
+          const cy = ay + aby * t;
+          const dx = vx - cx;
+          const dy = vy - cy;
+          distSq = dx * dx + dy * dy;
+        } else {
+          const dx = vx - ax;
+          const dy = vy - ay;
+          distSq = dx * dx + dy * dy;
+        }
+      } else {
+        const dx = vx - bone.x;
+        const dy = vy - bone.y;
+        distSq = dx * dx + dy * dy;
+      }
       if (distSq < nearestDistSq) {
         nearestDistSq = distSq;
         nearestBone = b;

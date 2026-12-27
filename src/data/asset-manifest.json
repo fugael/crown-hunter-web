@@ -312,16 +312,28 @@
     "sha256": "f41cceaf61118c0527b329e20411e946e3ccdb2cce330dbd06c08a69de2ef2a9"
   },
   {
+    "id": "archer-capelet",
+    "path": "/assets/sprites/archer-capelet.png",
+    "sourceUnityPath": "tools/art-sources/archer-sheet-1.png",
+    "role": "archer_rig_capelet",
+    "width": 652,
+    "height": 466,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 318131,
+    "sha256": "d974f2f64e943c00441423896d5eb5455996ec3128868d1ea2c68b37ded32591"
+  },
+  {
     "id": "archer-torso",
     "path": "/assets/sprites/archer-torso.png",
     "sourceUnityPath": "tools/art-sources/archer-sheet-1.png",
     "role": "archer_rig_torso",
-    "width": 557,
-    "height": 655,
+    "width": 495,
+    "height": 592,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 425452,
-    "sha256": "d80ca0315766f36e347416edeb263ddf39e77de95580d42a7abecf93d9ec8259"
+    "bytes": 331783,
+    "sha256": "d573ca8f119a6d875305a65fcbedffa8e77bf4b7c90e661f249119b432c00abe"
   },
   {
     "id": "archer-cloak",
@@ -329,11 +341,11 @@
     "sourceUnityPath": "tools/art-sources/archer-sheet-1.png",
     "role": "archer_rig_cloak",
     "width": 655,
-    "height": 540,
+    "height": 539,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 366731,
-    "sha256": "a396180a4eaca5cd3b0954a4d2689d2a5b6e0b9d8230b6c6f8ed9dd426157d4c"
+    "bytes": 366004,
+    "sha256": "ac7ab1ad619a9c55774d37994fe0752f0385a896654266225ef44b15552e8f94"
   },
   {
     "id": "archer-arm-front",

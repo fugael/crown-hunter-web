@@ -572,7 +572,7 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   const tabBellBtn = document.createElement('button');
   tabBellBtn.textContent = 'Kör Çan';
   const tabArcherBtn = document.createElement('button');
-  tabArcherBtn.textContent = 'Avcı (10-Parça)';
+  tabArcherBtn.textContent = 'Avcı (11-Parça)';
 
   const telemetryEl = document.createElement('span');
   telemetryEl.style.fontFamily = 'monospace';
@@ -659,7 +659,7 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   const archerStateButtons = new Map<ArcherAnimStateId, HTMLButtonElement>();
   const archerWeaponButtons = new Map<ArcherWeaponProfileId, HTMLButtonElement>();
 
-  const makeSlider = (
+    const makeSlider = (
     labelText: string,
     min: number,
     max: number,
@@ -667,7 +667,7 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
     value: number,
     formatVal: (v: number) => string,
     onChange: (v: number) => void,
-  ): { wrap: HTMLLabelElement; valEl: HTMLSpanElement } => {
+  ): { wrap: HTMLLabelElement; input: HTMLInputElement; valEl: HTMLSpanElement } => {
     const wrap = document.createElement('label');
     wrap.style.display = 'inline-flex';
     wrap.style.alignItems = 'center';
@@ -696,7 +696,7 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
       onChange(num);
     });
     wrap.append(text, input, valEl);
-    return { wrap, valEl };
+    return { wrap, input, valEl };
   };
 
   const applyCameraForTab = (): void => {
@@ -870,11 +870,19 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   utilityRow.append(pauseBtn, stepBtn, facingBtn, swayBtn, bonesBtn, hitboxBtn, bgBtn);
 
   // Build Archer tab controls
+  let syncDrawSliderUi: ((pct: number) => void) | null = null;
   for (const st of RIG_LAB_ARCHER_STATES) {
     const btn = document.createElement('button');
     btn.textContent = st.label;
     btn.addEventListener('click', () => {
       archerState = st.id;
+      if (st.id === 'idle' && archerDrawPct > 0) {
+        archerDrawPct = 0;
+        syncDrawSliderUi?.(0);
+      } else if ((st.id === 'draw' || st.id === 'focus') && archerDrawPct === 0) {
+        archerDrawPct = 85;
+        syncDrawSliderUi?.(85);
+      }
       if (st.id === 'release') archerRig?.triggerRelease();
       if (st.id === 'hurt') archerRig?.triggerHurt();
       if (st.id === 'disruptor') archerRig?.triggerDisruptor();
@@ -905,6 +913,12 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
     (v) => `${Math.round(v)}°`,
     (v) => {
       archerAimDeg = v;
+      // Dragging aim while idle/defeat raises the bow into live Draw preview so aim angle is immediately visible
+      if (archerState === 'idle' || archerState === 'defeat') {
+        archerState = 'draw';
+        archerRig?.setDefeat(false);
+        updateControlsUi();
+      }
     },
   );
   const drawSlider = makeSlider(
@@ -916,8 +930,20 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
     (v) => `${Math.round(v)}%`,
     (v) => {
       archerDrawPct = v;
+      if (v > 0 && archerState !== 'draw' && archerState !== 'focus') {
+        archerState = 'draw';
+        archerRig?.setDefeat(false);
+        updateControlsUi();
+      } else if (v === 0 && archerState === 'draw') {
+        archerState = 'idle';
+        updateControlsUi();
+      }
     },
   );
+  syncDrawSliderUi = (pct: number) => {
+    drawSlider.input.value = String(pct);
+    drawSlider.valEl.textContent = `${Math.round(pct)}%`;
+  };
   const windSlider = makeSlider(
     'Rüzgâr',
     -1,
@@ -1046,7 +1072,7 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
         const dbg = archerRig.getDebugReadout();
         telemetryEl.textContent = `state=${dbg.state} | weapon=${dbg.weaponProfile} | flex=${dbg.bowFlex.toFixed(2)} | bones=${archerBones.length} | t=${simTimeSec.toFixed(2)}s`;
       } else {
-        telemetryEl.textContent = 'Avcı 10-Parça yükleniyor...';
+        telemetryEl.textContent = 'Avcı 11-Parça yükleniyor...';
       }
       updateGizmos();
       renderer.render(scene, camera);

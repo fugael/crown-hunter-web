@@ -116,6 +116,10 @@ export interface ArcherPoseOutput {
   drawHandArcPhase: number;
   frontArmRecoilX: number;
   frontArmRecoilY: number;
+  /** Smooth 0..1 blend from low-ready Idle (0) into active aiming/drawing (1). */
+  aimRaiseBlend: number;
+  /** Smooth 0..1 blend into single-knee gothic Defeat kneel (1). */
+  kneelBlend: number;
 }
 
 export interface ArcherAnimationMachine {
@@ -177,6 +181,8 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
   const stringPluckSpring = new SecondOrderDynamics(10.0, 0.14, 0.0, 0);
   const frontRecoilXSpring = new SecondOrderDynamics(5.4, 0.6, 0.45, 0);
   const frontRecoilYSpring = new SecondOrderDynamics(5.0, 0.62, 0.35, 0);
+  const aimRaiseSpring = new SecondOrderDynamics(5.2, 0.88, 0.0, 0);
+  const kneelSpring = new SecondOrderDynamics(3.4, 0.9, 0.0, 0);
 
   const output: ArcherPoseOutput = {
     state: 'idle',
@@ -205,6 +211,8 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
     drawHandArcPhase: 0,
     frontArmRecoilX: 0,
     frontArmRecoilY: 0,
+    aimRaiseBlend: 0,
+    kneelBlend: 0,
   };
 
   const enterState = (next: ArcherAnimStateId, wp: ArcherWeaponWeightProfile): void => {
@@ -282,6 +290,8 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
     stringPluckSpring.reset(0);
     frontRecoilXSpring.reset(0);
     frontRecoilYSpring.reset(0);
+    aimRaiseSpring.reset(0);
+    kneelSpring.reset(0);
     output.cloakRotRads.fill(0);
   };
 
@@ -367,12 +377,15 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
       tremor = wave * wp.tremorAmp * intensity;
     }
 
-    let targetHipX = -0.02 + Math.sin(totalTimeSec * 0.9) * 0.02;
-    let targetHipY = -0.02 + breath * 0.042;
-    let targetTorsoPitch = 0.025 + breath * 0.048;
+    let targetHipX = -0.015 + Math.sin(totalTimeSec * 0.9) * 0.014;
+    let targetHipY = -0.01 + breath * 0.032;
+    // Slight tired slouch in Idle matching master reference silhouette
+    let targetTorsoPitch = -0.045 + breath * 0.036;
     let targetHeadPitch = Math.max(-0.34, Math.min(0.4, safeAim * 0.32));
     let targetFrontX = 0;
     let targetFrontY = 0;
+    let targetAimRaise = 0;
+    let targetKneel = 0;
     let bowFlex = safeDraw * wp.bowFlexFactor;
     let nockedVisible = true;
     let reloadProgress = 0;
@@ -382,7 +395,9 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
     switch (state) {
       case 'idle': {
         bowFlex = 0;
-        targetFrontY = -0.06 + breath * 0.02;
+        targetAimRaise = 0;
+        targetHeadPitch = -0.08 + Math.max(-0.18, Math.min(0.22, safeAim * 0.22));
+        targetFrontY = -0.02 + breath * 0.015;
         handMode = 'rest';
         break;
       }
@@ -390,11 +405,12 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
         const effectiveDraw =
           input.stateOverride === 'draw' && safeDraw <= 0.05 ? 0.85 : safeDraw;
         bowFlex = effectiveDraw * wp.bowFlexFactor;
-        targetHipX = -0.115 * effectiveDraw * (0.72 + wp.crouchDepth * 2.0);
-        targetHipY = -wp.crouchDepth * (0.7 + effectiveDraw * 0.85);
-        targetTorsoPitch = 0.16 * effectiveDraw * wp.headLagScale;
+        targetAimRaise = 1;
+        targetHipX = -0.085 * effectiveDraw * (0.72 + wp.crouchDepth * 1.8);
+        targetHipY = -wp.crouchDepth * (0.55 + effectiveDraw * 0.75);
+        targetTorsoPitch = 0.11 * effectiveDraw * wp.headLagScale;
         targetHeadPitch =
-          Math.max(-0.36, Math.min(0.42, safeAim * 0.35)) - 0.08 * effectiveDraw;
+          Math.max(-0.36, Math.min(0.42, safeAim * 0.35)) - 0.06 * effectiveDraw;
         handMode = 'nock';
         break;
       }
@@ -403,11 +419,12 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
         const kick = Math.sin(t * Math.PI);
         bowFlex = 0;
         nockedVisible = false;
-        targetHipX = -0.145 * wp.recoilKick * (1 - t * 0.55);
-        targetHipY = -wp.crouchDepth * 1.15 * kick;
-        targetTorsoPitch = 0.28 * wp.recoilKick * (1 - t * 0.4);
-        targetFrontX = -0.11 * wp.recoilKick * kick;
-        targetFrontY = -0.14 * wp.recoilKick * kick;
+        targetAimRaise = 1;
+        targetHipX = -0.125 * wp.recoilKick * (1 - t * 0.55);
+        targetHipY = -wp.crouchDepth * 0.95 * kick;
+        targetTorsoPitch = 0.24 * wp.recoilKick * (1 - t * 0.4);
+        targetFrontX = -0.09 * wp.recoilKick * kick;
+        targetFrontY = -0.08 * wp.recoilKick * kick;
         handMode = 'follow_through';
         handArcPhase = t;
         break;
@@ -415,10 +432,11 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
       case 'reload': {
         reloadProgress = Math.max(0, Math.min(1, stateTimeSec / Math.max(0.05, reloadDurationSec)));
         bowFlex = 0;
-        nockedVisible = reloadProgress >= 0.45;
-        targetHipX = -0.05 * (1 - reloadProgress);
-        targetHipY = -0.055 * Math.sin(reloadProgress * Math.PI);
-        targetTorsoPitch = 0.085 * Math.sin(reloadProgress * Math.PI);
+        nockedVisible = reloadProgress >= 0.48;
+        targetAimRaise = 0.35;
+        targetHipX = -0.04 * (1 - reloadProgress);
+        targetHipY = -0.045 * Math.sin(reloadProgress * Math.PI);
+        targetTorsoPitch = 0.055 * Math.sin(reloadProgress * Math.PI);
         handMode = reloadProgress < 0.5 ? 'reload_grab' : 'reload_nock';
         handArcPhase = reloadProgress < 0.5 ? reloadProgress * 2 : (reloadProgress - 0.5) * 2;
         break;
@@ -426,10 +444,11 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
       case 'focus': {
         const effectiveDraw = Math.max(0.45, safeDraw);
         bowFlex = effectiveDraw * wp.bowFlexFactor;
-        targetHipX = -0.08;
-        targetHipY = -0.14 - wp.crouchDepth * 0.35;
-        targetTorsoPitch = 0.095;
-        targetHeadPitch = Math.max(-0.34, Math.min(0.4, safeAim * 0.35)) - 0.11;
+        targetAimRaise = 1;
+        targetHipX = -0.065;
+        targetHipY = -0.11 - wp.crouchDepth * 0.3;
+        targetTorsoPitch = 0.085;
+        targetHeadPitch = Math.max(-0.34, Math.min(0.4, safeAim * 0.35)) - 0.09;
         handMode = 'nock';
         break;
       }
@@ -437,12 +456,13 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
         const t = Math.min(1, stateTimeSec / HURT_DURATION_SEC);
         const snap = Math.sin(t * Math.PI) * (1 - t * 0.28);
         bowFlex = 0;
-        targetHipX = -0.2 * snap;
-        targetHipY = -0.12 * snap;
-        targetTorsoPitch = 0.42 * snap;
-        targetHeadPitch = -0.3 * snap;
-        targetFrontX = -0.15 * snap;
-        targetFrontY = -0.18 * snap;
+        targetAimRaise = 0.2;
+        targetHipX = -0.16 * snap;
+        targetHipY = -0.09 * snap;
+        targetTorsoPitch = 0.36 * snap;
+        targetHeadPitch = -0.26 * snap;
+        targetFrontX = -0.12 * snap;
+        targetFrontY = -0.14 * snap;
         handMode = 'rest';
         break;
       }
@@ -451,24 +471,27 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
         const pulse = Math.max(0, 1 - t);
         disruptorPulse = pulse;
         bowFlex = 0.42 * Math.sin(t * Math.PI * 2) * pulse;
-        targetHipX = 0.06 * pulse;
-        targetHipY = -0.075 * pulse;
-        targetTorsoPitch = -0.11 * pulse;
-        targetFrontX = 0.08 * Math.sin(t * Math.PI * 3) * pulse;
-        targetFrontY = 0.06 * Math.sin(t * Math.PI * 2) * pulse;
+        targetAimRaise = 1;
+        targetHipX = 0.05 * pulse;
+        targetHipY = -0.065 * pulse;
+        targetTorsoPitch = -0.09 * pulse;
+        targetFrontX = 0.06 * Math.sin(t * Math.PI * 3) * pulse;
+        targetFrontY = 0.04 * Math.sin(t * Math.PI * 2) * pulse;
         handMode = 'nock';
         break;
       }
       case 'defeat': {
         bowFlex = 0;
         nockedVisible = false;
+        targetAimRaise = 0;
+        targetKneel = 1;
         // True single-knee kneel slump toward the cliff stone
-        targetHipX = -0.08;
-        targetHipY = -0.44;
-        targetTorsoPitch = -0.52;
-        targetHeadPitch = -0.42;
-        targetFrontX = -0.16;
-        targetFrontY = -0.38;
+        targetHipX = -0.06;
+        targetHipY = -0.5;
+        targetTorsoPitch = -0.42;
+        targetHeadPitch = -0.34;
+        targetFrontX = -0.06;
+        targetFrontY = -0.14;
         handMode = 'rest';
         break;
       }
@@ -513,6 +536,8 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
     const stringPluck = stringPluckSpring.step(0, safeDt);
     const frontX = frontRecoilXSpring.step(targetFrontX, safeDt);
     const frontY = frontRecoilYSpring.step(targetFrontY, safeDt);
+    const aimRaise = Math.max(0, Math.min(1, aimRaiseSpring.step(targetAimRaise, safeDt)));
+    const kneel = Math.max(0, Math.min(1, kneelSpring.step(targetKneel, safeDt)));
 
     cloakPhysics.step(
       -torsoPitch * 0.45,
@@ -547,6 +572,8 @@ export function createArcherAnimationMachine(): ArcherAnimationMachine {
     output.drawHandArcPhase = handArcPhase;
     output.frontArmRecoilX = frontX;
     output.frontArmRecoilY = frontY;
+    output.aimRaiseBlend = aimRaise;
+    output.kneelBlend = kneel;
     return output;
   };
 
