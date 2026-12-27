@@ -490,5 +490,29 @@
     "hasAlpha": false,
     "bytes": 36315,
     "sha256": "65cf5ac5c0cf82c89cb813aa61bc62539dd72df6555f051313935165990a8f04"
+  },
+  {
+    "id": "prop-cracked-rock-broken",
+    "path": "/assets/sprites/prop-cracked-rock-broken.png",
+    "sourceUnityPath": "tools/art-sources/prop-cracked-rock-broken.png.png",
+    "role": "hazard_cracked_rock_broken",
+    "width": 960,
+    "height": 667,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 321658,
+    "sha256": "0f03502fc9b80c04bd484ad6b8236826ba6906f3d5b5c4159122a9275f25b2e5"
+  },
+  {
+    "id": "prop-cracked-rock-debris",
+    "path": "/assets/sprites/prop-cracked-rock-debris.png",
+    "sourceUnityPath": "tools/art-sources/prop-cracked-rock-debris.png.png",
+    "role": "hazard_cracked_rock_debris_atlas",
+    "width": 1024,
+    "height": 1024,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 585821,
+    "sha256": "e7aea567a5e274abaa701da5ee2f05f5b1e740a315d1e917e1dce46abd4175d6"
   }
 ]

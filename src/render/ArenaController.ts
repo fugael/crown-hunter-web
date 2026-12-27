@@ -48,6 +48,7 @@ import {
   type DioramaScene,
   computeNodeCrackedRockLayout,
   computePlatformMirrorLayout,
+  resolveCrackedRockVisualState,
 } from './DioramaScene';
 import {
   type BallisticAimArc,
@@ -75,6 +76,10 @@ const FALLBACK_ROCK_HEX = 0x52504d;
 
 const PROP_LANTERN_REL_PATH = 'assets/sprites/prop-lantern.png';
 const PROP_CRACKED_ROCK_REL_PATH = 'assets/sprites/prop-cracked-rock.png';
+const PROP_CRACKED_ROCK_BROKEN_REL_PATH =
+  'assets/sprites/prop-cracked-rock-broken.png';
+const PROP_CRACKED_ROCK_DEBRIS_REL_PATH =
+  'assets/sprites/prop-cracked-rock-debris.png';
 
 // Measured from optimized 768x1024 gothic lantern engraving (flame at v=0.6347 from top)
 export const LANTERN_SPRITE_WIDTH = 2.68;
@@ -103,11 +108,15 @@ export function resolveHazardPropSpritePaths(
 ): Readonly<{
   lanternPath: string;
   crackedRockPath: string;
+  crackedRockBrokenPath: string;
+  crackedRockDebrisPath: string;
 }> {
   const normalizedBase = normalizeBaseUrl(baseUrl ?? import.meta.env.BASE_URL);
   return {
     lanternPath: `${normalizedBase}${PROP_LANTERN_REL_PATH}`,
     crackedRockPath: `${normalizedBase}${PROP_CRACKED_ROCK_REL_PATH}`,
+    crackedRockBrokenPath: `${normalizedBase}${PROP_CRACKED_ROCK_BROKEN_REL_PATH}`,
+    crackedRockDebrisPath: `${normalizedBase}${PROP_CRACKED_ROCK_DEBRIS_REL_PATH}`,
   };
 }
 
@@ -213,12 +222,16 @@ function resolveEncounterForNode(nodeId: number): EncounterProfile {
 export interface HazardPropTextures {
   readonly lanternTexture?: THREE.Texture | null;
   readonly crackedRockTexture?: THREE.Texture | null;
+  readonly crackedRockBrokenTexture?: THREE.Texture | null;
 }
 
 export interface HazardVisualEntry {
   readonly kind: 'lantern' | 'cracked_rock';
   readonly group: THREE.Group;
   readonly propMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  readonly intactTexture?: THREE.Texture | null;
+  readonly brokenTexture?: THREE.Texture | null;
+  rockState?: 'intact' | 'broken';
   readonly pendulumPivot?: THREE.Group;
   readonly chainExtensionMesh?: THREE.Mesh<
     THREE.PlaneGeometry,
@@ -421,8 +434,12 @@ export function buildHazardVisual(
     };
   } else {
     const rockTex = textures.crackedRockTexture ?? null;
+    const brokenTex = textures.crackedRockBrokenTexture ?? null;
     if (rockTex) {
       rockTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    if (brokenTex) {
+      brokenTex.colorSpace = THREE.SRGBColorSpace;
     }
 
     group.position.set(hazard.x, hazard.y, 0.03);
@@ -486,6 +503,9 @@ export function buildHazardVisual(
       kind: 'cracked_rock',
       group,
       propMesh: rockMesh,
+      intactTexture: rockTex,
+      brokenTexture: brokenTex,
+      rockState: 'intact',
       targetSignalRing,
       cliffButtressMesh,
       hasTexture: rockTex !== null,
@@ -567,16 +587,40 @@ export function syncHazardVisualState(
     }
   } else {
     const rockLayout = computeNodeCrackedRockLayout(mirrorHorizontal);
+    const rockState = resolveCrackedRockVisualState(hazard.triggered);
+    entry.rockState = rockState;
     entry.group.position.x = hazard.x;
     entry.group.position.y = hazard.y;
     entry.propMesh.scale.x = rockLayout.anchorScaleX;
     entry.propMesh.position.x =
       rockLayout.spriteOffsetX + (hasTargets ? Math.sin(safeTime * 26) * 0.032 : 0);
-    entry.propMesh.material.opacity = intact ? entry.baseOpacity : 0;
-    if (entry.cliffButtressMesh) {
-      entry.cliffButtressMesh.position.x = rockLayout.wallExtensionOffsetX;
-      entry.cliffButtressMesh.scale.x = rockLayout.anchorScaleX;
-      entry.cliffButtressMesh.material.opacity = intact ? 0.94 : 0;
+
+    const hasBrokenTex = entry.brokenTexture !== null && entry.brokenTexture !== undefined;
+    if (rockState === 'broken' && hasBrokenTex) {
+      // Leave the broken cliff-ledge scar permanently visible aligned to the cliff wall
+      entry.group.visible = true;
+      if (entry.propMesh.material.map !== entry.brokenTexture) {
+        entry.propMesh.material.map = entry.brokenTexture!;
+        entry.propMesh.material.needsUpdate = true;
+      }
+      entry.propMesh.material.opacity = entry.baseOpacity;
+      if (entry.cliffButtressMesh) {
+        entry.cliffButtressMesh.position.x = rockLayout.wallExtensionOffsetX;
+        entry.cliffButtressMesh.scale.x = rockLayout.anchorScaleX;
+        entry.cliffButtressMesh.material.opacity = 0.94;
+      }
+    } else {
+      entry.group.visible = intact;
+      if (entry.intactTexture && entry.propMesh.material.map !== entry.intactTexture) {
+        entry.propMesh.material.map = entry.intactTexture;
+        entry.propMesh.material.needsUpdate = true;
+      }
+      entry.propMesh.material.opacity = intact ? entry.baseOpacity : 0;
+      if (entry.cliffButtressMesh) {
+        entry.cliffButtressMesh.position.x = rockLayout.wallExtensionOffsetX;
+        entry.cliffButtressMesh.scale.x = rockLayout.anchorScaleX;
+        entry.cliffButtressMesh.material.opacity = intact ? 0.94 : 0;
+      }
     }
   }
 }
@@ -611,6 +655,7 @@ export function createArenaController(
   let crowHelmTexture: THREE.Texture | null = null;
   let lanternPropTexture: THREE.Texture | null = null;
   let crackedRockPropTexture: THREE.Texture | null = null;
+  let crackedRockBrokenPropTexture: THREE.Texture | null = null;
   let inputController: ArenaInputController | null = null;
   let simulation: ArenaSimulation | null = null;
   let currentNodeId = options.initialNodeId ?? 1;
@@ -623,6 +668,7 @@ export function createArenaController(
 
   let simGeneration = 0;
   let flashFramesRemaining = 0;
+  let visualHitStopSec = 0;
   let corruptionSpike = 0;
   let baseCorruption = 0;
   let shakeIntensity = 0;
@@ -783,6 +829,7 @@ export function createArenaController(
         entry = buildHazardVisual(hazard, {
           lanternTexture: lanternPropTexture,
           crackedRockTexture: crackedRockPropTexture,
+          crackedRockBrokenTexture: crackedRockBrokenPropTexture,
         });
         diorama.playLayer.add(entry.group);
         hazardVisuals.set(hazard.id, entry);
@@ -1016,9 +1063,12 @@ export function createArenaController(
           vfxPool.spawnLanternSmokeCloud(e.x, e.y, 4.0);
           shakeIntensity = Math.max(shakeIntensity, 0.22);
         } else {
-          vfxPool.spawnShockwave(e.x, e.y, 2.2, PAPER_WHITE_HEX);
-          vfxPool.spawnArmorShatter(e.x, e.y);
-          shakeIntensity = Math.max(shakeIntensity, 0.26);
+          vfxPool.spawnShockwave(e.x, e.y, 2.35, OLD_GOLD_HEX);
+          vfxPool.spawnSparks(e.x, e.y, 12, OLD_GOLD_HEX);
+          vfxPool.spawnInkPuff(e.x, e.y, 14, INK_BLACK_HEX);
+          vfxPool.spawnRockDebrisBurst(e.x, e.y, 10);
+          visualHitStopSec = Math.max(visualHitStopSec, 0.06);
+          shakeIntensity = Math.max(shakeIntensity, 0.3);
         }
       }),
     );
@@ -1343,6 +1393,7 @@ export function createArenaController(
       uNegativeFlash: 0,
     });
     diorama.resetCameraZoom();
+    visualHitStopSec = 0;
     syncShotOriginFromMuzzle();
     syncHazardVisuals(simulation.getSnapshot().hazards);
   };
@@ -1354,16 +1405,25 @@ export function createArenaController(
 
   const start = async (): Promise<void> => {
     const propPaths = resolveHazardPropSpritePaths('/');
-    const [, loadedHelm, loadedLantern, loadedRock, loadedArcher] =
-      await Promise.all([
-        diorama.mountDefaultArenaBackdrop(),
-        diorama.loadTexture4K('/assets/sprites/crow-helm.png').catch(() => null),
-        diorama.loadTexture4K(propPaths.lanternPath).catch(() => null),
-        diorama.loadTexture4K(propPaths.crackedRockPath).catch(() => null),
-        createArcherRig(atlasLoader, {
-          loadTexture: (texPath) => diorama.loadTexture4K(texPath),
-        }),
-      ]);
+    const [
+      ,
+      loadedHelm,
+      loadedLantern,
+      loadedRock,
+      loadedRockBroken,
+      loadedRockDebris,
+      loadedArcher,
+    ] = await Promise.all([
+      diorama.mountDefaultArenaBackdrop(),
+      diorama.loadTexture4K('/assets/sprites/crow-helm.png').catch(() => null),
+      diorama.loadTexture4K(propPaths.lanternPath).catch(() => null),
+      diorama.loadTexture4K(propPaths.crackedRockPath).catch(() => null),
+      diorama.loadTexture4K(propPaths.crackedRockBrokenPath).catch(() => null),
+      diorama.loadTexture4K(propPaths.crackedRockDebrisPath).catch(() => null),
+      createArcherRig(atlasLoader, {
+        loadTexture: (texPath) => diorama.loadTexture4K(texPath),
+      }),
+    ]);
     if (disposed) {
       loadedArcher.dispose();
       return;
@@ -1372,6 +1432,8 @@ export function createArenaController(
     crowHelmTexture = loadedHelm;
     lanternPropTexture = loadedLantern;
     crackedRockPropTexture = loadedRock;
+    crackedRockBrokenPropTexture = loadedRockBroken;
+    vfxPool.setRockDebrisTexture(loadedRockDebris);
     archerRig = loadedArcher;
 
     diorama.playLayer.add(archerRig.root);
@@ -1464,6 +1526,11 @@ export function createArenaController(
       return;
     }
     const safeDt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.1) : 0;
+    if (visualHitStopSec > 0) {
+      visualHitStopSec = Math.max(0, visualHitStopSec - safeDt);
+      diorama.renderFrame(elapsedSec);
+      return;
+    }
     elapsedSec += safeDt;
 
     syncShotOriginFromMuzzle();

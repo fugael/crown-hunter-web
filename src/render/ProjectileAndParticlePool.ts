@@ -289,6 +289,22 @@ export interface ProjectilePoolStats {
   totalAllocatedMeshes: number;
 }
 
+export const ROCK_DEBRIS_POOL_SIZE = 12;
+export const ROCK_DEBRIS_GRAVITY = -16.5;
+export const ROCK_DEBRIS_GROUND_Y = -0.35;
+
+export interface RockDebrisSnapshot {
+  readonly active: boolean;
+  readonly x: number;
+  readonly y: number;
+  readonly vy: number;
+  readonly rotationZ: number;
+  readonly scale: number;
+  readonly opacity: number;
+  readonly bounced: boolean;
+  readonly quadrant: number;
+}
+
 export interface ProjectileAndParticlePool {
   syncArrows(arrows: readonly PooledArrowRenderState[]): void;
   spawnFeatherBurst(
@@ -301,6 +317,10 @@ export interface ProjectileAndParticlePool {
   spawnArmorShatter(x: number, y: number): void;
   spawnLanternSmokeCloud(x: number, y: number, durationSec?: number): void;
   spawnResistantSpark(x: number, y: number): void;
+  setRockDebrisTexture(tex: THREE.Texture | null): void;
+  spawnRockDebrisBurst(x: number, y: number, count?: number): number;
+  getActiveRockDebrisCount(): number;
+  getRockDebrisStates(): readonly RockDebrisSnapshot[];
   spawnShockwave(
     x: number,
     y: number,
@@ -668,6 +688,80 @@ export function createProjectileAndParticlePool(
   const tumbleGeometry = createFallingCrowSilhouetteGeometry();
   const slipstreamGeometry = createSlipstreamGeometry();
 
+  // Pre-allocated 4 UV-sliced quadrant geometries + 12 boulder slots for zero-GC cracked-rock collapse
+  const rockQuadGeos: THREE.PlaneGeometry[] = [];
+  const uvRanges: readonly [number, number, number, number][] = [
+    [0.0, 0.5, 0.5, 1.0],
+    [0.5, 1.0, 0.5, 1.0],
+    [0.0, 0.5, 0.0, 0.5],
+    [0.5, 1.0, 0.0, 0.5],
+  ];
+  for (let q = 0; q < 4; q++) {
+    const [u0, u1, v0, v1] = uvRanges[q]!;
+    const g = new THREE.PlaneGeometry(1, 1);
+    const uvAttr = g.attributes.uv as THREE.BufferAttribute;
+    uvAttr.setXY(0, u0, v1);
+    uvAttr.setXY(1, u1, v1);
+    uvAttr.setXY(2, u0, v0);
+    uvAttr.setXY(3, u1, v0);
+    uvAttr.needsUpdate = true;
+    rockQuadGeos.push(g);
+  }
+  interface RockDebrisSlot {
+    active: boolean;
+    quadrant: number;
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    rotZ: number;
+    rotSpeed: number;
+    baseScale: number;
+    curScale: number;
+    opacity: number;
+    bounced: boolean;
+    fadeAge: number;
+    age: number;
+    mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  }
+  const rockDebrisSlots: RockDebrisSlot[] = [];
+  for (let i = 0; i < ROCK_DEBRIS_POOL_SIZE; i++) {
+    const q = i % 4;
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      alphaTest: 0.04,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(rockQuadGeos[q]!, mat);
+    mesh.name = `VFX:RockDebris:${i}`;
+    mesh.visible = false;
+    mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX + 1;
+    parent.add(mesh);
+    rockDebrisSlots.push({
+      active: false,
+      quadrant: q,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      rotZ: 0,
+      rotSpeed: 0,
+      baseScale: 0.6,
+      curScale: 0.6,
+      opacity: 0,
+      bounced: false,
+      fadeAge: 0,
+      age: 0,
+      mesh,
+    });
+  }
+  let rockDebrisTexRef: THREE.Texture | null = null;
+  let rockDebrisCursor = 0;
+  let rockSpawnSeq = 1;
+
   // Single-draw-call instanced pool for all 6 organic particle types
   const organicGeo = new THREE.PlaneGeometry(1, 1);
   const colorAlphaData = new Float32Array(MAX_ORGANIC_PARTICLES * 4);
@@ -864,6 +958,7 @@ export function createProjectileAndParticlePool(
     shockwaveSlots.length +
     tumbleSlots.length +
     slipstreamSlots.length +
+    rockDebrisSlots.length +
     1; // Single InstancedMesh replaces 152 separate particle meshes
 
   let activeArrows = 0;
@@ -1374,7 +1469,89 @@ export function createProjectileAndParticlePool(
     slot.mesh.material.opacity = 0.34;
   };
 
+  const setRockDebrisTexture = (tex: THREE.Texture | null): void => {
+    if (disposed) return;
+    rockDebrisTexRef = tex;
+    if (tex) {
+      tex.colorSpace = THREE.SRGBColorSpace;
+    }
+    for (let i = 0; i < rockDebrisSlots.length; i++) {
+      const mat = rockDebrisSlots[i]!.mesh.material;
+      mat.map = tex;
+      mat.color.setHex(tex ? 0xffffff : 0x6b6b70);
+      mat.alphaTest = tex ? 0.04 : 0;
+      mat.needsUpdate = true;
+    }
+  };
+
+  const spawnRockDebrisBurst = (x: number, y: number, count = 10): number => {
+    if (disposed) return 0;
+    const safeCount = Math.max(8, Math.min(ROCK_DEBRIS_POOL_SIZE, Math.round(count)));
+    for (let i = 0; i < safeCount; i++) {
+      const slot = rockDebrisSlots[rockDebrisCursor]!;
+      rockDebrisCursor = (rockDebrisCursor + 1) % ROCK_DEBRIS_POOL_SIZE;
+      rockSpawnSeq += 1;
+      const frac = i / Math.max(1, safeCount - 1);
+      const jitter = Math.sin(rockSpawnSeq * 12.9898) * 0.5;
+      const spreadDir = x >= 0 ? -1 : 1;
+
+      slot.active = true;
+      slot.bounced = false;
+      slot.fadeAge = 0;
+      slot.age = 0;
+      slot.x = x + (frac - 0.5) * 2.1 + jitter * 0.35;
+      slot.y = y + (jitter * 0.65);
+      slot.vx = spreadDir * (0.45 + Math.abs(Math.cos(i * 1.7 + rockSpawnSeq)) * 2.2) + (frac - 0.5) * 1.8;
+      slot.vy = -0.3 + Math.abs(Math.sin(i * 2.3 + rockSpawnSeq)) * 2.8;
+      slot.rotZ = jitter * 3.1;
+      slot.rotSpeed = (i % 2 === 0 ? 1 : -1) * (2.6 + (i % 4) * 1.15);
+      slot.baseScale = 0.42 + (i % 4) * 0.16;
+      slot.curScale = slot.baseScale;
+      slot.opacity = 1;
+
+      slot.mesh.visible = true;
+      slot.mesh.position.set(slot.x, slot.y, 0.08 + (i % 3) * 0.01);
+      slot.mesh.rotation.z = slot.rotZ;
+      slot.mesh.scale.set(slot.curScale, slot.curScale, 1);
+      slot.mesh.material.opacity = 1;
+      if (rockDebrisTexRef && slot.mesh.material.map !== rockDebrisTexRef) {
+        slot.mesh.material.map = rockDebrisTexRef;
+        slot.mesh.material.needsUpdate = true;
+      }
+    }
+    return safeCount;
+  };
+
+  const getActiveRockDebrisCount = (): number => {
+    let n = 0;
+    for (let i = 0; i < rockDebrisSlots.length; i++) {
+      if (rockDebrisSlots[i]!.active) n += 1;
+    }
+    return n;
+  };
+
+  const getRockDebrisStates = (): readonly RockDebrisSnapshot[] =>
+    rockDebrisSlots.map((s) => ({
+      active: s.active,
+      x: s.x,
+      y: s.y,
+      vy: s.vy,
+      rotationZ: s.rotZ,
+      scale: s.curScale,
+      opacity: s.opacity,
+      bounced: s.bounced,
+      quadrant: s.quadrant,
+    }));
+
   const clearParticles = (): void => {
+    for (let i = 0; i < rockDebrisSlots.length; i++) {
+      const s = rockDebrisSlots[i]!;
+      s.active = false;
+      s.bounced = false;
+      s.opacity = 0;
+      s.mesh.visible = false;
+      s.mesh.material.opacity = 0;
+    }
     for (let i = 0; i < MAX_ORGANIC_PARTICLES; i++) {
       const slot = organicSlots[i]!;
       slot.active = false;
@@ -1471,6 +1648,47 @@ export function createProjectileAndParticlePool(
 
       const progress = slot.ageSec / slot.maxLifeSec;
       slot.mesh.material.opacity = Math.max(0, 1 - progress * progress);
+    }
+
+    for (let i = 0; i < rockDebrisSlots.length; i++) {
+      const slot = rockDebrisSlots[i]!;
+      if (!slot.active) continue;
+      slot.age += safeDt;
+      slot.vy += ROCK_DEBRIS_GRAVITY * safeDt;
+      slot.x += slot.vx * safeDt;
+      slot.y += slot.vy * safeDt;
+      slot.rotZ += slot.rotSpeed * safeDt;
+
+      if (slot.y <= ROCK_DEBRIS_GROUND_Y && slot.vy < 0) {
+        slot.y = ROCK_DEBRIS_GROUND_Y;
+        if (!slot.bounced) {
+          slot.bounced = true;
+          slot.vy = -slot.vy * 0.28;
+          slot.vx *= 0.45;
+          slot.rotSpeed *= 0.52;
+        } else {
+          slot.vy = 0;
+          slot.vx *= 0.65;
+          slot.rotSpeed *= 0.6;
+        }
+      }
+
+      if (slot.bounced) {
+        slot.fadeAge += safeDt;
+        const t = Math.min(1, slot.fadeAge / 0.65);
+        slot.curScale = slot.baseScale * (1 - t * 0.55);
+        slot.opacity = Math.max(0, 1 - t);
+        if (t >= 1) {
+          slot.active = false;
+          slot.mesh.visible = false;
+          continue;
+        }
+      }
+
+      slot.mesh.position.set(slot.x, slot.y, 0.08 + (i % 3) * 0.01);
+      slot.mesh.rotation.z = slot.rotZ;
+      slot.mesh.scale.set(slot.curScale, slot.curScale, 1);
+      slot.mesh.material.opacity = slot.opacity;
     }
 
     for (let i = 0; i < slipstreamSlots.length; i++) {
@@ -1571,6 +1789,13 @@ export function createProjectileAndParticlePool(
       parent.remove(slot.mesh);
       slot.mesh.material.dispose();
     }
+    for (const slot of rockDebrisSlots) {
+      parent.remove(slot.mesh);
+      slot.mesh.material.dispose();
+    }
+    for (const g of rockQuadGeos) {
+      g.dispose();
+    }
 
     arrowGeometry.dispose();
     arrowCoreGeometry.dispose();
@@ -1588,6 +1813,10 @@ export function createProjectileAndParticlePool(
     spawnArmorShatter,
     spawnLanternSmokeCloud,
     spawnResistantSpark,
+    setRockDebrisTexture,
+    spawnRockDebrisBurst,
+    getActiveRockDebrisCount,
+    getRockDebrisStates,
     spawnShockwave,
     spawnSparks,
     spawnInkPuff,

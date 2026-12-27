@@ -10,6 +10,7 @@ import {
 } from '../../src/render/CrowRig';
 import {
   ARROW_POOL_SIZE,
+  ROCK_DEBRIS_POOL_SIZE,
   SHOCKWAVE_POOL_SIZE,
   SLIPSTREAM_POOL_SIZE,
   TUMBLE_CROW_POOL_SIZE,
@@ -25,6 +26,7 @@ describe('ProjectileAndParticlePool (Zero-GC Object Pooling)', () => {
       SHOCKWAVE_POOL_SIZE +
       TUMBLE_CROW_POOL_SIZE +
       SLIPSTREAM_POOL_SIZE +
+      ROCK_DEBRIS_POOL_SIZE +
       1; // Single InstancedMesh for all organic particles (PAKET C-5)
 
     expect(pool.getPoolStats()).toEqual({

@@ -135,6 +135,15 @@ export function computeNodeBackdropProfile(
   }
 }
 
+export type CrackedRockVisualState = 'intact' | 'broken';
+
+/** Pure visual state helper mapping simulation trigger status to intact/broken cliff engraving. */
+export function resolveCrackedRockVisualState(
+  triggered: boolean,
+): CrackedRockVisualState {
+  return triggered ? 'broken' : 'intact';
+}
+
 export interface NodeCrackedRockLayout {
   readonly hazardX: number;
   readonly hazardY: number;
