@@ -96,8 +96,9 @@ describe('Paket A-4: Act I Nodes 1-3 Wave Cadence & Staggered Attack Token Rhyth
     }
 
     expect(firstTelegraphSec).not.toBeNull();
-    expect(firstTelegraphSec!).toBeGreaterThanOrEqual(3.4);
-    expect(firstTelegraphSec!).toBeLessThanOrEqual(6.2);
+    // Paket P1-DENGE-1 tightened Node 1 orbitGraceSec to 1.75s (first dive telegraph ~2.2-5.0s)
+    expect(firstTelegraphSec!).toBeGreaterThanOrEqual(2.0);
+    expect(firstTelegraphSec!).toBeLessThanOrEqual(5.5);
     expect(maxHolders).toBeLessThanOrEqual(1);
   });
 
@@ -149,7 +150,8 @@ describe('Paket A-4: Act I Nodes 1-3 Wave Cadence & Staggered Attack Token Rhyth
     expect(maxHolders).toBeLessThanOrEqual(2);
     for (let i = 1; i < grantTimes.length; i++) {
       const gap = grantTimes[i]! - grantTimes[i - 1]!;
-      expect(gap).toBeGreaterThanOrEqual(TOKEN_GRANT_STAGGER_SEC - 1e-3);
+      // Node 2 uses tightened grantStaggerSec: 0.90s under Paket P1-DENGE-1
+      expect(gap).toBeGreaterThanOrEqual(0.9 - 1e-3);
     }
   });
 

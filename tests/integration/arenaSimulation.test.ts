@@ -182,6 +182,10 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
       if (diving) {
         sim.setAimAngle(Math.atan2(diving.y - 1.5, diving.x - 0));
         expect(sim.releaseShot()).toBe(true);
+        // Hit-validated Parry triggers when arrow physically strikes the diving crow
+        for (let f = 0; f < 16 && parryEvents.length === 0; f++) {
+          sim.stepFixedTick();
+        }
         parried = true;
         break;
       }
@@ -357,6 +361,11 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
         sim.setAimAngle(Math.atan2(diving.y - 1.5, diving.x - 0));
         expect(sim.releaseShot()).toBe(true);
         parriedThreatId = diving.id;
+        // Advance frames until the arrow physically contacts the diving crow (hit-validated Parry)
+        for (let f = 0; f < 16; f++) {
+          if (sim.getSnapshot().focusAndParry.recommendedTimeScale === 0) break;
+          sim.advanceFrame(1 / 60);
+        }
         break;
       }
     }
@@ -499,8 +508,11 @@ describe('ArenaSimulation (M-GATE 0 Integration)', () => {
     });
     const survivor = thiefSim.getSnapshot().crows[0];
     if (survivor) {
-      thiefSim.fireDisruptor(Math.atan2(survivor.y - 1.5, survivor.x - 0));
-      for (let t = 0; t < 35; t++) thiefSim.stepFixedTick();
+      const sDx = survivor.x - 0;
+      const sDy = survivor.y - 1.5;
+      const sFlight = Math.hypot(sDx, sDy) / 32;
+      thiefSim.fireDisruptor(Math.atan2(sDy + 0.5 * 16.5 * sFlight * sFlight, sDx));
+      for (let t = 0; t < 45; t++) thiefSim.stepFixedTick();
     }
 
     expect(thiefSim.getSnapshot().crows.length).toBe(0);

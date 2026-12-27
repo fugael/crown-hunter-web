@@ -50,13 +50,13 @@ describe('Paket D-4: Node 1 4-Beat Kishotenketsu & Protected 0.20x Parry Showcas
     expect(n1.waves).toHaveLength(4);
     expect(countTotal(n1)).toBe(8);
     expect(n1.waves[0]?.nonHostile).toBe(true);
-    expect(n1.waves[0]?.spawns).toEqual([{ crowId: 'carrion', count: 1, intervalSec: 1.5 }]);
-    expect(n1.waves[1]?.spawns).toEqual([{ crowId: 'carrion', count: 2, intervalSec: 1.6 }]);
+    expect(n1.waves[0]?.spawns).toEqual([{ crowId: 'carrion', count: 1, intervalSec: 1.1 }]);
+    expect(n1.waves[1]?.spawns).toEqual([{ crowId: 'carrion', count: 2, intervalSec: 1.2 }]);
     expect(n1.waves[2]?.parryShowcase).toBe(true);
-    expect(n1.waves[2]?.spawns).toEqual([{ crowId: 'scout', count: 1, intervalSec: 1.5 }]);
+    expect(n1.waves[2]?.spawns).toEqual([{ crowId: 'scout', count: 1, intervalSec: 1.1 }]);
     expect(n1.waves[3]?.spawns).toEqual([
-      { crowId: 'carrion', count: 2, intervalSec: 1.5 },
-      { crowId: 'scout', count: 2, intervalSec: 1.5 },
+      { crowId: 'carrion', count: 2, intervalSec: 1.15 },
+      { crowId: 'scout', count: 2, intervalSec: 1.1 },
     ]);
 
     expect(countTotal(n2)).toBe(15);
@@ -113,12 +113,15 @@ describe('Paket D-4: Node 1 4-Beat Kishotenketsu & Protected 0.20x Parry Showcas
       crowsConfig,
       encounter: showcaseEnc,
       hunterOrigin: { x: -5.2, y: 1.5 },
-      initialOrbitGraceSec: 0,
+      initialOrbitGraceSec: 4.5,
       diveTelegraphSec: 0,
     });
 
-    // Waste all 5 steel arrows first to verify anti-softlock +1 steel guarantee
+    // Waste all 5 steel arrows first (respecting Hunter 0.22s recoveryLockSec) to verify anti-softlock +1 steel guarantee
     for (let s = 0; s < 5; s++) {
+      for (let w = 0; w < 20 && sim.getSnapshot().recoveryLockRemainingSec > 0; w++) {
+        sim.advanceFrame(1 / 60);
+      }
       sim.setAimAngle(Math.PI);
       sim.beginDraw();
       for (let t = 0; t < 25; t++) sim.advanceFrame(1 / 60);
@@ -142,7 +145,9 @@ describe('Paket D-4: Node 1 4-Beat Kishotenketsu & Protected 0.20x Parry Showcas
     }
     expect(sawActive).toBe(true);
     expect(showcaseEvents).toBe(1);
-    expect(sim.getSnapshot().quiver.steelArrows).toBeGreaterThanOrEqual(1);
+    // Paket P1-DENGE-1 removed silent free +1 steel arrow; player can Parry with Twig arrow
+    expect(sim.getSnapshot().quiver.steelArrows).toBe(0);
+    expect(sim.getSnapshot().quiver.twigReady || sim.getSnapshot().quiver.isCraftingTwig).toBe(true);
 
     // Firing exits showcase immediately (player agency)
     sim.beginDraw();

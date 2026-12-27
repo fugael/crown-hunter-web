@@ -18,7 +18,7 @@ export const BLIND_BELL_PHASE_TRANSITION_SEC = 1.8;
 export const BLIND_BELL_STUN_BREAK_RECOVER_SEC = 0.85;
 export const BLIND_BELL_DOUBLE_DIVE_GAP_SEC = 0.72;
 export const BLIND_BELL_DOUBLE_DIVE_PARRY_STAGGER_SEC = 1.6;
-export const BLIND_BELL_PHASE2_SUMMON_COOLDOWN_SEC = 14.0;
+export const BLIND_BELL_PHASE2_SUMMON_COOLDOWN_SEC = 11.5;
 export const BLIND_BELL_BODY_RADIUS = 1.45;
 export const BLIND_BELL_BELL_RADIUS = 0.78;
 export const BLIND_BELL_PIVOT_OFFSET_Y = -0.58;
@@ -29,9 +29,9 @@ export const BLIND_BELL_PHASE2_MINION_COUNT = 2;
 export const BLIND_BELL_PHASE2_MAX_MINIONS = 4;
 export const BLIND_BELL_TOLL_INTERVAL_SEC = 4.5;
 export const BLIND_BELL_PHASE2_TOLL_INTERVAL_SEC = 3.8;
-export const BLIND_BELL_PHASE1_ANTISTALL_SEC = 10.5;
-export const BLIND_BELL_SOUND_LOCK_SEC = 0.72;
-export const BLIND_BELL_DIVE_DURATION_SEC = 0.75;
+export const BLIND_BELL_PHASE1_ANTISTALL_SEC = 8.2;
+export const BLIND_BELL_SOUND_LOCK_SEC = 0.58;
+export const BLIND_BELL_DIVE_DURATION_SEC = 0.62;
 export const BLIND_BELL_PHASE2_DIVE_SPEED = 1.15;
 export const BLIND_BELL_DAMAGE_TO_HUNTER = 1;
 
@@ -223,9 +223,7 @@ export function createBlindBellBoss(
         ? BLIND_BELL_DEAFENED_DAMAGE_MULT
         : isPhaseTransition
           ? 0
-          : isParryStaggered
-            ? 1.0
-            : BLIND_BELL_UNDEAFENED_DAMAGE_MULT,
+          : BLIND_BELL_UNDEAFENED_DAMAGE_MULT,
       soundLockTarget: soundLockTarget
         ? Object.freeze({ x: soundLockTarget.x, y: soundLockTarget.y })
         : null,
@@ -402,13 +400,11 @@ export function createBlindBellBoss(
     }
 
     const wasDeafened = state === 'deafened';
-    const isParryStaggered = state === 'parry_staggered';
-    const isParry = Boolean(damageOptions?.isParry);
+    // Even Parry or parry_staggered cannot bypass Blind Bell's 0.35x iron-feather armor while undeafened.
+    void damageOptions?.isParry;
     const mult = wasDeafened
       ? BLIND_BELL_DEAFENED_DAMAGE_MULT
-      : isParry || isParryStaggered
-        ? 1.0
-        : BLIND_BELL_UNDEAFENED_DAMAGE_MULT;
+      : BLIND_BELL_UNDEAFENED_DAMAGE_MULT;
     let candidateDamage = rawDamage * mult;
 
     if (wasDeafened) {

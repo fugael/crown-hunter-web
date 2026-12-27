@@ -251,7 +251,8 @@ describe('Boss I — Blind Bell (Kör Çan) Core AI & Arena Integration (F55)', 
     expect(rigWorldBellX).toBeCloseTo(snap.bellX, 6);
 
     // P1-7: Phase 2 dive timeToImpactSec is divided by BLIND_BELL_PHASE2_DIVE_SPEED (1.15)
-    boss.applyDamage(BLIND_BELL_MAX_HP * 0.55, { isParry: true }); // Enter Phase 2 (bypasses 0.35x)
+    // Parry no longer bypasses 0.35x armor while undeafened; deal enough raw damage to cross 50% gate
+    boss.applyDamage(BLIND_BELL_MAX_HP * 1.6, { isParry: true }); // Enter Phase 2 (0.35x iron-feather resist)
     expect(boss.getSnapshot().phase).toBe(2);
     // Finish 1.8s phase_transition before sound_lock
     for (let i = 0; i < 40; i++) boss.step(0.05, hunterPos);
@@ -289,23 +290,59 @@ describe('Boss I — Blind Bell (Kör Çan) Core AI & Arena Integration (F55)', 
     // P1-8b: Phase 2 bell toll minion summons are capped at BLIND_BELL_PHASE2_MAX_MINIONS (4)
     const bNow = sim.getSnapshot().boss!;
     sim.selectBow('hunter');
-    // Push boss into Phase 2 via Disruptor deafen + shots (respecting 120 HP burst cap)
-    for (let cycle = 0; cycle < 18 && (sim.getSnapshot().boss?.phase ?? 1) === 1; cycle++) {
+    // Push boss into Phase 2 via Disruptor deafen + shots (respecting 120 HP burst cap, 0.35x resist & dives)
+    for (let cycle = 0; cycle < 45 && (sim.getSnapshot().boss?.phase ?? 1) === 1; cycle++) {
       const target = sim.getSnapshot().boss!;
-      if (sim.getSnapshot().disruptor.ready && !target.isDeafened) {
-        sim.fireDisruptor(Math.atan2(target.bellY - 3.15, target.bellX - 0));
+      if (target.isPhaseTransition) {
+        for (let i = 0; i < 15; i++) sim.stepFixedTick();
+        continue;
+      }
+      if (
+        sim.getSnapshot().disruptor.ready &&
+        !target.isDeafened &&
+        target.state !== 'lightning_dive'
+      ) {
+        const dx = target.bellX - 0;
+        const dy = target.bellY - 3.15;
+        const t = Math.hypot(dx, dy) / 32;
+        sim.fireDisruptor(Math.atan2(dy + 0.5 * 16.5 * t * t, dx));
         for (let i = 0; i < 18; i++) sim.stepFixedTick();
         continue;
       }
+      if (sim.getSnapshot().recoveryLockRemainingSec > 0) {
+        for (let i = 0; i < 16; i++) sim.stepFixedTick();
+        continue;
+      }
       if (sim.getSnapshot().quiver.steelArrows === 0 && !sim.getSnapshot().quiver.twigReady) {
-        for (let i = 0; i < 30; i++) sim.stepFixedTick();
+        for (let i = 0; i < 24; i++) sim.stepFixedTick();
         continue;
       }
       sim.beginDraw();
-      for (let i = 0; i < 42; i++) sim.stepFixedTick();
-      const bAim = sim.getSnapshot().boss!;
-      sim.setAimAngle(Math.atan2(bAim.y - 3.15, bAim.x - 0) + 0.04);
-      sim.releaseShot();
+      let released = false;
+      for (let i = 0; i < 42; i++) {
+        sim.stepFixedTick();
+        const mid = sim.getSnapshot().boss!;
+        if (mid.isPhaseTransition) break;
+        if (
+          mid.state === 'lightning_dive' &&
+          mid.timeToImpactSec > 0 &&
+          mid.timeToImpactSec <= 0.28 &&
+          sim.getSnapshot().charge.drawRatio >= 0.26
+        ) {
+          sim.setAimAngle(Math.atan2(mid.y - 3.15, mid.x - 0));
+          sim.releaseShot();
+          released = true;
+          break;
+        }
+      }
+      if (!released && sim.getSnapshot().charge.isDrawing) {
+        const bAim = sim.getSnapshot().boss!;
+        const dx = bAim.x - 0;
+        const dy = bAim.y - 3.15;
+        const t = Math.hypot(dx, dy) / 21.5;
+        sim.setAimAngle(Math.atan2(dy + 0.5 * 16.5 * t * t, dx));
+        sim.releaseShot();
+      }
       for (let i = 0; i < 18; i++) sim.stepFixedTick();
     }
     expect(sim.getSnapshot().boss?.phase).toBe(2);

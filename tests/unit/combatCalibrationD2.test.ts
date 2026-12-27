@@ -163,7 +163,7 @@ describe('Paket D-2: Slow-and-Lethal Calibration, Mini-Shatter, Headshot Rewards
     expect(sys.release()?.quality).toBe('normal');
   });
 
-  it('spends 0 steel arrows and skips recovery lock on <25% weak taps', () => {
+  it('cancels <25% weak taps cleanly (0 arrows, 0 steel spent, 0 recovery lock, emits draw:weak_cancel)', () => {
     const sim = createArenaSimulation({
       seed: 12,
       bowsConfig,
@@ -174,19 +174,21 @@ describe('Paket D-2: Slow-and-Lethal Calibration, Mini-Shatter, Headshot Rewards
     });
     sim.selectBow('bone');
 
-    let firedQuality = '';
-    let firedParry = true;
-    sim.events.on('arrow:fired', (ev) => {
-      firedQuality = ev.quality;
-      firedParry = ev.isParryShot;
+    let firedCount = 0;
+    let weakCancelled = false;
+    sim.events.on('arrow:fired', () => {
+      firedCount += 1;
+    });
+    sim.events.on('draw:weak_cancel', () => {
+      weakCancelled = true;
     });
 
     expect(sim.beginDraw()).toBe(true);
     for (let i = 0; i < 5; i++) sim.advanceFrame(1 / 60); // 0.083s << 25% of 1.55s
-    expect(sim.releaseShot()).toBe(true);
+    expect(sim.releaseShot()).toBe(false);
 
-    expect(firedQuality).toBe('weak');
-    expect(firedParry).toBe(false);
+    expect(firedCount).toBe(0);
+    expect(weakCancelled).toBe(true);
     expect(sim.getSnapshot().quiver.steelArrows).toBe(5);
     expect(sim.getSnapshot().recoveryLockRemainingSec).toBe(0);
   });

@@ -252,7 +252,7 @@ describe('Paket A Hotfix: New Campaign Modal, Relic Effect Cards, Twig Bow Cap &
     menu.dispose();
   });
 
-  it('caps Bone Bow Twig Arrow draw at 0.50s with 0 recovery lock while keeping steel arrow lock intact', () => {
+  it('caps Bone Bow Twig Arrow draw at 0.50s and enforces 0.50s recovery lock unconditionally', () => {
     const encounter = encountersConfig.encounters.find((e) => e.nodeId === 3)!;
     const sim = createArenaSimulation({
       seed: 901,
@@ -261,6 +261,7 @@ describe('Paket A Hotfix: New Campaign Modal, Relic Effect Cards, Twig Bow Cap &
       encounter: { ...encounter, interactiveHazards: [], windEnabled: false },
       initialUnlockedBows: ['hunter', 'bone'],
       initiallyUnlockDisruptor: true,
+      initialOrbitGraceSec: 20,
     });
     expect(sim.selectBow('bone')).toBe(true);
 
@@ -292,7 +293,7 @@ describe('Paket A Hotfix: New Campaign Modal, Relic Effect Cards, Twig Bow Cap &
     for (let i = 0; i < 90; i++) sim.stepFixedTick();
     expect(sim.getSnapshot().quiver.twigReady).toBe(true);
 
-    // Now on 0 steel arrows (Twig Arrow): draw <= 0.50s and 0 recovery lock after firing
+    // Now on 0 steel arrows (Twig Arrow): draw <= 0.50s and Bone 0.50s lock is enforced unconditionally
     expect(sim.beginDraw()).toBe(true);
     expect(sim.getSnapshot().charge.fullDrawTimeSec).toBeLessThanOrEqual(
       TWIG_MAX_DRAW_TIME_SEC,
@@ -300,7 +301,7 @@ describe('Paket A Hotfix: New Campaign Modal, Relic Effect Cards, Twig Bow Cap &
     for (let i = 0; i < 30; i++) sim.stepFixedTick();
     expect(sim.getSnapshot().charge.drawRatio).toBeCloseTo(1, 3);
     expect(sim.releaseShot()).toBe(true);
-    expect(sim.getSnapshot().recoveryLockRemainingSec).toBe(0);
+    expect(sim.getSnapshot().recoveryLockRemainingSec).toBeCloseTo(0.5, 4);
   });
 
   it('keeps TR typo absent ("Orayı temizleyerek" present) and maintains 1:1 TR/EN locale parity', () => {

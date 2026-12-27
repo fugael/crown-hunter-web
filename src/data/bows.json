@@ -14,7 +14,7 @@
       "windSensitivity": 1.0,
       "knockback": 1.5,
       "steelAmmoCost": 1,
-      "recoveryLockSec": 0
+      "recoveryLockSec": 0.22
     },
     {
       "id": "willow",

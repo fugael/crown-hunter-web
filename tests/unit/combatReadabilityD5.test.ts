@@ -171,8 +171,8 @@ describe('Paket D-5: 3-Layer Readability, Sekiro Parry Seal, Cyan Shatter Glow &
     rig.dispose();
   });
 
-  it('syncs ArenaController Parry window to PARRY_WINDOW_SEC (0.40s) and defines Funeral pool', () => {
-    expect(PARRY_WINDOW_SEC).toBe(0.4);
+  it('syncs ArenaController Parry window to PARRY_WINDOW_SEC (0.28s) and defines Funeral pool', () => {
+    expect(PARRY_WINDOW_SEC).toBe(0.28);
     expect(FUNERAL_VISUAL_POOL_SIZE).toBe(3);
 
     const ctrlSrc = fs.readFileSync(

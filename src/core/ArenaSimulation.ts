@@ -128,6 +128,10 @@ export const PARRY_SHOWCASE_MAX_REAL_SEC = 1.4;
 export type ArenaOutcome = 'ongoing' | 'victory' | 'defeat';
 
 export type ArenaEventMap = BossEventMap & {
+  'draw:weak_cancel': {
+    bowId: BowId;
+    drawRatio: number;
+  };
   'arrow:fired': {
     arrowId: number;
     bowId: BowId;
@@ -312,6 +316,7 @@ interface ActiveArrow {
   canPierceArmor: boolean;
   maxHits: number;
   isParryShot: boolean;
+  parryCandidateIds: Set<number> | null;
   firedWithCloseThreat: boolean;
   aimAltitudeBand: AimAltitudeBand;
   recordedShotOutcome: boolean;
@@ -371,12 +376,12 @@ export interface NodePacingProfile {
 export function computeNodePacingProfile(nodeId: number): NodePacingProfile {
   if (nodeId <= 1) {
     return {
-      orbitGraceSec: 2.8,
-      telegraphSec: 1.45,
-      diveDurationSec: 3.7,
-      globalCooldownSec: 2.5,
-      grantStaggerSec: 1.5,
-      postReleaseLockoutSec: 3.4,
+      orbitGraceSec: 2.1,
+      telegraphSec: 1.22,
+      diveDurationSec: 2.85,
+      globalCooldownSec: 1.85,
+      grantStaggerSec: 1.15,
+      postReleaseLockoutSec: 2.7,
       maxRemainingToAdvanceWave: 0,
       windGustForce: 4.5,
       windCalmDurationSec: 4.0,
@@ -386,32 +391,32 @@ export function computeNodePacingProfile(nodeId: number): NodePacingProfile {
   }
   if (nodeId === 2) {
     return {
-      orbitGraceSec: 1.8,
-      telegraphSec: 1.2,
-      diveDurationSec: 3.0,
-      globalCooldownSec: 1.75,
-      grantStaggerSec: 1.05,
-      postReleaseLockoutSec: 2.6,
+      orbitGraceSec: 1.55,
+      telegraphSec: 1.06,
+      diveDurationSec: 2.3,
+      globalCooldownSec: 1.38,
+      grantStaggerSec: 0.85,
+      postReleaseLockoutSec: 2.15,
       maxRemainingToAdvanceWave: 1,
-      windGustForce: 5.8,
-      windCalmDurationSec: 2.6,
-      shriekerFirstCrySec: 2.8,
-      scoutBaseFeintChance: 0.34,
+      windGustForce: 5.5,
+      windCalmDurationSec: 2.8,
+      shriekerFirstCrySec: 3.0,
+      scoutBaseFeintChance: 0.32,
     };
   }
   if (nodeId === 3) {
     return {
-      orbitGraceSec: 1.55,
-      telegraphSec: 1.12,
-      diveDurationSec: 2.8,
-      globalCooldownSec: 1.55,
-      grantStaggerSec: 0.95,
-      postReleaseLockoutSec: 2.4,
+      orbitGraceSec: 1.4,
+      telegraphSec: 0.98,
+      diveDurationSec: 2.15,
+      globalCooldownSec: 1.28,
+      grantStaggerSec: 0.78,
+      postReleaseLockoutSec: 2.0,
       maxRemainingToAdvanceWave: 1,
-      windGustForce: 6.4,
-      windCalmDurationSec: 2.3,
-      shriekerFirstCrySec: 2.6,
-      scoutBaseFeintChance: 0.38,
+      windGustForce: 6.1,
+      windCalmDurationSec: 2.4,
+      shriekerFirstCrySec: 2.7,
+      scoutBaseFeintChance: 0.36,
     };
   }
   // Keep Node 4+ (Boss I) minion/wind pacing untouched
@@ -471,7 +476,7 @@ export function computeInvisibleMercyModifiers(
 }
 const MICRO_HIT_STOP_SEC = 0.022;
 const PIN_SHATTER_HIT_STOP_SEC = 0.055;
-const PARRY_MAX_AIM_COS = Math.cos(Math.PI / 4); // <= 45 deg
+const PARRY_MAX_AIM_COS = Math.cos(Math.PI / 10); // <= 18 deg precision cone
 const CRIT_DAMAGE_MULTIPLIER = 1.5;
 
 function buildDefaultHazards(
@@ -891,97 +896,63 @@ export function createArenaSimulation(
     drawStartedAsTwig = false;
 
     const bow = bowInventory.getActiveBow();
-    const isWeakRelease = releaseResult.quality === 'weak';
-    if (!isWeakRelease && parryShowcaseRemainingRealSec > 0) {
+    if (releaseResult.quality === 'weak') {
+      // Zero-arrow weak-click spam blocked: dry cancel with no projectile, ammo spend, parry, or boss sound.
+      notifiedDrawSoundThisDraw = false;
+      events.emit('draw:weak_cancel', {
+        bowId: bow.id,
+        drawRatio: releaseResult.drawRatio,
+      });
+      return false;
+    }
+
+    if (parryShowcaseRemainingRealSec > 0) {
       parryShowcaseRemainingRealSec = 0;
     }
-    let shotSpec: NonNullable<ReturnType<typeof quiver.consumeArrowForShot>>;
-    if (isWeakRelease) {
-      if (!quiver.canShootNow()) return false;
-      shotSpec = {
-        material: lockedTwigDraw ? 'twig' : 'steel',
-        damageMultiplier: lockedTwigDraw ? 0.5 : 1,
-        windSensitivityMultiplier: lockedTwigDraw ? 1.8 : 1,
-        wobbleMaxDeg: lockedTwigDraw ? 2.0 : 0,
-        canPierceArmor: false,
-        steelSpent: 0,
-        fullCostPaid: false,
-      };
-    } else {
-      const consumed = quiver.consumeArrowForShot(
-        bow.steelAmmoCost,
-        lockedTwigDraw,
-      );
-      if (!consumed) return false;
-      shotSpec = consumed;
-    }
+    const shotSpec = quiver.consumeArrowForShot(
+      bow.steelAmmoCost,
+      lockedTwigDraw,
+    );
+    if (!shotSpec) return false;
 
     const aimDirX = Math.cos(aimAngleRad);
     const aimDirY = Math.sin(aimAngleRad);
     const activeCrowList = crowSystem.getActiveCrows();
-    const parryThreats =
-      releaseResult.quality === 'weak'
-        ? []
-        : activeCrowList
-            .filter((c) => {
-              if (c.aiState !== 'diving') return false;
-              const pos = crowPositions.get(c.id) ?? { x: c.x, y: c.y };
-              const dx = pos.x - shotOrigin.x;
-              const dy = pos.y - shotOrigin.y;
-              const dist = Math.hypot(dx, dy);
-              if (dist <= 1e-4) return true;
-              const dot = (dx / dist) * aimDirX + (dy / dist) * aimDirY;
-              return dot >= PARRY_MAX_AIM_COS;
-            })
-            .map((c) => ({
-              threatId: c.id,
-              timeToImpactSec: c.timeToImpactSec,
-            }));
-    if (releaseResult.quality !== 'weak' && blindBellBoss && bossHasSpawned) {
+    // Mark candidate diving threats inside 18° cone & PARRY_WINDOW_SEC.
+    // Parry ONLY triggers when this arrow physically strikes that threat's hitbox!
+    let parryCandidateIds: Set<number> | null = null;
+    for (const c of activeCrowList) {
+      if (c.aiState !== 'diving') continue;
+      if (c.timeToImpactSec <= 0 || c.timeToImpactSec > PARRY_WINDOW_SEC) {
+        continue;
+      }
+      const pos = crowPositions.get(c.id) ?? { x: c.x, y: c.y };
+      const dx = pos.x - shotOrigin.x;
+      const dy = pos.y - shotOrigin.y;
+      const dist = Math.hypot(dx, dy);
+      const dot = dist <= 1e-4 ? 1 : (dx / dist) * aimDirX + (dy / dist) * aimDirY;
+      if (dot >= PARRY_MAX_AIM_COS) {
+        if (!parryCandidateIds) parryCandidateIds = new Set();
+        parryCandidateIds.add(c.id);
+      }
+    }
+    if (blindBellBoss && bossHasSpawned) {
       const bSnap = blindBellBoss.getSnapshot();
-      if (bSnap.state === 'lightning_dive' && bSnap.timeToImpactSec > 0) {
+      if (
+        bSnap.state === 'lightning_dive' &&
+        bSnap.timeToImpactSec > 0 &&
+        bSnap.timeToImpactSec <= PARRY_WINDOW_SEC
+      ) {
         const dx = bSnap.x - shotOrigin.x;
         const dy = bSnap.y - shotOrigin.y;
         const dist = Math.hypot(dx, dy);
         const dot =
           dist <= 1e-4 ? 1 : (dx / dist) * aimDirX + (dy / dist) * aimDirY;
         if (dot >= PARRY_MAX_AIM_COS) {
-          parryThreats.push({
-            threatId: BOSS_PARRY_THREAT_ID,
-            timeToImpactSec: bSnap.timeToImpactSec,
-          });
+          if (!parryCandidateIds) parryCandidateIds = new Set();
+          parryCandidateIds.add(BOSS_PARRY_THREAT_ID);
         }
       }
-    }
-    const parryResult = parryAndFocus.evaluateParryShot(parryThreats);
-
-    if (parryResult.triggered && parryResult.threatId !== null) {
-      disruptor.reduceCooldown(parryResult.disruptorCooldownReductionSec);
-      quiver.onParryHit();
-      if (parryResult.threatId === BOSS_PARRY_THREAT_ID) {
-        if (blindBellBoss?.onParried(hunterOrigin)) {
-          const afterParry = blindBellBoss.getSnapshot();
-          if (afterParry.isDoubleDiveChain && afterParry.diveStep === 2) {
-            events.emit('boss:double_dive_chain', {
-              bossId: 'blind_bell',
-              diveStep: 2,
-              gapSec: BLIND_BELL_DOUBLE_DIVE_GAP_SEC,
-              x: afterParry.x,
-              y: afterParry.y,
-            });
-          }
-        }
-      } else {
-        tokenCoordinator.forceBreakToken(parryResult.threatId);
-        diveCurves.delete(parryResult.threatId);
-        crowFeintFlags.delete(parryResult.threatId);
-        retreatingCrowIds.add(parryResult.threatId);
-        crowSystem.applyStun(parryResult.threatId, 0.9);
-      }
-      events.emit('parry:triggered', {
-        threatId: parryResult.threatId,
-        arrowRefundCount: parryResult.arrowRefundCount,
-      });
     }
 
     const wobble =
@@ -1000,9 +971,7 @@ export function createArenaSimulation(
     const isCrit = critChance > 0 && rng.chance(critChance);
     const critMultiplier = isCrit ? CRIT_DAMAGE_MULTIPLIER : 1.0;
 
-    const effectiveParryDamageMult = parryResult.triggered
-      ? activeRelicModifiers.parryDamageMultiplier
-      : 1.0;
+    const effectiveParryDamageMult = 1.0;
     const firedWithCloseThreat = activeCrowList.some(
       (c) =>
         c.aiState === 'diving' &&
@@ -1046,9 +1015,10 @@ export function createArenaSimulation(
         critMultiplier,
       isCrit,
       headshotMultiplier: bow.headshotMultiplier,
-      canPierceArmor: shotSpec.canPierceArmor || parryResult.isParryShot,
+      canPierceArmor: shotSpec.canPierceArmor,
       maxHits: effectiveMaxHits,
-      isParryShot: parryResult.isParryShot,
+      isParryShot: false,
+      parryCandidateIds,
       firedWithCloseThreat,
       aimAltitudeBand,
       recordedShotOutcome: false,
@@ -1059,10 +1029,10 @@ export function createArenaSimulation(
       arrowId,
       bowId: bow.id,
       material: shotSpec.material,
-      isParryShot: parryResult.isParryShot,
+      isParryShot: false,
       quality: releaseResult.quality,
     });
-    if (!isWeakRelease && !isTwig && bow.recoveryLockSec > 0) {
+    if (bow.recoveryLockSec > 0) {
       globalRecoveryRemainingSec = bow.recoveryLockSec;
       bowSpecificLockSec[bow.id] = bow.recoveryLockSec;
       recoveryLockTotalSec = bow.recoveryLockSec;
@@ -1104,6 +1074,7 @@ export function createArenaSimulation(
       canPierceArmor: true,
       maxHits: 1,
       isParryShot: false,
+      parryCandidateIds: null,
       firedWithCloseThreat: false,
       aimAltitudeBand: 'mid',
       recordedShotOutcome: true,
@@ -1447,9 +1418,6 @@ export function createArenaSimulation(
         ) {
           parryShowcaseTriggered = true;
           parryShowcaseRemainingRealSec = PARRY_SHOWCASE_MAX_REAL_SEC;
-          if (quiver.getState().steelArrows === 0) {
-            quiver.refundArrows(1);
-          }
           const scPos = crowPositions.get(crow.id) ?? {
             x: stepped.x,
             y: stepped.y,
@@ -1816,11 +1784,55 @@ export function createArenaSimulation(
                 }
               }
               if (bodyHit && !disruptorHeadingToBell) {
+                // Hit-validated Boss I Parry: protects hunter, refunds +1 Steel Arrow, does NOT bypass 0.35x resistance
+                let bossParryHit = false;
+                if (
+                  !arrow.isDisruptor &&
+                  bSnap.state === 'lightning_dive' &&
+                  bSnap.timeToImpactSec > 0 &&
+                  (bSnap.timeToImpactSec <= PARRY_WINDOW_SEC ||
+                    arrow.parryCandidateIds?.has(BOSS_PARRY_THREAT_ID))
+                ) {
+                  const pRes = parryAndFocus.evaluateParryShot([
+                    {
+                      threatId: BOSS_PARRY_THREAT_ID,
+                      timeToImpactSec: Math.min(
+                        PARRY_WINDOW_SEC,
+                        bSnap.timeToImpactSec,
+                      ),
+                    },
+                  ]);
+                  if (pRes.triggered) {
+                    bossParryHit = true;
+                    arrow.isParryShot = true;
+                    disruptor.reduceCooldown(pRes.disruptorCooldownReductionSec);
+                    quiver.refundArrows(1);
+                    if (blindBellBoss.onParried(hunterOrigin)) {
+                      const afterParry = blindBellBoss.getSnapshot();
+                      if (
+                        afterParry.isDoubleDiveChain &&
+                        afterParry.diveStep === 2
+                      ) {
+                        events.emit('boss:double_dive_chain', {
+                          bossId: 'blind_bell',
+                          diveStep: 2,
+                          gapSec: BLIND_BELL_DOUBLE_DIVE_GAP_SEC,
+                          x: afterParry.x,
+                          y: afterParry.y,
+                        });
+                      }
+                    }
+                    events.emit('parry:triggered', {
+                      threatId: BOSS_PARRY_THREAT_ID,
+                      arrowRefundCount: 1,
+                    });
+                  }
+                }
                 const rawDmg = arrow.isDisruptor
                   ? 10
                   : arrow.damage * (bellHit ? 1.25 : 1.0);
                 const dmgRes = blindBellBoss.applyDamage(rawDmg, {
-                  isParry: arrow.isParryShot,
+                  isParry: bossParryHit,
                 });
                 if (dmgRes.applied) {
                   if (!arrow.recordedShotOutcome) {
@@ -2000,19 +2012,60 @@ export function createArenaSimulation(
               break;
             }
 
+            // Hit-validated Crow Parry (works for BOTH steel AND twig arrows on real hitbox hit!)
+            let crowParryHit = false;
+            if (
+              targetCrow.aiState === 'diving' &&
+              targetCrow.timeToImpactSec > 0 &&
+              (targetCrow.timeToImpactSec <= PARRY_WINDOW_SEC ||
+                arrow.parryCandidateIds?.has(hit.targetId))
+            ) {
+              const pRes = parryAndFocus.evaluateParryShot([
+                {
+                  threatId: hit.targetId,
+                  timeToImpactSec: Math.min(
+                    PARRY_WINDOW_SEC,
+                    targetCrow.timeToImpactSec,
+                  ),
+                },
+              ]);
+              if (pRes.triggered) {
+                crowParryHit = true;
+                arrow.isParryShot = true;
+                disruptor.reduceCooldown(pRes.disruptorCooldownReductionSec);
+                quiver.onParryHit();
+                tokenCoordinator.forceBreakToken(hit.targetId);
+                diveCurves.delete(hit.targetId);
+                crowFeintFlags.delete(hit.targetId);
+                retreatingCrowIds.add(hit.targetId);
+                crowSystem.applyStun(hit.targetId, 0.9);
+                events.emit('parry:triggered', {
+                  threatId: hit.targetId,
+                  arrowRefundCount: pRes.arrowRefundCount,
+                });
+              }
+            }
+
             const bow = bowInventory.getProfile(arrow.bowId);
             const armorRes = resolveArmorInteraction(
               bow,
               hit.zone === 'front_armor',
               arrow.canPierceArmor,
-              arrow.isParryShot,
+              arrow.isParryShot || crowParryHit,
             );
             const zoneMult = hit.zone === 'head' ? arrow.headshotMultiplier : 1;
             const funeralMult = funeralSystem.getDamageMultiplierForCrow(
               hit.targetId,
             );
+            const parryDmgMult = crowParryHit
+              ? activeRelicModifiers.parryDamageMultiplier
+              : 1.0;
             const finalDamage =
-              arrow.damage * armorRes.damageMultiplier * zoneMult * funeralMult;
+              arrow.damage *
+              parryDmgMult *
+              armorRes.damageMultiplier *
+              zoneMult *
+              funeralMult;
 
             if (!armorRes.ricocheted) {
               funeralSystem.disruptSiteByCrow(hit.targetId);

@@ -48,7 +48,7 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
 
     expect(FOCUS_SLOW_MO_SCALE).toBe(0.22);
     expect(DEFAULT_FOCUS_MAX_DURATION_SEC).toBe(3.0);
-    expect(PARRY_WINDOW_SEC).toBe(0.4);
+    expect(PARRY_WINDOW_SEC).toBe(0.28);
   });
 
   it('strictly gates Node 1 waves until 0 crows remain before starting Wave 2 breather', () => {
@@ -117,19 +117,18 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
     }
   });
 
-  it('sets Node 1 (4-beat Kishotenketsu) and Node 2-3 breather delays and spawn intervals >= 1.5s while preserving Node 4', () => {
+  it('sets Node 1 (4-beat Kishotenketsu) and Node 2-3 tightened P1-DENGE-1 breather delays while preserving Node 4', () => {
     for (const nodeId of [1, 2, 3] as const) {
       const enc = encountersConfig.encounters.find((e) => e.nodeId === nodeId)!;
       expect(enc.waves).toHaveLength(nodeId === 1 ? 4 : 3);
       for (let w = 0; w < enc.waves.length; w++) {
         const wave = enc.waves[w]!;
         if (w >= 1) {
-          expect(wave.delaySec).toBeGreaterThanOrEqual(2.0);
+          expect(wave.delaySec).toBeGreaterThanOrEqual(0.85);
+          expect(wave.delaySec).toBeLessThanOrEqual(1.3);
         }
         for (const group of wave.spawns) {
-          expect(group.intervalSec).toBeGreaterThanOrEqual(
-            nodeId === 1 ? 1.5 : 1.2,
-          );
+          expect(group.intervalSec).toBeGreaterThanOrEqual(0.9);
         }
       }
     }
@@ -195,7 +194,7 @@ describe('Paket D-1: Deliberate Archery Pacing, Wave Breathers & Dive-Hit Brakin
       });
 
     const carrionSim = makeSoloSim('carrion');
-    for (let i = 0; i < 120; i++) carrionSim.advanceFrame(1 / 60);
+    for (let i = 0; i < 60; i++) carrionSim.advanceFrame(1 / 60);
     const cBeforeHit = carrionSim.getSnapshot().crows[0]!;
     expect(cBeforeHit.aiState).toBe('diving');
     let hitSawBrake = false;

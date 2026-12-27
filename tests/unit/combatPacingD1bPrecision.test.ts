@@ -345,16 +345,16 @@ describe('Paket D-1b: Slow Sniper Archery Profile, Hover Pauses, Q Let-Down & Cu
     expect(totalCrowsInEncounter(n3)).toBe(14);
 
     for (let w = 1; w < n1.waves.length; w++) {
-      expect(n1.waves[w]!.delaySec).toBeGreaterThanOrEqual(2.2);
+      expect(n1.waves[w]!.delaySec).toBeGreaterThanOrEqual(0.85);
     }
     for (const enc of [n2, n3]) {
-      expect(enc.waves[1]!.delaySec).toBeGreaterThanOrEqual(2.0);
-      expect(enc.waves[2]!.delaySec).toBeGreaterThanOrEqual(2.0);
+      expect(enc.waves[1]!.delaySec).toBeGreaterThanOrEqual(0.85);
+      expect(enc.waves[2]!.delaySec).toBeGreaterThanOrEqual(0.85);
     }
     for (const enc of [n1, n2, n3]) {
       for (const w of enc.waves) {
         for (const s of w.spawns) {
-          expect(s.intervalSec).toBeGreaterThanOrEqual(enc.nodeId === 1 ? 1.5 : 1.2);
+          expect(s.intervalSec).toBeGreaterThanOrEqual(0.9);
         }
       }
     }

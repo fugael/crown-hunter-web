@@ -167,6 +167,10 @@ describe('Paket B-2: Blind Bell Phase 2 Double-Dive, Anti-Stunlock, 0.60 Thresho
     const bDive1 = sim.getSnapshot().boss!;
     sim.setAimAngle(Math.atan2(bDive1.y - HUNTER_ORIGIN.y, bDive1.x - HUNTER_ORIGIN.x));
     expect(sim.releaseShot()).toBe(true);
+    // Hit-validated Parry triggers once arrow physically hits diving Boss I
+    for (let f = 0; f < 16 && chainEvents.length === 0; f++) {
+      advanceFrames(sim, 1);
+    }
 
     expect(chainEvents).toHaveLength(1);
     expect(chainEvents[0]?.diveStep).toBe(2);
@@ -198,10 +202,14 @@ describe('Paket B-2: Blind Bell Phase 2 Double-Dive, Anti-Stunlock, 0.60 Thresho
     const bDive2 = sim.getSnapshot().boss!;
     sim.setAimAngle(Math.atan2(bDive2.y - HUNTER_ORIGIN.y, bDive2.x - HUNTER_ORIGIN.x));
     expect(sim.releaseShot()).toBe(true);
+    for (let f = 0; f < 16 && !sim.getSnapshot().boss?.isParryStaggered; f++) {
+      advanceFrames(sim, 1);
+    }
 
     expect(sim.getSnapshot().boss?.isParryStaggered).toBe(true);
     expect(sim.getSnapshot().boss?.diveStep).toBe(0);
-    expect(sim.getSnapshot().boss?.damageMultiplier).toBe(1.0);
+    // Undeafened iron-feather 0.35x resistance holds even during parry_staggered
+    expect(sim.getSnapshot().boss?.damageMultiplier).toBe(0.35);
   });
 
   it('cancels Dive 2 immediately when Dive 1 damages the hunter (anti-stunlock guard)', () => {
@@ -262,6 +270,9 @@ describe('Paket B-2: Blind Bell Phase 2 Double-Dive, Anti-Stunlock, 0.60 Thresho
     const bDive1 = sim.getSnapshot().boss!;
     sim.setAimAngle(Math.atan2(bDive1.y - HUNTER_ORIGIN.y, bDive1.x - HUNTER_ORIGIN.x));
     expect(sim.releaseShot()).toBe(true);
+    for (let f = 0; f < 16 && sim.getSnapshot().boss?.diveStep !== 2; f++) {
+      advanceFrames(sim, 1);
+    }
     expect(sim.getSnapshot().boss?.diveStep).toBe(2);
     expect(sim.getSnapshot().boss?.isDoubleDiveChain).toBe(true);
 

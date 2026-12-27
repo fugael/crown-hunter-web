@@ -276,7 +276,7 @@ describe('Paket D-1 QA fixes', () => {
       }
     }
 
-    expect(BLIND_BELL_PHASE1_ANTISTALL_SEC).toBeGreaterThanOrEqual(10);
+    expect(BLIND_BELL_PHASE1_ANTISTALL_SEC).toBeGreaterThanOrEqual(7.5);
     expect(BLIND_BELL_PHASE1_ANTISTALL_SEC).toBeLessThanOrEqual(12);
     expect(sawSoundLock).toBe(true);
     expect(sawDive).toBe(true);

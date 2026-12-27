@@ -235,16 +235,21 @@ describe('Red-Team Audit Fixes — Core Simulation, Boss, Campaign & SaveManager
     expect(sim.getSnapshot().activeBowId).toBe('bone');
     expect(sim.getSnapshot().charge.isDrawing).toBe(false);
 
-    // 2. Weak draw (< 0.25) fires a weak arrow that cannot trigger Parry
-    let lastFiredParry: boolean | null = null;
-    sim.events.on('arrow:fired', (ev) => {
-      lastFiredParry = ev.isParryShot;
+    // 2. Weak draw (< 0.25) is dry-cancelled (0 arrows, 0 Parry)
+    let firedCount = 0;
+    let weakCancelled = false;
+    sim.events.on('arrow:fired', () => {
+      firedCount += 1;
+    });
+    sim.events.on('draw:weak_cancel', () => {
+      weakCancelled = true;
     });
     sim.selectBow('hunter');
     sim.beginDraw();
     sim.stepFixedTick(0.05);
-    expect(sim.releaseShot()).toBe(true);
-    expect(lastFiredParry).toBe(false);
+    expect(sim.releaseShot()).toBe(false);
+    expect(firedCount).toBe(0);
+    expect(weakCancelled).toBe(true);
 
     // 3. resetForRetry restores active bow and elapsed time cleanly
     sim.selectBow('bone');

@@ -38,8 +38,8 @@ describe('WaveEncounterManager & encounters.json', () => {
     expect(wave1Spawned).toEqual([{ crowId: 'carrion', nonHostile: true }]);
     expect(mgr.getState(1).allWavesSpawned).toBe(false);
 
-    // Once activeCrowCount drops to 0, Beat 2 (Sho) waits 2.2s breather then spawns 2 carrion
-    expect(mgr.step(1.0, 0)).toEqual([]);
+    // Once activeCrowCount drops to 0, Beat 2 (Sho) waits tightened 1.0s breather then spawns 2 carrion
+    expect(mgr.step(0.5, 0)).toEqual([]);
     const wave2Spawned: string[] = [];
     for (let i = 0; i < 60; i++) {
       const next = mgr.step(0.1, wave2Spawned.length);

@@ -326,7 +326,7 @@ describe('gameDataSchemas', () => {
     expect(hunter?.fullDrawTimeSec).toBe(0.82);
     expect(hunter?.headshotMultiplier).toBe(2.2);
     expect(hunter?.steelAmmoCost).toBe(1);
-    expect(hunter?.recoveryLockSec).toBe(0);
+    expect(hunter?.recoveryLockSec).toBe(0.22);
 
     expect(willow?.fullDrawTimeSec).toBe(0.32);
     expect(willow?.baseDamage).toBe(11);

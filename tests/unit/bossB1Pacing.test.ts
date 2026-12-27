@@ -86,16 +86,17 @@ describe('Paket B-1: Blind Bell 420 HP, 0.35x Resist, 120 HP Stun-Break Cap & 50
     const boss = createBlindBellBoss();
     boss.spawn();
 
-    // Reach 230 HP cleanly using Parry hits (1.0x bypass)
-    boss.applyDamage(190, { isParry: true });
-    expect(boss.getSnapshot().hp).toBe(230);
+    // Reach 230 HP cleanly under 0.35x undeafened iron-feather armor (Parry does NOT bypass it)
+    const rawTo230 = 190 / BLIND_BELL_UNDEAFENED_DAMAGE_MULT;
+    boss.applyDamage(rawTo230, { isParry: true });
+    expect(boss.getSnapshot().hp).toBeCloseTo(230, 4);
     expect(boss.getSnapshot().phase).toBe(1);
 
-    // Massive 150 raw damage stops squarely at 210 HP
+    // Massive 150 raw damage stops squarely at 210 HP (hard 50% gate)
     const gateHit = boss.applyDamage(150, { isParry: true });
     expect(gateHit.hpAfter).toBe(Math.ceil(BLIND_BELL_MAX_HP * BLIND_BELL_PHASE2_HP_RATIO));
     expect(gateHit.hpAfter).toBe(210);
-    expect(gateHit.effectiveDamage).toBe(20);
+    expect(gateHit.effectiveDamage).toBeCloseTo(20, 4);
     expect(gateHit.enteredPhase2).toBe(true);
     expect(boss.getSnapshot().phase).toBe(2);
     expect(boss.getSnapshot().state).toBe('phase_transition');
@@ -113,12 +114,12 @@ describe('Paket B-1: Blind Bell 420 HP, 0.35x Resist, 120 HP Stun-Break Cap & 50
     expect(boss.getSnapshot().isPhaseTransition).toBe(false);
     expect(boss.getSnapshot().state).toBe('searching');
 
-    const postHit = boss.applyDamage(30, { isParry: true });
+    const postHit = boss.applyDamage(100, { isParry: true });
     expect(postHit.applied).toBe(true);
-    expect(postHit.hpAfter).toBe(180);
+    expect(postHit.hpAfter).toBeCloseTo(210 - 100 * BLIND_BELL_UNDEAFENED_DAMAGE_MULT, 4);
   });
 
-  it('applies 0.35x iron-feather resistance to normal arrows while Parry shots bypass it completely', () => {
+  it('applies 0.35x iron-feather resistance to both normal and Parry shots while undeafened', () => {
     const boss = createBlindBellBoss();
     boss.spawn();
 
@@ -130,7 +131,10 @@ describe('Paket B-1: Blind Bell 420 HP, 0.35x Resist, 120 HP Stun-Break Cap & 50
     expect(normalHit.effectiveDamage).toBeCloseTo(16.1, 2);
 
     const parryHit = boss.applyDamage(46, { isParry: true });
-    expect(parryHit.effectiveDamage).toBeCloseTo(46, 4);
+    expect(parryHit.effectiveDamage).toBeCloseTo(
+      46 * BLIND_BELL_UNDEAFENED_DAMAGE_MULT,
+      4,
+    );
   });
 
   it('requires at least two phases and multiple stun-break/deafen cycles to defeat Blind Bell in ArenaSimulation', () => {

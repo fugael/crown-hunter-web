@@ -147,14 +147,17 @@ describe('Paket A-2: Bone Bow recovery lock, Input Buffering & Anti-Exploit Quic
     expect(sim.beginDraw()).toBe(true);
   });
 
-  it('keeps Hunter Bow at 0 lock and allows Disruptor firing during Bone Bow recovery lock', () => {
+  it('enforces Hunter Bow 0.22s lock and allows Disruptor firing during Bone Bow recovery lock', () => {
     const sim = makeSim();
     expect(sim.selectBow('hunter')).toBe(true);
     expect(sim.beginDraw()).toBe(true);
     advanceSeconds(sim, 0.55);
     expect(sim.releaseShot()).toBe(true);
-    expect(sim.getSnapshot().recoveryLockRemainingSec).toBe(0);
-    expect(sim.getSnapshot().recoveryLockRatio).toBe(0);
+    expect(sim.getSnapshot().recoveryLockRemainingSec).toBeCloseTo(0.22, 4);
+    expect(sim.getSnapshot().recoveryLockRatio).toBeCloseTo(1, 3);
+
+    // Wait out Hunter 0.22s lock before switching to Bone Bow check
+    advanceSeconds(sim, 0.25);
 
     // Fire Bone Bow then immediately fire Disruptor while locked
     fireOneBoneArrow(sim);

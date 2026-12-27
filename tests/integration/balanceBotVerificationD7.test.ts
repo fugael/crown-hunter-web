@@ -251,8 +251,8 @@ function runBotSession(config: BotConfig): BotRunResult {
           config.persona === 'skilled' &&
           activeCrow.aiState === 'diving' &&
           activeCrow.timeToImpactSec > 0 &&
-          activeCrow.timeToImpactSec <= 0.36 &&
-          snap.charge.drawRatio >= 0.35;
+          activeCrow.timeToImpactSec <= 0.28 &&
+          snap.charge.drawRatio >= 0.26;
 
         if (snap.charge.drawRatio >= drawTargetRatio || shouldEmergencyParry) {
           sim.releaseShot();

@@ -31,7 +31,7 @@ describe('BowInventory & bows.json', () => {
     expect(hunter.windSensitivity).toBe(1.0);
     expect(hunter.knockback).toBe(1.5);
     expect(hunter.steelAmmoCost).toBe(1);
-    expect(hunter.recoveryLockSec).toBe(0);
+    expect(hunter.recoveryLockSec).toBe(0.22);
 
     const willow = inv.getProfile('willow');
     expect(willow.unlockNodeId).toBe(5);
