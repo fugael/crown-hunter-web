@@ -221,14 +221,14 @@ describe('PAKET AVCI-2: 10-part skinned Archer rig, 2-bone IK, second-order phys
     expect(p.disruptorPulse).toBeGreaterThan(0.5);
   });
 
-  it('mounts all 11 skinned parts (including capelet), enforces strict AVCI-2c Z-order, aim/arrow/nock alignment across -45..+75 deg, and single-knee defeat kneel', async () => {
+  it('mounts all 14 Spine-grade parts (rigid 2-segment arms, 3-segment legs, cloth meshes), enforces strict Z-order, aim/arrow/nock alignment across -45..+75 deg, and single-knee defeat kneel', async () => {
     const textures = Object.fromEntries(
       ARCHER_PART_KEYS.map((k) => [k, new THREE.Texture()]),
     );
     const rig = await createArcherRig(null, { scale: 0.7, textures });
-    expect(rig.getPartNames()).toHaveLength(11);
+    expect(rig.getPartNames()).toHaveLength(14);
 
-    // Rest ankles pinned to ground level with calibrated AVCI-2c low-ready silhouette
+    // Rest ankles pinned to ground level with calibrated master low-ready silhouette
     rig.setAimState({
       aimAngleRad: 0.2,
       drawRatio: 0,
@@ -241,18 +241,18 @@ describe('PAKET AVCI-2: 10-part skinned Archer rig, 2-bone IK, second-order phys
     for (let i = 0; i < 20; i++) rig.update(1 / 60);
     const restDbg = rig.getDebugReadout();
 
-    // Leg visibility ~28-33% of hero height & sleek gothic A-stance
+    // Leg visibility ~28-34% of hero height & sleek gothic A-stance
     expect(restDbg.visibleLegRatio).toBeGreaterThanOrEqual(0.26);
     expect(restDbg.visibleLegRatio).toBeLessThanOrEqual(0.35);
     expect(restDbg.frontAnkleWorldX - restDbg.backAnkleWorldX).toBeGreaterThanOrEqual(0.35);
-    // Strict 11-part Z-order chain: capelet > armFront > bow > armBack > torso > quiver > cloak
+    // Strict master-ref Z-order: foreground drawArmForearm > capelet > bowArmForearm > bow > darkened torso > quiver > cloak
+    expect(restDbg.armBackRenderOrder).toBeGreaterThan(restDbg.capeletRenderOrder);
     expect(restDbg.capeletRenderOrder).toBeGreaterThan(restDbg.armFrontRenderOrder);
     expect(restDbg.armFrontRenderOrder).toBeGreaterThan(restDbg.bowRenderOrder);
-    expect(restDbg.bowRenderOrder).toBeGreaterThan(restDbg.armBackRenderOrder);
-    expect(restDbg.armBackRenderOrder).toBeGreaterThan(restDbg.torsoRenderOrder);
+    expect(restDbg.bowRenderOrder).toBeGreaterThan(restDbg.torsoRenderOrder);
     expect(restDbg.torsoRenderOrder).toBeGreaterThan(restDbg.quiverRenderOrder);
     expect(restDbg.quiverRenderOrder).toBeGreaterThan(restDbg.cloakRenderOrder);
-    // Imposing gothic bow (~70-85% of hero height)
+    // Sleek imposing gothic bow (~70-85% of hero height)
     expect(restDbg.bowHeightWorld).toBeGreaterThanOrEqual(1.55);
     expect(restDbg.bowHeightWorld).toBeLessThanOrEqual(2.05);
 
@@ -338,18 +338,18 @@ describe('PAKET AVCI-2: 10-part skinned Archer rig, 2-bone IK, second-order phys
     expect(strAttr.getX(2)).toBeCloseTo(drawDbg.bowLowerTipWorld.x, 3);
     expect(strAttr.getY(2)).toBeCloseTo(drawDbg.bowLowerTipWorld.y, 3);
 
-    // Dual-layer high-contrast bowstring quads exist (2 outline + 2 core, excluding the 11 SkinnedMesh parts)
-    let stringQuadCount = 0;
+    // Dual-layer high-contrast bowstring quads exist (2 outline + 2 core; 10 rigid limb meshes + 4 string quads = 14)
+    let rigidAndStringQuadCount = 0;
     rig.root.traverse((obj) => {
       if (
         obj instanceof THREE.Mesh &&
         !(obj instanceof THREE.SkinnedMesh) &&
         obj.geometry instanceof THREE.PlaneGeometry
       ) {
-        stringQuadCount += 1;
+        rigidAndStringQuadCount += 1;
       }
     });
-    expect(stringQuadCount).toBe(4);
+    expect(rigidAndStringQuadCount).toBe(14);
 
     // Hurt whip keeps hat tightly coupled to head (never detaches!)
     rig.setAimState({

@@ -67,10 +67,10 @@ function readJpegDimensions(buf: Buffer): { width: number; height: number } {
 describe('asset-manifest integrity', () => {
   const manifest = loadManifest();
 
-  it('contains exactly 35 unique ids and 35 unique paths', () => {
-    expect(manifest).toHaveLength(35);
-    expect(new Set(manifest.map((entry) => entry.id)).size).toBe(35);
-    expect(new Set(manifest.map((entry) => entry.path)).size).toBe(35);
+  it('contains exactly 38 unique ids and 38 unique paths', () => {
+    expect(manifest).toHaveLength(38);
+    expect(new Set(manifest.map((entry) => entry.id)).size).toBe(38);
+    expect(new Set(manifest.map((entry) => entry.path)).size).toBe(38);
   });
 
   it('matches disk files, PNG/JPEG magic bytes, dimensions, byte size, and SHA-256', () => {

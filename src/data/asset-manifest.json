@@ -296,8 +296,8 @@
     "height": 513,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 285455,
-    "sha256": "cdbcfa79e3ec17f2b24312ad8f5d694d752c7e537b02890960fe433bde213999"
+    "bytes": 285456,
+    "sha256": "e1732e3eb5e8bdfce1c27cb06b381b1c86b7c78db14f74a012ec745b24ba183f"
   },
   {
     "id": "archer-head",
@@ -308,8 +308,8 @@
     "height": 514,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 276794,
-    "sha256": "f41cceaf61118c0527b329e20411e946e3ccdb2cce330dbd06c08a69de2ef2a9"
+    "bytes": 276796,
+    "sha256": "30c1445abc3308e0c9498ace64eb1c22622538c8485da948fdedb0b5cdb677ec"
   },
   {
     "id": "archer-capelet",
@@ -320,8 +320,8 @@
     "height": 466,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 318131,
-    "sha256": "d974f2f64e943c00441423896d5eb5455996ec3128868d1ea2c68b37ded32591"
+    "bytes": 318130,
+    "sha256": "29945cace16573b758f40899ae62590d8a733fa95a0a32d13a4ce1013a63c789"
   },
   {
     "id": "archer-torso",
@@ -332,8 +332,8 @@
     "height": 592,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 331783,
-    "sha256": "d573ca8f119a6d875305a65fcbedffa8e77bf4b7c90e661f249119b432c00abe"
+    "bytes": 307435,
+    "sha256": "310880ad842236dc5ff9350707332c225d00c169b122ac1f22fc056dcde58336"
   },
   {
     "id": "archer-cloak",
@@ -348,30 +348,6 @@
     "sha256": "ac7ab1ad619a9c55774d37994fe0752f0385a896654266225ef44b15552e8f94"
   },
   {
-    "id": "archer-arm-front",
-    "path": "/assets/sprites/archer-arm-front.png",
-    "sourceUnityPath": "tools/art-sources/archer-sheet-2.png",
-    "role": "archer_rig_arm_front",
-    "width": 501,
-    "height": 461,
-    "colorType": 6,
-    "hasAlpha": true,
-    "bytes": 139937,
-    "sha256": "fb606981fcd499bcbd769930c04f2ae4703ea37655d54b4bce318d5d0300d9c1"
-  },
-  {
-    "id": "archer-arm-back",
-    "path": "/assets/sprites/archer-arm-back.png",
-    "sourceUnityPath": "tools/art-sources/archer-sheet-2.png",
-    "role": "archer_rig_arm_back",
-    "width": 538,
-    "height": 442,
-    "colorType": 6,
-    "hasAlpha": true,
-    "bytes": 176351,
-    "sha256": "6ea1ab3ec61bb3e54880bd4af9fb54344f9b72b684582f65958cef6d2b02359d"
-  },
-  {
     "id": "archer-quiver",
     "path": "/assets/sprites/archer-quiver.png",
     "sourceUnityPath": "tools/art-sources/archer-sheet-2.png",
@@ -384,39 +360,99 @@
     "sha256": "1d451824a769adcf39150b62c7f2ccc15d32e3b573188f509b925d028c657a47"
   },
   {
-    "id": "archer-leg-front",
-    "path": "/assets/sprites/archer-leg-front.png",
-    "sourceUnityPath": "tools/art-sources/archer-sheet-2.png",
-    "role": "archer_rig_leg_front",
-    "width": 294,
-    "height": 768,
+    "id": "archer-draw-arm-upper",
+    "path": "/assets/sprites/archer-draw-arm-upper.png",
+    "sourceUnityPath": "tools/art-sources/archer-limbs-v2.png",
+    "role": "archer_rig_draw_arm_upper",
+    "width": 356,
+    "height": 160,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 92029,
-    "sha256": "a88a84f397818879c4db74cf8e78279f477df1262c7c0e7e5d5c675cad300927"
+    "bytes": 81010,
+    "sha256": "5ad9a07e481b6393adb19becdb82ca036c109a08a8a7930857e0e581ea8ee878"
   },
   {
-    "id": "archer-leg-back",
-    "path": "/assets/sprites/archer-leg-back.png",
-    "sourceUnityPath": "tools/art-sources/archer-sheet-2.png",
-    "role": "archer_rig_leg_back",
-    "width": 295,
-    "height": 768,
+    "id": "archer-draw-arm-forearm",
+    "path": "/assets/sprites/archer-draw-arm-forearm.png",
+    "sourceUnityPath": "tools/art-sources/archer-limbs-v2.png",
+    "role": "archer_rig_draw_arm_forearm",
+    "width": 464,
+    "height": 149,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 94908,
-    "sha256": "59cd5fc0e0c92a6bee2cb6a13a64d7f4264aea63e4119c642ff4d5f42f125e31"
+    "bytes": 82944,
+    "sha256": "1fc43d5a0eac494a81779d941868a50bafb6e502739451ae438a12cd2dd547ce"
+  },
+  {
+    "id": "archer-bow-arm-upper",
+    "path": "/assets/sprites/archer-bow-arm-upper.png",
+    "sourceUnityPath": "tools/art-sources/archer-limbs-v2.png",
+    "role": "archer_rig_bow_arm_upper",
+    "width": 356,
+    "height": 153,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 66195,
+    "sha256": "189b4043fa133513c131aeeaeaf8f6f5fdb0e9e8bea4aa161eb94d757e9df14d"
+  },
+  {
+    "id": "archer-bow-arm-forearm",
+    "path": "/assets/sprites/archer-bow-arm-forearm.png",
+    "sourceUnityPath": "tools/art-sources/archer-limbs-v2.png",
+    "role": "archer_rig_bow_arm_forearm",
+    "width": 403,
+    "height": 146,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 68419,
+    "sha256": "4f2b30201c5f9dca5c1e212a4d46be860906319e433e628882532ead7e1f402b"
+  },
+  {
+    "id": "archer-leg-upper",
+    "path": "/assets/sprites/archer-leg-upper.png",
+    "sourceUnityPath": "tools/art-sources/archer-limbs-v2.png",
+    "role": "archer_rig_leg_upper",
+    "width": 92,
+    "height": 409,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 34835,
+    "sha256": "f001bf41008831f8d11412be65c5b1d9d6d5e2ff7fc731f61ec126621a5c7d3e"
+  },
+  {
+    "id": "archer-leg-shin",
+    "path": "/assets/sprites/archer-leg-shin.png",
+    "sourceUnityPath": "tools/art-sources/archer-limbs-v2.png",
+    "role": "archer_rig_leg_shin",
+    "width": 115,
+    "height": 318,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 33366,
+    "sha256": "3991691e6903efaff7499ff97ecc3826b2e5ad9d96600ddc2920a4a3764b36b4"
+  },
+  {
+    "id": "archer-leg-boot",
+    "path": "/assets/sprites/archer-leg-boot.png",
+    "sourceUnityPath": "tools/art-sources/archer-limbs-v2.png",
+    "role": "archer_rig_leg_boot",
+    "width": 240,
+    "height": 183,
+    "colorType": 6,
+    "hasAlpha": true,
+    "bytes": 39790,
+    "sha256": "733bbfa0197df2194c897f580dde3efd6af8a8f02a673bb771af1402b0f46bc3"
   },
   {
     "id": "archer-bow",
     "path": "/assets/sprites/archer-bow.png",
-    "sourceUnityPath": "tools/art-sources/archer-sheet-2.png",
+    "sourceUnityPath": "tools/art-sources/archer-limbs-v2.png",
     "role": "archer_rig_bow",
-    "width": 145,
-    "height": 768,
+    "width": 141,
+    "height": 736,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 51441,
-    "sha256": "f43d2824a9c42f07d135e03176cbd7dcb1e8fd69a13bbb983b555c1136b0637e"
+    "bytes": 55658,
+    "sha256": "9fe3926373a263a97a40b9f3796767904992e0bc97aa9bd0b5d79a3816868a70"
   }
 ]

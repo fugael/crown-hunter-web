@@ -1,15 +1,16 @@
 {
-  "version": 1,
+  "version": 2,
   "uvOrigin": "bottom-left",
   "facing": "right",
   "calibration": {
-    "bowSourceTiltDeg": 21.461,
-    "bowPostDeltaXOverHeight": 0.00391,
-    "legFrontFlippedHorizontal": true
+    "bowSourceTiltDeg": -0.131,
+    "bowPostDeltaXOverHeight": 0.0,
+    "rigidLimbSegments": true
   },
   "sourceSheets": {
     "sheet1": "tools/art-sources/archer-sheet-1.png",
-    "sheet2": "tools/art-sources/archer-sheet-2.png"
+    "sheet2": "tools/art-sources/archer-sheet-2.png",
+    "limbsV2": "tools/art-sources/archer-limbs-v2.png"
   },
   "parts": {
     "cloak": {
@@ -22,7 +23,7 @@
         "x": -18,
         "y": -8
       },
-      "worldScale": 1.24,
+      "worldScale": 1.32,
       "pivot": {
         "pixel": {
           "x": 489.0,
@@ -86,7 +87,7 @@
         "x": -48,
         "y": -92
       },
-      "worldScale": 0.64,
+      "worldScale": 0.62,
       "pivot": {
         "pixel": {
           "x": 195.0,
@@ -120,137 +121,237 @@
         }
       }
     },
-    "legBack": {
-      "file": "archer-leg-back.png",
-      "width": 295,
-      "height": 768,
+    "legUpper": {
+      "file": "archer-leg-upper.png",
+      "width": 92,
+      "height": 409,
       "zOrder": 2,
       "attachTo": "torso.hip",
       "attachOffset": {
-        "x": -18,
-        "y": 24
+        "x": 0,
+        "y": 0
       },
-      "worldScale": 1.06,
+      "worldScale": 0.84,
       "pivot": {
         "pixel": {
-          "x": 56.0,
+          "x": 44.0,
           "y": 41.0
         },
         "uv": {
-          "u": 0.1898,
-          "v": 0.9466
+          "u": 0.4783,
+          "v": 0.8998
         }
       },
       "joints": {
         "hip": {
           "pixel": {
-            "x": 56.0,
+            "x": 44.0,
             "y": 41.0
           },
           "uv": {
-            "u": 0.1898,
-            "v": 0.9466
+            "u": 0.4783,
+            "v": 0.8998
           }
         },
         "knee": {
           "pixel": {
-            "x": 96.0,
-            "y": 310.0
+            "x": 48.0,
+            "y": 378.0
           },
           "uv": {
-            "u": 0.3254,
-            "v": 0.5964
-          }
-        },
-        "ankle": {
-          "pixel": {
-            "x": 114.0,
-            "y": 617.0
-          },
-          "uv": {
-            "u": 0.3864,
-            "v": 0.1966
+            "u": 0.5217,
+            "v": 0.0758
           }
         }
-      },
-      "ikLengths": {
-        "upperLenPx": 271.96,
-        "lowerLenPx": 307.53,
-        "upperLenNorm": 0.3541,
-        "lowerLenNorm": 0.4004
       }
     },
-    "legFront": {
-      "file": "archer-leg-front.png",
-      "width": 294,
-      "height": 768,
+    "legShin": {
+      "file": "archer-leg-shin.png",
+      "width": 115,
+      "height": 318,
       "zOrder": 3,
-      "attachTo": "torso.hip",
+      "attachTo": "legUpper.knee",
       "attachOffset": {
-        "x": 16,
-        "y": 22
+        "x": 0,
+        "y": 0
       },
-      "worldScale": 1.08,
+      "worldScale": 0.84,
       "pivot": {
         "pixel": {
-          "x": 57.0,
-          "y": 42.0
+          "x": 55.0,
+          "y": 28.0
         },
         "uv": {
-          "u": 0.1939,
-          "v": 0.9453
+          "u": 0.4783,
+          "v": 0.9119
         }
       },
       "joints": {
-        "hip": {
-          "pixel": {
-            "x": 57.0,
-            "y": 42.0
-          },
-          "uv": {
-            "u": 0.1939,
-            "v": 0.9453
-          }
-        },
         "knee": {
           "pixel": {
-            "x": 108.0,
-            "y": 311.0
+            "x": 55.0,
+            "y": 28.0
           },
           "uv": {
-            "u": 0.3673,
-            "v": 0.5951
+            "u": 0.4783,
+            "v": 0.9119
           }
         },
         "ankle": {
           "pixel": {
-            "x": 156.0,
-            "y": 619.0
+            "x": 57.0,
+            "y": 303.0
           },
           "uv": {
-            "u": 0.5306,
-            "v": 0.194
+            "u": 0.4957,
+            "v": 0.0472
           }
         }
+      }
+    },
+    "legBoot": {
+      "file": "archer-leg-boot.png",
+      "width": 240,
+      "height": 183,
+      "zOrder": 4,
+      "attachTo": "legShin.ankle",
+      "attachOffset": {
+        "x": 0,
+        "y": 0
       },
-      "ikLengths": {
-        "upperLenPx": 273.79,
-        "lowerLenPx": 311.72,
-        "upperLenNorm": 0.3565,
-        "lowerLenNorm": 0.4059
+      "worldScale": 0.84,
+      "pivot": {
+        "pixel": {
+          "x": 57.0,
+          "y": 34.0
+        },
+        "uv": {
+          "u": 0.2375,
+          "v": 0.8142
+        }
+      },
+      "joints": {
+        "ankle": {
+          "pixel": {
+            "x": 57.0,
+            "y": 34.0
+          },
+          "uv": {
+            "u": 0.2375,
+            "v": 0.8142
+          }
+        },
+        "toe": {
+          "pixel": {
+            "x": 227.0,
+            "y": 169.0
+          },
+          "uv": {
+            "u": 0.9458,
+            "v": 0.0765
+          }
+        }
+      }
+    },
+    "bowArmUpper": {
+      "file": "archer-bow-arm-upper.png",
+      "width": 356,
+      "height": 153,
+      "zOrder": 5,
+      "attachTo": "torso.shoulderFront",
+      "attachOffset": {
+        "x": 0,
+        "y": 0
+      },
+      "worldScale": 0.68,
+      "pivot": {
+        "pixel": {
+          "x": 62.0,
+          "y": 73.0
+        },
+        "uv": {
+          "u": 0.1742,
+          "v": 0.5229
+        }
+      },
+      "joints": {
+        "shoulder": {
+          "pixel": {
+            "x": 62.0,
+            "y": 73.0
+          },
+          "uv": {
+            "u": 0.1742,
+            "v": 0.5229
+          }
+        },
+        "elbow": {
+          "pixel": {
+            "x": 313.0,
+            "y": 87.0
+          },
+          "uv": {
+            "u": 0.8792,
+            "v": 0.4314
+          }
+        }
+      }
+    },
+    "bowArmForearm": {
+      "file": "archer-bow-arm-forearm.png",
+      "width": 403,
+      "height": 146,
+      "zOrder": 6,
+      "attachTo": "bowArmUpper.elbow",
+      "attachOffset": {
+        "x": 0,
+        "y": 0
+      },
+      "worldScale": 0.68,
+      "pivot": {
+        "pixel": {
+          "x": 50.0,
+          "y": 80.0
+        },
+        "uv": {
+          "u": 0.1241,
+          "v": 0.4521
+        }
+      },
+      "joints": {
+        "elbow": {
+          "pixel": {
+            "x": 50.0,
+            "y": 80.0
+          },
+          "uv": {
+            "u": 0.1241,
+            "v": 0.4521
+          }
+        },
+        "handGrip": {
+          "pixel": {
+            "x": 340.0,
+            "y": 65.0
+          },
+          "uv": {
+            "u": 0.8437,
+            "v": 0.5548
+          }
+        }
       }
     },
     "torso": {
       "file": "archer-torso.png",
       "width": 495,
       "height": 592,
-      "zOrder": 4,
+      "zOrder": 7,
       "attachTo": "root",
       "attachOffset": {
         "x": 0,
         "y": 0
       },
-      "worldScale": 0.92,
+      "worldScale": 0.86,
       "pivot": {
         "pixel": {
           "x": 336.0,
@@ -274,22 +375,22 @@
         },
         "shoulderFront": {
           "pixel": {
-            "x": 385.0,
-            "y": 117.0
+            "x": 402.0,
+            "y": 119.0
           },
           "uv": {
-            "u": 0.7778,
-            "v": 0.8024
+            "u": 0.8121,
+            "v": 0.799
           }
         },
         "shoulderBack": {
           "pixel": {
-            "x": 175.0,
-            "y": 112.0
+            "x": 161.0,
+            "y": 116.0
           },
           "uv": {
-            "u": 0.3535,
-            "v": 0.8108
+            "u": 0.3253,
+            "v": 0.8041
           }
         },
         "hip": {
@@ -304,191 +405,159 @@
         }
       }
     },
-    "armBack": {
-      "file": "archer-arm-back.png",
-      "width": 538,
-      "height": 442,
-      "zOrder": 5,
-      "attachTo": "torso.shoulderBack",
-      "attachOffset": {
-        "x": -6,
-        "y": 4
-      },
-      "worldScale": 0.66,
-      "pivot": {
-        "pixel": {
-          "x": 199.0,
-          "y": 53.0
-        },
-        "uv": {
-          "u": 0.3699,
-          "v": 0.8801
-        }
-      },
-      "joints": {
-        "shoulder": {
-          "pixel": {
-            "x": 199.0,
-            "y": 53.0
-          },
-          "uv": {
-            "u": 0.3699,
-            "v": 0.8801
-          }
-        },
-        "elbow": {
-          "pixel": {
-            "x": 31.0,
-            "y": 270.0
-          },
-          "uv": {
-            "u": 0.0576,
-            "v": 0.3891
-          }
-        },
-        "handNock": {
-          "pixel": {
-            "x": 529.0,
-            "y": 390.0
-          },
-          "uv": {
-            "u": 0.9833,
-            "v": 0.1176
-          }
-        }
-      },
-      "ikLengths": {
-        "upperLenPx": 274.43,
-        "lowerLenPx": 512.25,
-        "upperLenNorm": 0.5101,
-        "lowerLenNorm": 0.9521
-      }
-    },
     "bow": {
       "file": "archer-bow.png",
-      "width": 145,
-      "height": 768,
-      "zOrder": 6,
-      "attachTo": "armFront.handGrip",
+      "width": 141,
+      "height": 736,
+      "zOrder": 8,
+      "attachTo": "bowArmForearm.handGrip",
       "attachOffset": {
-        "x": 4,
+        "x": 0,
         "y": 0
       },
-      "worldScale": 1.54,
+      "worldScale": 1.62,
       "pivot": {
         "pixel": {
-          "x": 111.0,
-          "y": 382.0
+          "x": 107.0,
+          "y": 366.0
         },
         "uv": {
-          "u": 0.7655,
-          "v": 0.5026
+          "u": 0.7589,
+          "v": 0.5027
         }
       },
       "joints": {
         "grip": {
           "pixel": {
-            "x": 111.0,
-            "y": 382.0
+            "x": 107.0,
+            "y": 366.0
           },
           "uv": {
-            "u": 0.7655,
-            "v": 0.5026
+            "u": 0.7589,
+            "v": 0.5027
           }
         },
         "upperTip": {
           "pixel": {
-            "x": 27.0,
-            "y": 16.0
+            "x": 24.0,
+            "y": 15.0
           },
           "uv": {
-            "u": 0.1862,
-            "v": 0.9792
+            "u": 0.1702,
+            "v": 0.9796
           }
         },
         "lowerTip": {
           "pixel": {
             "x": 24.0,
-            "y": 750.0
+            "y": 719.0
           },
           "uv": {
-            "u": 0.1655,
-            "v": 0.0234
+            "u": 0.1702,
+            "v": 0.0231
           }
         }
       }
     },
-    "armFront": {
-      "file": "archer-arm-front.png",
-      "width": 501,
-      "height": 461,
-      "zOrder": 7,
-      "attachTo": "torso.shoulderFront",
+    "drawArmUpper": {
+      "file": "archer-draw-arm-upper.png",
+      "width": 356,
+      "height": 160,
+      "zOrder": 9,
+      "attachTo": "torso.shoulderBack",
       "attachOffset": {
-        "x": 14,
-        "y": 4
+        "x": 0,
+        "y": 0
       },
-      "worldScale": 0.78,
+      "worldScale": 0.7,
       "pivot": {
         "pixel": {
-          "x": 63.0,
-          "y": 52.0
+          "x": 62.0,
+          "y": 75.0
         },
         "uv": {
-          "u": 0.1257,
-          "v": 0.8872
+          "u": 0.1742,
+          "v": 0.5312
         }
       },
       "joints": {
         "shoulder": {
           "pixel": {
-            "x": 63.0,
-            "y": 52.0
+            "x": 62.0,
+            "y": 75.0
           },
           "uv": {
-            "u": 0.1257,
-            "v": 0.8872
+            "u": 0.1742,
+            "v": 0.5312
           }
         },
         "elbow": {
           "pixel": {
-            "x": 141.0,
-            "y": 231.0
+            "x": 313.0,
+            "y": 85.0
           },
           "uv": {
-            "u": 0.2814,
-            "v": 0.4989
-          }
-        },
-        "handGrip": {
-          "pixel": {
-            "x": 427.0,
-            "y": 382.0
-          },
-          "uv": {
-            "u": 0.8523,
-            "v": 0.1714
+            "u": 0.8792,
+            "v": 0.4688
           }
         }
+      }
+    },
+    "drawArmForearm": {
+      "file": "archer-draw-arm-forearm.png",
+      "width": 464,
+      "height": 149,
+      "zOrder": 10,
+      "attachTo": "drawArmUpper.elbow",
+      "attachOffset": {
+        "x": 0,
+        "y": 0
       },
-      "ikLengths": {
-        "upperLenPx": 195.26,
-        "lowerLenPx": 323.41,
-        "upperLenNorm": 0.3897,
-        "lowerLenNorm": 0.6455
+      "worldScale": 0.7,
+      "pivot": {
+        "pixel": {
+          "x": 53.0,
+          "y": 83.0
+        },
+        "uv": {
+          "u": 0.1142,
+          "v": 0.443
+        }
+      },
+      "joints": {
+        "elbow": {
+          "pixel": {
+            "x": 53.0,
+            "y": 83.0
+          },
+          "uv": {
+            "u": 0.1142,
+            "v": 0.443
+          }
+        },
+        "handNock": {
+          "pixel": {
+            "x": 401.0,
+            "y": 51.0
+          },
+          "uv": {
+            "u": 0.8642,
+            "v": 0.6577
+          }
+        }
       }
     },
     "capelet": {
       "file": "archer-capelet.png",
       "width": 652,
       "height": 466,
-      "zOrder": 8,
+      "zOrder": 11,
       "attachTo": "torso.collar",
       "attachOffset": {
         "x": 0,
         "y": 0
       },
-      "worldScale": 0.92,
+      "worldScale": 0.86,
       "pivot": {
         "pixel": {
           "x": 411.0,
@@ -536,13 +605,13 @@
       "file": "archer-head.png",
       "width": 567,
       "height": 514,
-      "zOrder": 9,
+      "zOrder": 12,
       "attachTo": "capelet.neckSocket",
       "attachOffset": {
         "x": 4,
         "y": 8
       },
-      "worldScale": 0.72,
+      "worldScale": 0.8,
       "pivot": {
         "pixel": {
           "x": 416.0,
@@ -590,13 +659,13 @@
       "file": "archer-hat.png",
       "width": 768,
       "height": 513,
-      "zOrder": 10,
+      "zOrder": 13,
       "attachTo": "head.hatAnchor",
       "attachOffset": {
         "x": -4,
         "y": -26
       },
-      "worldScale": 0.96,
+      "worldScale": 1.0,
       "pivot": {
         "pixel": {
           "x": 376.0,

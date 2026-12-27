@@ -30,12 +30,6 @@ interface RigPartSpec {
   worldScale: number;
   pivot: RigCoord;
   joints: Record<string, RigCoord>;
-  ikLengths?: {
-    upperLenPx: number;
-    lowerLenPx: number;
-    upperLenNorm: number;
-    lowerLenNorm: number;
-  };
 }
 
 interface ArcherRigLayout {
@@ -45,7 +39,7 @@ interface ArcherRigLayout {
   calibration: {
     bowSourceTiltDeg: number;
     bowPostDeltaXOverHeight: number;
-    legFrontFlippedHorizontal: boolean;
+    rigidLimbSegments: boolean;
   };
   parts: Record<string, RigPartSpec>;
 }
@@ -61,11 +55,14 @@ const ARCHER_FILES = [
   'archer-capelet.png',
   'archer-torso.png',
   'archer-cloak.png',
-  'archer-arm-front.png',
-  'archer-arm-back.png',
   'archer-quiver.png',
-  'archer-leg-front.png',
-  'archer-leg-back.png',
+  'archer-draw-arm-upper.png',
+  'archer-draw-arm-forearm.png',
+  'archer-bow-arm-upper.png',
+  'archer-bow-arm-forearm.png',
+  'archer-leg-upper.png',
+  'archer-leg-shin.png',
+  'archer-leg-boot.png',
   'archer-bow.png',
 ] as const;
 
@@ -125,48 +122,8 @@ function decodeRgbaPng(buf: Buffer): {
   return { width, height, colorType, pixels };
 }
 
-function measureLegBootDirection(decoded: {
-  width: number;
-  height: number;
-  pixels: Uint8Array;
-}): { shinMeanX: number; bootMeanX: number } {
-  const { width, height, pixels } = decoded;
-  let yMin = height;
-  let yMax = -1;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if ((pixels[(y * width + x) * 4 + 3] ?? 0) > 128) {
-        if (y < yMin) yMin = y;
-        if (y > yMax) yMax = y;
-      }
-    }
-  }
-  const span = Math.max(1, yMax - yMin);
-  let shinSum = 0;
-  let shinCnt = 0;
-  let bootSum = 0;
-  let bootCnt = 0;
-  for (let y = yMin; y <= yMax; y++) {
-    for (let x = 0; x < width; x++) {
-      if ((pixels[(y * width + x) * 4 + 3] ?? 0) > 128) {
-        if (y < yMin + span * 0.55) {
-          shinSum += x;
-          shinCnt += 1;
-        } else if (y > yMin + span * 0.8) {
-          bootSum += x;
-          bootCnt += 1;
-        }
-      }
-    }
-  }
-  return {
-    shinMeanX: shinSum / Math.max(1, shinCnt),
-    bootMeanX: bootSum / Math.max(1, bootCnt),
-  };
-}
-
-describe('PAKET AVCI-1/2c: 11-part modular archer rig assets & layout', () => {
-  it('validates all 11 archer-*.png files exist, stay <= 768px and < 450 KB, and match asset-manifest.json SHA-256', () => {
+describe('PAKET AVCI-3: 14-part Spine-grade modular archer rig assets & layout', () => {
+  it('validates all 14 archer-*.png files exist, stay <= 768px and < 450 KB, and match asset-manifest.json SHA-256', () => {
     const manifest = JSON.parse(
       fs.readFileSync(MANIFEST_PATH, 'utf8'),
     ) as AssetManifestEntry[];
@@ -201,12 +158,11 @@ describe('PAKET AVCI-1/2c: 11-part modular archer rig assets & layout', () => {
       );
     }
 
-    // Legacy sprites must remain untouched until AVCI-2
     expect(fs.existsSync(path.join(SPRITES_DIR, 'archer.png'))).toBe(true);
     expect(fs.existsSync(path.join(SPRITES_DIR, 'bow-frames.png'))).toBe(true);
   });
 
-  it('enforces transparent borders, 0.00% white halo, and dirty-zero-RGB == 0 across all 10 parts', () => {
+  it('enforces transparent borders, 0.00% white halo, and dirty-zero-RGB == 0 across all 14 parts', () => {
     for (const fileName of ARCHER_FILES) {
       const buf = fs.readFileSync(path.join(SPRITES_DIR, fileName));
       const { width, height, pixels } = decodeRgbaPng(buf);
@@ -246,7 +202,7 @@ describe('PAKET AVCI-1/2c: 11-part modular archer rig assets & layout', () => {
     }
   });
 
-  it('calibrates archer-bow.png strictly vertical (|dx|/H < 0.08) and aligns both leg boots rightward', () => {
+  it('calibrates archer-bow.png strictly vertical (|dx|/H < 0.08) and verifies right-facing gothic boot', () => {
     const layout = JSON.parse(
       fs.readFileSync(LAYOUT_PATH, 'utf8'),
     ) as ArcherRigLayout;
@@ -255,38 +211,33 @@ describe('PAKET AVCI-1/2c: 11-part modular archer rig assets & layout', () => {
     const lower = bowSpec.joints.lowerTip!.pixel;
     const dxRatio = Math.abs(upper.x - lower.x) / bowSpec.height;
     expect(dxRatio).toBeLessThan(0.08);
-    expect(layout.calibration.legFrontFlippedHorizontal).toBe(true);
+    expect(layout.calibration.rigidLimbSegments).toBe(true);
 
-    const legFront = decodeRgbaPng(
-      fs.readFileSync(path.join(SPRITES_DIR, 'archer-leg-front.png')),
-    );
-    const legBack = decodeRgbaPng(
-      fs.readFileSync(path.join(SPRITES_DIR, 'archer-leg-back.png')),
-    );
-
-    const frontDirs = measureLegBootDirection(legFront);
-    const backDirs = measureLegBootDirection(legBack);
-    expect(frontDirs.bootMeanX).toBeGreaterThan(frontDirs.shinMeanX);
-    expect(backDirs.bootMeanX).toBeGreaterThan(backDirs.shinMeanX);
+    // Boot toe must point right relative to ankle cuff
+    const bootSpec = layout.parts.legBoot!;
+    expect(bootSpec.joints.toe!.pixel.x).toBeGreaterThan(bootSpec.joints.ankle!.pixel.x);
   });
 
-  it('verifies archer-rig-layout.json schema, [0..1] UVs, positive 2-bone IK lengths, and opaque bow tips', () => {
+  it('verifies archer-rig-layout.json v2 schema, [0..1] UVs, rigid segment joints, and opaque bow tips', () => {
     const layout = JSON.parse(
       fs.readFileSync(LAYOUT_PATH, 'utf8'),
     ) as ArcherRigLayout;
-    expect(layout.version).toBe(1);
+    expect(layout.version).toBe(2);
     expect(layout.uvOrigin).toBe('bottom-left');
     expect(layout.facing).toBe('right');
 
     const expectedKeys = [
       'cloak',
       'quiver',
-      'legBack',
-      'legFront',
+      'legUpper',
+      'legShin',
+      'legBoot',
+      'bowArmUpper',
+      'bowArmForearm',
       'torso',
-      'armBack',
       'bow',
-      'armFront',
+      'drawArmUpper',
+      'drawArmForearm',
       'capelet',
       'head',
       'hat',
@@ -310,22 +261,10 @@ describe('PAKET AVCI-1/2c: 11-part modular archer rig assets & layout', () => {
       }
     }
 
-    // 4-bone cloak chain
     for (const k of ['collar', 'midUpper', 'midLower', 'hemTip']) {
       expect(layout.parts.cloak!.joints[k]).toBeDefined();
     }
 
-    // Positive 2-bone IK lengths for both arms and legs
-    for (const limb of ['armFront', 'armBack', 'legFront', 'legBack']) {
-      const ik = layout.parts[limb]!.ikLengths;
-      expect(ik, `Missing ikLengths for ${limb}`).toBeDefined();
-      expect(ik!.upperLenPx).toBeGreaterThan(10);
-      expect(ik!.lowerLenPx).toBeGreaterThan(10);
-      expect(ik!.upperLenNorm).toBeGreaterThan(0);
-      expect(ik!.lowerLenNorm).toBeGreaterThan(0);
-    }
-
-    // Bow tips and grip must land on real opaque pixels
     const bowDecoded = decodeRgbaPng(
       fs.readFileSync(path.join(SPRITES_DIR, 'archer-bow.png')),
     );
