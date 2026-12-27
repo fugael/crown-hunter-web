@@ -226,7 +226,7 @@ describe('PAKET AVCI-2: 10-part skinned Archer rig, 2-bone IK, second-order phys
       ARCHER_PART_KEYS.map((k) => [k, new THREE.Texture()]),
     );
     const rig = await createArcherRig(null, { scale: 0.7, textures });
-    expect(rig.getPartNames()).toHaveLength(15);
+    expect(rig.getPartNames()).toHaveLength(16);
 
     // Rest ankles pinned to ground level with calibrated master low-ready silhouette
     rig.setAimState({
@@ -338,7 +338,7 @@ describe('PAKET AVCI-2: 10-part skinned Archer rig, 2-bone IK, second-order phys
     expect(strAttr.getX(2)).toBeCloseTo(drawDbg.bowLowerTipWorld.x, 3);
     expect(strAttr.getY(2)).toBeCloseTo(drawDbg.bowLowerTipWorld.y, 3);
 
-    // Dual-layer high-contrast bowstring quads exist (2 outline + 2 core; 10 rigid limb meshes + 4 string quads = 14)
+    // Dual-layer high-contrast bowstring quads exist (2 outline + 2 core; 10 rigid limb meshes + 1 rigid master arrow + 4 string quads = 15)
     let rigidAndStringQuadCount = 0;
     rig.root.traverse((obj) => {
       if (
@@ -349,7 +349,7 @@ describe('PAKET AVCI-2: 10-part skinned Archer rig, 2-bone IK, second-order phys
         rigidAndStringQuadCount += 1;
       }
     });
-    expect(rigidAndStringQuadCount).toBe(14);
+    expect(rigidAndStringQuadCount).toBe(15);
 
     // Hurt whip keeps hat tightly coupled to head (never detaches!)
     rig.setAimState({

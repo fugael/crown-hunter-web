@@ -578,7 +578,10 @@ export function createDioramaScene(
             return;
           }
           texture.colorSpace = THREE.SRGBColorSpace;
-          texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+          texture.anisotropy = Math.max(
+            1,
+            Math.min(16, renderer.capabilities.getMaxAnisotropy()),
+          );
           texture.minFilter = THREE.LinearMipmapLinearFilter;
           texture.magFilter = THREE.LinearFilter;
           texture.generateMipmaps = true;

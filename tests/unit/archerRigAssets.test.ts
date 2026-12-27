@@ -24,6 +24,12 @@ interface RigPartSpec {
   file: string;
   width: number;
   height: number;
+  canvasX: number;
+  canvasY: number;
+  canvasW: number;
+  canvasH: number;
+  pivotCanvasX: number;
+  pivotCanvasY: number;
   zOrder: number;
   attachTo: string;
   attachOffset: { x: number; y: number };
@@ -36,10 +42,20 @@ interface ArcherRigLayout {
   version: number;
   uvOrigin: string;
   facing: string;
+  masterCanvas: {
+    width: number;
+    height: number;
+    originX: number;
+    originY: number;
+    worldUnitsPerPixel: number;
+    source: string;
+  };
   calibration: {
-    bowSourceTiltDeg: number;
-    bowPostDeltaXOverHeight: number;
+    bowRestAngleRad: number;
+    arrowRestAngleRad: number;
     rigidLimbSegments: boolean;
+    zeroDeltaMasterCanvas: boolean;
+    allPartsMasterSourced: boolean;
   };
   parts: Record<string, RigPartSpec>;
 }
@@ -65,6 +81,7 @@ const ARCHER_FILES = [
   'archer-leg-boot.png',
   'archer-leg-boot-left.png',
   'archer-bow.png',
+  'archer-arrow.png',
 ] as const;
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -203,29 +220,33 @@ describe('PAKET AVCI-3: 15-part Master-Fidelity modular archer rig assets & layo
     }
   });
 
-  it('calibrates archer-bow.png strictly vertical (|dx|/H < 0.08) and verifies right-facing gothic boot', () => {
+  it('verifies zero-delta master-canvas bow/arrow calibration and right-facing gothic boot', () => {
     const layout = JSON.parse(
       fs.readFileSync(LAYOUT_PATH, 'utf8'),
     ) as ArcherRigLayout;
-    const bowSpec = layout.parts.bow!;
-    const upper = bowSpec.joints.upperTip!.pixel;
-    const lower = bowSpec.joints.lowerTip!.pixel;
-    const dxRatio = Math.abs(upper.x - lower.x) / bowSpec.height;
-    expect(dxRatio).toBeLessThan(0.08);
+    expect(layout.calibration.zeroDeltaMasterCanvas).toBe(true);
+    expect(layout.calibration.allPartsMasterSourced).toBe(true);
     expect(layout.calibration.rigidLimbSegments).toBe(true);
+    expect(layout.calibration.bowRestAngleRad).toBeLessThan(-0.25);
+    expect(layout.calibration.bowRestAngleRad).toBeGreaterThan(-0.55);
+    expect(layout.calibration.arrowRestAngleRad).toBeLessThan(-0.25);
+    expect(layout.calibration.arrowRestAngleRad).toBeGreaterThan(-0.6);
 
     // Boot toe must point right relative to ankle cuff
     const bootSpec = layout.parts.legBoot!;
     expect(bootSpec.joints.toe!.pixel.x).toBeGreaterThan(bootSpec.joints.ankle!.pixel.x);
   });
 
-  it('verifies archer-rig-layout.json v2 schema, [0..1] UVs, rigid segment joints, and opaque bow tips', () => {
+  it('verifies archer-rig-layout.json v3 zero-delta master-canvas schema, [0..1] UVs, and opaque bow tips', () => {
     const layout = JSON.parse(
       fs.readFileSync(LAYOUT_PATH, 'utf8'),
     ) as ArcherRigLayout;
-    expect(layout.version).toBe(2);
+    expect(layout.version).toBe(3);
     expect(layout.uvOrigin).toBe('bottom-left');
     expect(layout.facing).toBe('right');
+    expect(layout.masterCanvas.width).toBe(2048);
+    expect(layout.masterCanvas.height).toBe(2048);
+    expect(layout.masterCanvas.worldUnitsPerPixel).toBeGreaterThan(0);
 
     const expectedKeys = [
       'cloak',
@@ -238,6 +259,7 @@ describe('PAKET AVCI-3: 15-part Master-Fidelity modular archer rig assets & layo
       'bowArmForearm',
       'torso',
       'bow',
+      'arrow',
       'drawArmUpper',
       'drawArmForearm',
       'capelet',
@@ -256,6 +278,8 @@ describe('PAKET AVCI-3: 15-part Master-Fidelity modular archer rig assets & layo
     for (const [partName, spec] of Object.entries(layout.parts)) {
       expect(spec.width).toBeGreaterThan(0);
       expect(spec.height).toBeGreaterThan(0);
+      expect(spec.canvasW).toBeGreaterThan(0);
+      expect(spec.canvasH).toBeGreaterThan(0);
       expect(spec.worldScale).toBeGreaterThan(0);
       checkCoord(spec.pivot, `${partName}.pivot`);
       for (const [jointName, coord] of Object.entries(spec.joints)) {

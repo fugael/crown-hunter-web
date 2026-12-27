@@ -9,6 +9,7 @@ import {
 } from '../core/ai/bosses/BlindBellBoss';
 import {
   type ArcherRig,
+  configureCrispInkTexture,
   createArcherRig,
   resolveArcherPartSpritePaths,
 } from './ArcherRig';
@@ -370,9 +371,7 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
           tex.dispose();
           return;
         }
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.minFilter = THREE.LinearMipmapLinearFilter;
-        tex.magFilter = THREE.LinearFilter;
+        configureCrispInkTexture(tex, renderer.capabilities.getMaxAnisotropy());
         loadedTextures.push(tex);
         apply(tex);
       },
@@ -572,7 +571,7 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
   const tabBellBtn = document.createElement('button');
   tabBellBtn.textContent = 'Kör Çan';
   const tabArcherBtn = document.createElement('button');
-  tabArcherBtn.textContent = 'Avcı (15-Parça)';
+  tabArcherBtn.textContent = 'Avcı (16-Parça)';
 
   const telemetryEl = document.createElement('span');
   telemetryEl.style.fontFamily = 'monospace';
@@ -1072,7 +1071,7 @@ export function mountRigLabPreview(container: HTMLElement): RigLabPreviewHandle 
         const dbg = archerRig.getDebugReadout();
         telemetryEl.textContent = `state=${dbg.state} | weapon=${dbg.weaponProfile} | flex=${dbg.bowFlex.toFixed(2)} | bones=${archerBones.length} | t=${simTimeSec.toFixed(2)}s`;
       } else {
-        telemetryEl.textContent = 'Avcı 15-Parça yükleniyor...';
+        telemetryEl.textContent = 'Avcı 16-Parça yükleniyor...';
       }
       updateGizmos();
       renderer.render(scene, camera);
