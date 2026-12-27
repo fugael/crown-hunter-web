@@ -135,6 +135,50 @@ export function computeNodeBackdropProfile(
   }
 }
 
+export interface NodeCrackedRockLayout {
+  readonly hazardX: number;
+  readonly hazardY: number;
+  readonly anchorScaleX: 1 | -1;
+  readonly spriteOffsetX: number;
+  readonly wallExtensionOffsetX: number;
+  readonly wallExtensionWidth: number;
+}
+
+/**
+ * Single source of truth for cracked rock cliff-ledge anchoring.
+ * The engraving (`prop-cracked-rock.png`, 960x667) attaches to its right edge and overhangs left:
+ * normal nodes (+4.2) keep scaleX=+1 anchored to the right wall;
+ * Node 3 (mirrorHorizontal=true, -4.2) flips scaleX=-1 anchored to the left cliff wall,
+ * keeping its golden fissure centered directly over the simulation hitbox `(±4.2, 5.4)`.
+ */
+export function computeNodeCrackedRockLayout(
+  mirrorHorizontal: boolean,
+): NodeCrackedRockLayout {
+  const anchorScaleX: 1 | -1 = mirrorHorizontal ? -1 : 1;
+  const hazardX = mirrorHorizontal ? -4.2 : 4.2;
+  // Slightly push sprite back edge outward while extending a dark cliff buttress to the viewport rim
+  return {
+    hazardX,
+    hazardY: 5.4,
+    anchorScaleX,
+    spriteOffsetX: 0.25 * anchorScaleX,
+    wallExtensionOffsetX: 4.55 * anchorScaleX,
+    wallExtensionWidth: 5.4,
+  };
+}
+
+export const PLATFORM_SEAM_FEATHER_CONFIG = Object.freeze({
+  platformBottomFadeStart: 0.0,
+  platformBottomFadeEnd: 0.16,
+  platformLeftFadeStart: 0.0,
+  platformLeftFadeEnd: 0.05,
+  rocksTopFadeStart: 0.68,
+  rocksTopFadeEnd: 0.96,
+  rocksSideFadeWidth: 0.1,
+  rocksBottomFadeEnd: 0.12,
+  rocksTintHex: 0x3a393d,
+});
+
 export interface PlatformMirrorLayout {
   readonly mirrorHorizontal: boolean;
   readonly groupScaleX: 1 | -1;
@@ -565,33 +609,31 @@ export function createDioramaScene(
       ctx.fillStyle = '#0E0E10';
       ctx.beginPath();
       ctx.moveTo(0, 256);
-      ctx.lineTo(0, 48);
-      ctx.quadraticCurveTo(54, 44, 96, 68);
-      ctx.quadraticCurveTo(138, 96, 166, 152);
-      ctx.quadraticCurveTo(192, 206, 232, 256);
+      ctx.lineTo(0, 62);
+      ctx.quadraticCurveTo(56, 56, 98, 78);
+      ctx.quadraticCurveTo(142, 108, 168, 162);
+      ctx.quadraticCurveTo(194, 210, 224, 256);
       ctx.closePath();
       ctx.fill();
 
-      // Feather top edge so the skirt merges seamlessly behind platform rocks
+      // Feather all 4 borders (top, bottom, left, right) so zero rectangular seam ever shows
       ctx.globalCompositeOperation = 'destination-in';
-      const topFade = ctx.createLinearGradient(0, 0, 0, 128);
-      topFade.addColorStop(0, 'rgba(255, 255, 255, 0)');
-      topFade.addColorStop(0.55, 'rgba(255, 255, 255, 0.72)');
-      topFade.addColorStop(1, 'rgba(255, 255, 255, 1)');
+      const topFade = ctx.createLinearGradient(0, 0, 0, 256);
+      topFade.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
+      topFade.addColorStop(0.28, 'rgba(255, 255, 255, 0.72)');
+      topFade.addColorStop(0.72, 'rgba(255, 255, 255, 0.92)');
+      topFade.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
       ctx.fillStyle = topFade;
-      ctx.fillRect(0, 0, canvas.width, 128);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 128, canvas.width, canvas.height - 128);
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Feather inner chasm edge so no sharp rectangular seam appears when mirrored
-      const sideFade = ctx.createLinearGradient(112, 0, 244, 0);
-      sideFade.addColorStop(0, 'rgba(255, 255, 255, 1)');
-      sideFade.addColorStop(0.58, 'rgba(255, 255, 255, 0.55)');
-      sideFade.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, 112, canvas.height);
+      const sideFade = ctx.createLinearGradient(0, 0, 256, 0);
+      sideFade.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
+      sideFade.addColorStop(0.14, 'rgba(255, 255, 255, 1)');
+      sideFade.addColorStop(0.56, 'rgba(255, 255, 255, 0.52)');
+      sideFade.addColorStop(0.92, 'rgba(255, 255, 255, 0)');
+      sideFade.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
       ctx.fillStyle = sideFade;
-      ctx.fillRect(112, 0, canvas.width - 112, canvas.height);
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.globalCompositeOperation = 'source-over';
     }
 
@@ -726,14 +768,28 @@ export function createDioramaScene(
         `#include <common>
 uniform float uSwayTime;
 uniform float uWindForce;
-uniform float uMirrorSign;`,
+uniform float uMirrorSign;
+varying vec2 vChPlatUv;`,
       );
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+vChPlatUv = uv;
 float chSwayMask = smoothstep(0.28, 0.88, uv.y);
 float chWave = sin(uSwayTime * 1.55 + position.y * 0.65) * 0.085 + sin(uSwayTime * 2.9) * 0.025;
 transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <common>',
+        `#include <common>
+varying vec2 vChPlatUv;`,
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `float chPlatEdgeY = smoothstep(${PLATFORM_SEAM_FEATHER_CONFIG.platformBottomFadeStart.toFixed(2)}, ${PLATFORM_SEAM_FEATHER_CONFIG.platformBottomFadeEnd.toFixed(2)}, vChPlatUv.y);
+float chPlatEdgeX = smoothstep(${PLATFORM_SEAM_FEATHER_CONFIG.platformLeftFadeStart.toFixed(2)}, ${PLATFORM_SEAM_FEATHER_CONFIG.platformLeftFadeEnd.toFixed(2)}, vChPlatUv.x);
+gl_FragColor.a *= chPlatEdgeY * chPlatEdgeX;
+#include <dithering_fragment>`,
       );
     };
     const platformMesh = new THREE.Mesh(platformGeometry, platformMaterial);
@@ -751,10 +807,37 @@ transformed.x += (chWave + uWindForce * uMirrorSign * 0.05) * chSwayMask;`,
     const rocksGeometry = new THREE.PlaneGeometry(10.4, 10.4);
     const rocksMaterial = new THREE.MeshBasicMaterial({
       map: platformRocksTexture,
+      color: PLATFORM_SEAM_FEATHER_CONFIG.rocksTintHex,
       transparent: true,
       alphaTest: 0.02,
       depthWrite: false,
     });
+    rocksMaterial.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <common>',
+        `#include <common>
+varying vec2 vChRockUv;`,
+      );
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vChRockUv = uv;`,
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <common>',
+        `#include <common>
+varying vec2 vChRockUv;`,
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `float chRockTop = 1.0 - smoothstep(${PLATFORM_SEAM_FEATHER_CONFIG.rocksTopFadeStart.toFixed(2)}, ${PLATFORM_SEAM_FEATHER_CONFIG.rocksTopFadeEnd.toFixed(2)}, vChRockUv.y);
+float chRockBot = smoothstep(0.0, ${PLATFORM_SEAM_FEATHER_CONFIG.rocksBottomFadeEnd.toFixed(2)}, vChRockUv.y);
+float chRockLeft = smoothstep(0.0, ${PLATFORM_SEAM_FEATHER_CONFIG.rocksSideFadeWidth.toFixed(2)}, vChRockUv.x);
+float chRockRight = 1.0 - smoothstep(${(1 - PLATFORM_SEAM_FEATHER_CONFIG.rocksSideFadeWidth).toFixed(2)}, 1.0, vChRockUv.x);
+gl_FragColor.a *= chRockTop * chRockBot * chRockLeft * chRockRight;
+#include <dithering_fragment>`,
+      );
+    };
     const rocksPrimary = new THREE.Mesh(rocksGeometry, rocksMaterial);
     rocksPrimary.name = 'defaultCliffPlatformRocks';
     rocksPrimary.position.set(

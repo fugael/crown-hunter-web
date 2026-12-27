@@ -689,6 +689,11 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
   lastBreathVignetteEl.hidden = true;
   lastBreathVignetteEl.setAttribute('aria-hidden', 'true');
 
+  // Delicate ink + old-gold Focus slow-motion edge vignette (always mounted for smooth fade)
+  const focusVignetteEl = document.createElement('div');
+  focusVignetteEl.className = 'ch-focus-vignette';
+  focusVignetteEl.setAttribute('aria-hidden', 'true');
+
   // Boss-only top-center gothic engraving bar (NEVER shown for regular crows)
   const bossBar = document.createElement('section');
   bossBar.className = 'ch-boss-bar';
@@ -732,6 +737,7 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
     whisperEl,
     microCueEl,
     waveBannerEl,
+    focusVignetteEl,
     lastBreathVignetteEl,
     bottomLeft,
     bottomCenter,
@@ -898,6 +904,10 @@ export function createArenaHud(container: HTMLElement): ArenaHud {
 
     lastBreathVignetteEl.hidden = !(
       snapshot.hunter.isLastBreath && snapshot.outcome === 'ongoing'
+    );
+    focusVignetteEl.classList.toggle(
+      'ch-focus-vignette--active',
+      snapshot.focusAndParry.focusActive && snapshot.outcome === 'ongoing',
     );
 
     let windText: string;

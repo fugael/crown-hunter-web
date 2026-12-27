@@ -107,7 +107,7 @@ describe('PAKET C-3: Gothic rusted lantern and cracked rock engraving PNG props'
       3,
     );
     expect(CRACKED_ROCK_SPRITE_HEIGHT / CRACKED_ROCK_SPRITE_WIDTH).toBeCloseTo(
-      479 / 800,
+      667 / 960,
       3,
     );
   });
@@ -203,18 +203,18 @@ describe('PAKET C-3: Gothic rusted lantern and cracked rock engraving PNG props'
     expect(lantern.candleGlowMesh?.material.opacity).toBe(0);
 
     // Cracked rock mirrors cleanly between normal nodes (x=+4.2) and Node 3 (x=-4.2)
-    expect(computeCrackedRockMirrorScaleX(false)).toBe(-1);
-    expect(computeCrackedRockMirrorScaleX(true)).toBe(1);
+    expect(computeCrackedRockMirrorScaleX(false)).toBe(1);
+    expect(computeCrackedRockMirrorScaleX(true)).toBe(-1);
 
     syncHazardVisualState(rock, makeRockHazard(false, false), 0, 0, false);
     expect(rock.group.visible).toBe(true);
     expect(rock.group.position.x).toBe(4.2);
-    expect(rock.propMesh.scale.x).toBe(-1);
+    expect(rock.propMesh.scale.x).toBe(1);
 
     syncHazardVisualState(rock, makeRockHazard(true, false), 0, 0, true);
     expect(rock.group.visible).toBe(true);
     expect(rock.group.position.x).toBe(-4.2);
-    expect(rock.propMesh.scale.x).toBe(1);
+    expect(rock.propMesh.scale.x).toBe(-1);
 
     // Triggered rock hides cleanly with zero opacity
     syncHazardVisualState(rock, makeRockHazard(true, true), 0, 0, true);

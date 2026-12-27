@@ -21,21 +21,24 @@ export interface CampaignMapUI {
   dispose(): void;
 }
 
-// Hand-placed 12-node coordinates (%) across the 3-act Ashvalley map canvas
-const NODE_POSITIONS: Readonly<Record<number, { x: number; y: number }>> = {
-  1: { x: 10, y: 74 },
-  2: { x: 19, y: 58 },
-  3: { x: 27, y: 71 },
-  4: { x: 35, y: 49 },
-  5: { x: 45, y: 63 },
-  6: { x: 54, y: 45 },
-  7: { x: 63, y: 60 },
-  8: { x: 70, y: 39 },
-  9: { x: 78, y: 54 },
-  10: { x: 84, y: 37 },
-  11: { x: 89, y: 24 },
-  12: { x: 93, y: 14 },
+// Hand-placed 12-node coordinates (%) locked to the 16:9 Ashvalley map terrain (map-000.png)
+export const CAMPAIGN_MAP_NODE_POSITIONS: Readonly<
+  Record<number, { x: number; y: number }>
+> = {
+  1: { x: 20, y: 58 },
+  2: { x: 28, y: 54 },
+  3: { x: 35, y: 49 },
+  4: { x: 43, y: 29 },
+  5: { x: 50, y: 29 },
+  6: { x: 55, y: 37 },
+  7: { x: 60, y: 38 },
+  8: { x: 64, y: 46 },
+  9: { x: 61, y: 58 },
+  10: { x: 59, y: 71 },
+  11: { x: 67, y: 81 },
+  12: { x: 73, y: 86 },
 };
+const NODE_POSITIONS = CAMPAIGN_MAP_NODE_POSITIONS;
 
 function getActLocaleKey(act: 1 | 2 | 3): TranslationKey {
   if (act === 1) return 'map.act1';
@@ -120,6 +123,9 @@ export function createCampaignMapUI(
   const mapCanvas = document.createElement('div');
   mapCanvas.className = 'ch-map-canvas';
 
+  const mapStage = document.createElement('div');
+  mapStage.className = 'ch-map-stage';
+
   const paintedLayer = document.createElement('img');
   paintedLayer.className = 'ch-map-art ch-map-art--painted';
   paintedLayer.src = `${baseUrl}assets/sprites/map-000.png`;
@@ -181,7 +187,8 @@ export function createCampaignMapUI(
     nodeButtons.set(spec.nodeId, { btn, marker });
   }
 
-  mapCanvas.append(paintedLayer, lineLayer, routeSvg, nodesLayer);
+  mapStage.append(paintedLayer, lineLayer, routeSvg, nodesLayer);
+  mapCanvas.append(mapStage);
 
   // Side info panel
   const infoCard = document.createElement('aside');

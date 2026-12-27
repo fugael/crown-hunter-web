@@ -13,6 +13,198 @@ export const SLIPSTREAM_POOL_SIZE = 24;
 export const MAX_ORGANIC_PARTICLES = 256;
 export const AMBIENT_ASH_TARGET_COUNT = 24;
 
+export const AIM_ARC_SAMPLE_COUNT = 10;
+export const AIM_ARC_DURATION_SEC = 0.36;
+export const AIM_ARC_INK_HEX = 0x0e0e10;
+
+export interface BallisticAimArc {
+  update(
+    originX: number,
+    originY: number,
+    angleRad: number,
+    launchSpeed: number,
+    windForce: number,
+    windSensitivity: number,
+    gravity: number,
+    drawRatio: number,
+  ): void;
+  hide(): void;
+  getDashCount(): number;
+  getVisibleCount(): number;
+  dispose(): void;
+}
+
+/**
+ * Pure, zero-GC trajectory sampler matching simulation gravity & wind acceleration.
+ * Writes positions and tangent angles in-place into caller-allocated typed arrays.
+ */
+export function computeBallisticAimArcSamples(
+  originX: number,
+  originY: number,
+  angleRad: number,
+  launchSpeed: number,
+  windForce: number,
+  windSensitivity: number,
+  gravity: number,
+  outXs: Float32Array,
+  outYs: Float32Array,
+  outAngles: Float32Array,
+  sampleCount: number = AIM_ARC_SAMPLE_COUNT,
+  durationSec: number = AIM_ARC_DURATION_SEC,
+): number {
+  const count = Math.max(
+    0,
+    Math.min(sampleCount, outXs.length, outYs.length, outAngles.length),
+  );
+  if (
+    count === 0 ||
+    !Number.isFinite(originX) ||
+    !Number.isFinite(originY) ||
+    !Number.isFinite(angleRad) ||
+    !Number.isFinite(launchSpeed) ||
+    launchSpeed <= 0
+  ) {
+    return 0;
+  }
+
+  const safeDur =
+    Number.isFinite(durationSec) && durationSec > 0
+      ? Math.max(0.15, Math.min(0.45, durationSec))
+      : AIM_ARC_DURATION_SEC;
+  const safeWind = Number.isFinite(windForce) ? windForce : 0;
+  const safeWindSens = Number.isFinite(windSensitivity) ? windSensitivity : 0;
+  const ax = safeWind * safeWindSens;
+  const ay = Number.isFinite(gravity) ? -Math.abs(gravity) : -16.5;
+  const vx0 = Math.cos(angleRad) * launchSpeed;
+  const vy0 = Math.sin(angleRad) * launchSpeed;
+
+  for (let i = 0; i < count; i++) {
+    const frac = (i + 1) / count;
+    const t = frac * safeDur;
+    outXs[i] = originX + vx0 * t + 0.5 * ax * t * t;
+    outYs[i] = originY + vy0 * t + 0.5 * ay * t * t;
+    const vx = vx0 + ax * t;
+    const vy = vy0 + ay * t;
+    outAngles[i] = Math.atan2(vy, vx);
+  }
+  return count;
+}
+
+/**
+ * Pre-allocated dark-ink (#0E0E10) fading calligraphic ballistic preview arc.
+ * Separated from ProjectileAndParticlePool's mesh budget so existing pool counts stay invariant.
+ */
+export function createBallisticAimArc(parent: THREE.Object3D): BallisticAimArc {
+  const dashGeo = new THREE.PlaneGeometry(0.18, 0.044);
+  const group = new THREE.Group();
+  group.name = 'BallisticAimArc';
+  group.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX;
+
+  const xs = new Float32Array(AIM_ARC_SAMPLE_COUNT);
+  const ys = new Float32Array(AIM_ARC_SAMPLE_COUNT);
+  const angles = new Float32Array(AIM_ARC_SAMPLE_COUNT);
+
+  const dashes: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
+  for (let i = 0; i < AIM_ARC_SAMPLE_COUNT; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: AIM_ARC_INK_HEX,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(dashGeo, mat);
+    mesh.visible = false;
+    mesh.position.z = 0.09;
+    mesh.renderOrder = RENDER_ORDER.PROJECTILES_AND_VFX + 2;
+    group.add(mesh);
+    dashes.push(mesh);
+  }
+
+  parent.add(group);
+  let visibleCount = 0;
+  let disposed = false;
+
+  const hide = (): void => {
+    if (visibleCount === 0) return;
+    for (let i = 0; i < dashes.length; i++) {
+      dashes[i]!.visible = false;
+    }
+    visibleCount = 0;
+  };
+
+  const update = (
+    originX: number,
+    originY: number,
+    angleRad: number,
+    launchSpeed: number,
+    windForce: number,
+    windSensitivity: number,
+    gravity: number,
+    drawRatio: number,
+  ): void => {
+    if (disposed) return;
+    const safeDraw = Number.isFinite(drawRatio)
+      ? Math.max(0, Math.min(1, drawRatio))
+      : 0;
+    if (safeDraw <= 0.08) {
+      hide();
+      return;
+    }
+    const dur = AIM_ARC_DURATION_SEC * (0.72 + 0.28 * safeDraw);
+    const n = computeBallisticAimArcSamples(
+      originX,
+      originY,
+      angleRad,
+      launchSpeed,
+      windForce,
+      windSensitivity,
+      gravity,
+      xs,
+      ys,
+      angles,
+      AIM_ARC_SAMPLE_COUNT,
+      dur,
+    );
+    const baseOpacity = 0.42 + 0.44 * safeDraw;
+    visibleCount = n;
+    for (let i = 0; i < dashes.length; i++) {
+      const dash = dashes[i]!;
+      if (i >= n) {
+        dash.visible = false;
+        continue;
+      }
+      const frac = i / Math.max(1, n - 1);
+      const fade = (1 - frac) * (1 - frac * 0.35);
+      dash.visible = true;
+      dash.position.set(xs[i]!, ys[i]!, 0.09);
+      dash.rotation.z = angles[i]!;
+      const scaleLen = 1.05 - frac * 0.42;
+      const scaleThick = 1.0 - frac * 0.3;
+      dash.scale.set(scaleLen, scaleThick, 1);
+      dash.material.opacity = baseOpacity * fade;
+    }
+  };
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    parent.remove(group);
+    for (let i = 0; i < dashes.length; i++) {
+      dashes[i]!.material.dispose();
+    }
+    dashGeo.dispose();
+  };
+
+  return {
+    update,
+    hide,
+    getDashCount: () => dashes.length,
+    getVisibleCount: () => visibleCount,
+    dispose,
+  };
+}
+
 export const OrganicParticleKind = Object.freeze({
   FEATHER: 0,
   INK_DROP: 1,

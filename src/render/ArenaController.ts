@@ -46,11 +46,14 @@ import {
   DEFAULT_HUNTER_GROUND_X,
   DEFAULT_PLATFORM_SURFACE_Y,
   type DioramaScene,
+  computeNodeCrackedRockLayout,
   computePlatformMirrorLayout,
 } from './DioramaScene';
 import {
+  type BallisticAimArc,
   type PooledArrowRenderState,
   type ProjectileAndParticlePool,
+  createBallisticAimArc,
   createProjectileAndParticlePool,
 } from './ProjectileAndParticlePool';
 import {
@@ -81,10 +84,10 @@ const LANTERN_FLAME_DEPTH_FROM_TOP = LANTERN_SPRITE_HEIGHT * (1462.3 / 2304);
 const LANTERN_FLAME_OFFSET_X = 0.025;
 const LANTERN_CHAIN_EXTENSION_WIDTH = 0.075;
 
-// Measured from optimized 800x479 cropped cracked rock ledge engraving
-export const CRACKED_ROCK_SPRITE_WIDTH = 3.25;
+// Measured from optimized 960x667 gothic cracked rock ledge engraving
+export const CRACKED_ROCK_SPRITE_WIDTH = 3.85;
 export const CRACKED_ROCK_SPRITE_HEIGHT =
-  CRACKED_ROCK_SPRITE_WIDTH * (479 / 800);
+  CRACKED_ROCK_SPRITE_WIDTH * (667 / 960);
 export const FUNERAL_VISUAL_POOL_SIZE = 3;
 const FUNERAL_FEATHERS_PER_SITE = 6;
 
@@ -111,9 +114,9 @@ export function resolveHazardPropSpritePaths(
 export function computeCrackedRockMirrorScaleX(
   mirrorHorizontal: boolean,
 ): 1 | -1 {
-  // Artwork cliff wall attaches to left edge and juts right:
-  // Node 3 (mirrorHorizontal=true, x=-4.2) keeps +1; normal nodes (x=+4.2) flip -1.
-  return mirrorHorizontal ? 1 : -1;
+  // New artwork cliff wall attaches to right edge and overhangs left:
+  // normal nodes (+4.2) keep +1; Node 3 (mirrorHorizontal=true, -4.2) flips -1.
+  return computeNodeCrackedRockLayout(mirrorHorizontal).anchorScaleX;
 }
 
 export interface ArenaHudMeta {
@@ -229,6 +232,10 @@ export interface HazardVisualEntry {
     THREE.RingGeometry,
     THREE.MeshBasicMaterial
   >;
+  readonly cliffButtressMesh?: THREE.Mesh<
+    THREE.PlaneGeometry,
+    THREE.MeshBasicMaterial
+  >;
   readonly hasTexture: boolean;
   readonly baseOpacity: number;
   readonly baseGlowOpacity: number;
@@ -252,6 +259,37 @@ function createSoftCandleGlowTexture(): THREE.CanvasTexture | null {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 64, 64);
 
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createRockWallButtressTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 128, 128);
+  const grad = ctx.createLinearGradient(0, 0, 128, 0);
+  grad.addColorStop(0.0, 'rgba(14, 14, 16, 0)');
+  grad.addColorStop(0.28, 'rgba(26, 26, 30, 0.88)');
+  grad.addColorStop(1.0, 'rgba(14, 14, 16, 0.96)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.globalCompositeOperation = 'destination-in';
+  const vGrad = ctx.createLinearGradient(0, 0, 0, 128);
+  vGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0)');
+  vGrad.addColorStop(0.16, 'rgba(255, 255, 255, 0.92)');
+  vGrad.addColorStop(0.68, 'rgba(255, 255, 255, 0.78)');
+  vGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.globalCompositeOperation = 'source-over';
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.minFilter = THREE.LinearFilter;
@@ -406,6 +444,27 @@ export function buildHazardVisual(
     rockMesh.name = 'Hazard:CrackedRockSprite';
     rockMesh.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS;
 
+    const rockLayout = computeNodeCrackedRockLayout(hazard.x < 0);
+    const buttressTex = createRockWallButtressTexture();
+    if (buttressTex) ownedTextures.push(buttressTex);
+    const buttressGeo = new THREE.PlaneGeometry(
+      rockLayout.wallExtensionWidth,
+      CRACKED_ROCK_SPRITE_HEIGHT * 0.92,
+    );
+    const buttressMat = new THREE.MeshBasicMaterial({
+      map: buttressTex,
+      color: buttressTex ? PURE_WHITE_HEX : INK_BLACK_HEX,
+      transparent: true,
+      opacity: buttressTex ? 0.94 : 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const cliffButtressMesh = new THREE.Mesh(buttressGeo, buttressMat);
+    cliffButtressMesh.name = 'Hazard:CrackedRockButtress';
+    cliffButtressMesh.position.set(rockLayout.wallExtensionOffsetX, 0.14, -0.01);
+    cliffButtressMesh.scale.x = rockLayout.anchorScaleX;
+    cliffButtressMesh.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS;
+
     const signalGeo = new THREE.RingGeometry(0.92, 0.98, 24);
     const signalMat = new THREE.MeshBasicMaterial({
       color: OLD_GOLD_HEX,
@@ -420,14 +479,15 @@ export function buildHazardVisual(
     targetSignalRing.position.set(0, -0.1, 0.02);
     targetSignalRing.renderOrder = RENDER_ORDER.PLATFORM_AND_PROPS;
 
-    group.add(rockMesh, targetSignalRing);
-    geometries.push(rockGeo, signalGeo);
-    materials.push(rockMat, signalMat);
+    group.add(cliffButtressMesh, rockMesh, targetSignalRing);
+    geometries.push(buttressGeo, rockGeo, signalGeo);
+    materials.push(buttressMat, rockMat, signalMat);
     return {
       kind: 'cracked_rock',
       group,
       propMesh: rockMesh,
       targetSignalRing,
+      cliffButtressMesh,
       hasTexture: rockTex !== null,
       baseOpacity,
       baseGlowOpacity: 0,
@@ -506,13 +566,18 @@ export function syncHazardVisualState(
       }
     }
   } else {
+    const rockLayout = computeNodeCrackedRockLayout(mirrorHorizontal);
     entry.group.position.x = hazard.x;
     entry.group.position.y = hazard.y;
-    entry.propMesh.scale.x = computeCrackedRockMirrorScaleX(mirrorHorizontal);
-    entry.propMesh.position.x = hasTargets
-      ? Math.sin(safeTime * 26) * 0.032
-      : 0;
+    entry.propMesh.scale.x = rockLayout.anchorScaleX;
+    entry.propMesh.position.x =
+      rockLayout.spriteOffsetX + (hasTargets ? Math.sin(safeTime * 26) * 0.032 : 0);
     entry.propMesh.material.opacity = intact ? entry.baseOpacity : 0;
+    if (entry.cliffButtressMesh) {
+      entry.cliffButtressMesh.position.x = rockLayout.wallExtensionOffsetX;
+      entry.cliffButtressMesh.scale.x = rockLayout.anchorScaleX;
+      entry.cliffButtressMesh.material.opacity = intact ? 0.94 : 0;
+    }
   }
 }
 
@@ -530,6 +595,9 @@ export function createArenaController(
     diorama.loadTexture4K,
   );
   const vfxPool: ProjectileAndParticlePool = createProjectileAndParticlePool(
+    diorama.playLayer,
+  );
+  const ballisticAimArc: BallisticAimArc = createBallisticAimArc(
     diorama.playLayer,
   );
 
@@ -1246,6 +1314,7 @@ export function createArenaController(
   const retry = (context?: ArenaLaunchContext): void => {
     if (!simulation) return;
     options.audio?.resetForRetry();
+    ballisticAimArc.hide();
     vfxPool.syncArrows([]);
     vfxPool.clearParticles();
     for (const rig of funeralVisualPool) {
@@ -1402,6 +1471,8 @@ export function createArenaController(
     // Update Archer rig with diegetic bow & steel/twig arrow state
     if (archerRig) {
       const activeBowProfile = bowProfileById.get(snapshot.activeBowId);
+      const effectiveWindSens = activeBowProfile?.windSensitivity ?? 1.0;
+      const baseSpeed = activeBowProfile?.launchSpeed ?? 21.5;
       archerRig.setAimState({
         aimAngleRad: localAimAngleRad,
         drawRatio: snapshot.charge.drawRatio,
@@ -1411,11 +1482,45 @@ export function createArenaController(
         activeBowId: snapshot.activeBowId,
         nextShotMaterial: snapshot.quiver.nextShotMaterial,
         windForce: snapshot.wind.currentForce,
-        windSensitivity: activeBowProfile?.windSensitivity ?? 1.0,
-        launchSpeed: activeBowProfile?.launchSpeed ?? 21.5,
+        windSensitivity: effectiveWindSens,
+        launchSpeed: baseSpeed,
         gravity: DEFAULT_GRAVITY,
       });
       archerRig.update(safeDt);
+
+      if (
+        snapshot.charge.isDrawing &&
+        snapshot.charge.drawRatio > 0.08 &&
+        snapshot.outcome === 'ongoing'
+      ) {
+        archerRig.getMuzzleWorldPosition(tmpMuzzle);
+        const chargeT = Math.max(
+          0,
+          Math.min(1, (snapshot.charge.drawRatio - 0.25) / 0.75),
+        );
+        const speedMult = snapshot.charge.sweetSpotActive
+          ? 1.12
+          : snapshot.charge.drawRatio < 0.25
+            ? 0.25
+            : 0.45 + 0.55 * chargeT;
+        const previewWindSens =
+          effectiveWindSens *
+          snapshot.activeRelicModifiers.windSensitivityMultiplier;
+        ballisticAimArc.update(
+          tmpMuzzle.x,
+          tmpMuzzle.y,
+          worldAimAngleRad + snapshot.charge.tremorAngleRad,
+          baseSpeed * speedMult,
+          snapshot.wind.currentForce,
+          previewWindSens,
+          DEFAULT_GRAVITY,
+          snapshot.charge.drawRatio,
+        );
+      } else {
+        ballisticAimArc.hide();
+      }
+    } else {
+      ballisticAimArc.hide();
     }
 
     syncHazardVisuals(snapshot.hazards, snapshot.wind.currentForce, snapshot.crows);
@@ -1622,6 +1727,7 @@ export function createArenaController(
       blindBellRig.dispose();
       blindBellRig = null;
     }
+    ballisticAimArc.dispose();
     vfxPool.dispose();
     atlasLoader.dispose();
   };
@@ -1653,6 +1759,7 @@ export function createArenaController(
     setPaused: (nextPaused: boolean) => {
       paused = nextPaused;
       if (paused) {
+        ballisticAimArc.hide();
         simulation?.cancelDraw();
         simulation?.setFocusActive(false);
         flashFramesRemaining = 0;

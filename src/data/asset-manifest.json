@@ -98,14 +98,14 @@
   {
     "id": "lore-000",
     "path": "/assets/sprites/lore-000.png",
-    "sourceUnityPath": "Assets/Lore Art/000.png",
+    "sourceUnityPath": "tools/art-sources/lore-000-source.png.jpeg",
     "role": "lore_death_opening",
-    "width": 512,
-    "height": 512,
-    "colorType": 6,
-    "hasAlpha": true,
-    "bytes": 236317,
-    "sha256": "389e5374a98c5f4e87431c82d206740a19bde5687d26ce516ab8872c921a7311"
+    "width": 1600,
+    "height": 900,
+    "colorType": 3,
+    "hasAlpha": false,
+    "bytes": 639041,
+    "sha256": "a9fe5162a1801498f23f117986b2a8199086bddca08aee3e5ac429da9d5e618f"
   },
   {
     "id": "lore-001",
@@ -218,14 +218,14 @@
   {
     "id": "prop-cracked-rock",
     "path": "/assets/sprites/prop-cracked-rock.png",
-    "sourceUnityPath": "generated/paket-c3/prop-cracked-rock.png",
+    "sourceUnityPath": "tools/art-sources/prop-cracked-rock-source.png.png",
     "role": "hazard_prop_cracked_rock",
-    "width": 800,
-    "height": 479,
+    "width": 960,
+    "height": 667,
     "colorType": 6,
     "hasAlpha": true,
-    "bytes": 499069,
-    "sha256": "650fe9ece0319fab392f5bf656400a8cf7bf20e1a754def94ee5e280d6e6c362"
+    "bytes": 862034,
+    "sha256": "04b5ad5e92047ed0a9c012d25fb4a3357630ff613f191d19532cebd3db5a15fe"
   },
   {
     "id": "boss-blind-bell-torso",
