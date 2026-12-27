@@ -373,8 +373,47 @@ if (app && !isRigLabMode) {
       controller?.setPaused(true);
       shell.setScreen('cutscene');
       activeAudio.enterScene('cutscene');
-      activeAudio.playCharcoalDraw();
       cutsceneDirector?.play(rawScript, {
+        onCinematicCue: (cue) => {
+          activeAudio.engine.unlock();
+          if (cue === 'beat1_charcoal') {
+            activeAudio.sfx.play('ui_charcoal_draw', {
+              volumeScale: 0.72,
+              playbackRate: 0.88,
+              reverbSend: 0.28,
+            });
+          } else if (cue === 'beat2_awake') {
+            activeAudio.sfx.play('hunter_damage', {
+              volumeScale: 0.28,
+              playbackRate: 0.52,
+              reverbSend: 0.42,
+            });
+            const gustBuf = activeAudio.engine.getCachedBuffer(
+              'ambience/wind_gust_swell.ogg',
+            );
+            if (gustBuf) {
+              activeAudio.engine.playBuffer(gustBuf, {
+                bus: 'ambience',
+                volume: 0.54,
+                playbackRate: 0.92,
+                reverbSend: 0.26,
+              });
+            }
+          } else if (cue === 'beat3_crows') {
+            activeAudio.crowVoice.playPhrase({
+              dryWet: 1.0,
+              semitoneShift: 2.2,
+              pan: 0.28,
+              volumeScale: 0.86,
+            });
+          } else if (cue === 'beat4_bowstring') {
+            activeAudio.sfx.startDrawCreak(0.0);
+            activeAudio.sfx.updateDrawCreak(0.85, 0.0);
+          }
+        },
+        onCancelAudio: () => {
+          activeAudio.sfx.stopDrawCreak();
+        },
         onPlaySfx: (id, filterPreset) => {
           activeAudio.engine.unlock();
           if (!isValidSfxId(id)) return;
@@ -397,6 +436,7 @@ if (app && !isRigLabMode) {
           });
         },
         onFinish: (result) => {
+          activeAudio.sfx.stopDrawCreak();
           onFinishCallback(result.handoffNodeId);
         },
       });

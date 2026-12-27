@@ -181,6 +181,8 @@
   "pause.settings": "Settings",
   "pause.notebook": "Field Notebook [Tab]",
   "cutscene.holdToSkip": "Hold [Space] to skip",
+  "cutscene.quickSkip": "[Space / Esc] Skip",
+  "cutscene.decreeSeal": "DECREE · THREE IRON PIECES",
   "cutscene.speaker.yarimSes": "HALF-VOICE",
   "c02.beat1": "The Blind Bell crashes to the cliff. Cracked bronze groans one last time.",
   "cutscene.prelude.line1": "When the wind stills above Ashvalley, the crows whisper old names.",

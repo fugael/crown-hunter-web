@@ -4,11 +4,80 @@ import {
   parseCutsceneScript,
 } from '../core/schemas/gameDataSchemas';
 import { type TranslationKey, subscribeLocale, t } from '../ui/i18n';
+import {
+  type CinematicAudioCueId,
+  CINEMATIC_OPENING_DURATION_SEC,
+  type CinematicStage,
+  createCinematicStage,
+} from './CinematicStage';
 
 export const CUTSCENE_SKIP_GRACE_SEC = 0.6;
 export const CUTSCENE_SKIP_HOLD_SEC = 1.2;
 export const CUTSCENE_SKIP_DRAIN_MULT = 1.5;
 export const CUTSCENE_SKIP_HINT_DELAY_SEC = 1.5;
+
+export interface CutsceneVideoSpec {
+  readonly webm?: string;
+  readonly mp4?: string;
+  readonly poster?: string;
+}
+
+export interface CutsceneMediaOptions {
+  readonly scriptId: string;
+  readonly cinematicStage?: 'lore_000_25d';
+  readonly video?: CutsceneVideoSpec;
+}
+
+export type CutsceneRenderMode = 'video' | 'stage_25d' | 'layered_dom';
+
+/** Reads optional media extensions (`video`, `cinematicStage`) without modifying locked `src/core/` schemas. */
+export function extractCutsceneMediaOptions(rawScript: unknown): CutsceneMediaOptions {
+  if (typeof rawScript !== 'object' || rawScript === null) {
+    return { scriptId: '' };
+  }
+  const obj = rawScript as Record<string, unknown>;
+  const scriptId = typeof obj['id'] === 'string' ? obj['id'] : '';
+  const cinematicStage =
+    obj['cinematicStage'] === 'lore_000_25d' || scriptId === 'c01_opening'
+      ? 'lore_000_25d'
+      : undefined;
+
+  let video: CutsceneVideoSpec | undefined;
+  const rawVideo = obj['video'];
+  if (typeof rawVideo === 'object' && rawVideo !== null) {
+    const v = rawVideo as Record<string, unknown>;
+    const webm = typeof v['webm'] === 'string' && v['webm'].length > 0 ? v['webm'] : undefined;
+    const mp4 = typeof v['mp4'] === 'string' && v['mp4'].length > 0 ? v['mp4'] : undefined;
+    const poster =
+      typeof v['poster'] === 'string' && v['poster'].length > 0 ? v['poster'] : undefined;
+    if (webm || mp4) {
+      video = {
+        ...(webm ? { webm } : {}),
+        ...(mp4 ? { mp4 } : {}),
+        ...(poster ? { poster } : {}),
+      };
+    }
+  }
+  return {
+    scriptId,
+    ...(cinematicStage ? { cinematicStage } : {}),
+    ...(video ? { video } : {}),
+  };
+}
+
+/** Picks active rendering mode: `<video>` if available & un-errored, else `CinematicStage` 2.5D, else legacy DOM layers. */
+export function resolveCutsceneRenderMode(
+  media: CutsceneMediaOptions,
+  videoFailed = false,
+): CutsceneRenderMode {
+  if (!videoFailed && media.video && (media.video.webm || media.video.mp4)) {
+    return 'video';
+  }
+  if (media.cinematicStage === 'lore_000_25d') {
+    return 'stage_25d';
+  }
+  return 'layered_dom';
+}
 
 export interface CutsceneLayerState {
   readonly asset: string;
@@ -64,6 +133,8 @@ export interface CutscenePlayerCallbacks {
     i18nKey?: string;
     durationSec?: number;
   }) => void;
+  onCinematicCue?: (cue: CinematicAudioCueId) => void;
+  onCancelAudio?: () => void;
   onChoiceResolved?: (choiceId: string, optionId: string) => void;
   onFinish?: (result: {
     skipped: boolean;
@@ -418,14 +489,22 @@ export interface CutsceneDirector {
   play(rawScript: unknown, callbacks?: CutscenePlayerCallbacks): void;
   update(dt: number): void;
   isPlaying(): boolean;
+  getRenderMode(): CutsceneRenderMode | null;
+  skipImmediately(): void;
   cancel(): void;
   dispose(): void;
 }
 
+type VideoWithRVFC = HTMLVideoElement & {
+  requestVideoFrameCallback?: (cb: () => void) => number;
+  cancelVideoFrameCallback?: (handle: number) => void;
+};
+
 /**
- * Live 2.5D layered CutsceneDirector DOM presenter (F45).
- * Renders real-time parallax artwork, ink-reveal mask, stylized subtitles,
- * interactive choice cards, and a circular Space-hold (1.2s) skip indicator.
+ * Live 2.5D CutsceneDirector DOM/WebGL/Video presenter.
+ * - Uses Three.js `CinematicStage` (2.5D depth-parallax + ink-bleed + mist + ash + crows) for `c01_opening`.
+ * - Supports drop-in hybrid `<video>` (`webm`/`mp4` + `poster`) with automatic zero-error fallback to `CinematicStage`.
+ * - Falls back cleanly to layered DOM images for legacy scripts (`c02_act1_end`, `c00_prelude_preview`).
  */
 export function createCutsceneDirector(container: HTMLElement): CutsceneDirector {
   const root = document.createElement('section');
@@ -437,6 +516,17 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
 
   const inkMask = document.createElement('div');
   inkMask.className = 'ch-cutscene-ink-mask';
+
+  // Subtle lower-right red-cord decree seal shown during Beat 2 of "Uçurumun Dibinde"
+  const decreeSeal = document.createElement('div');
+  decreeSeal.className = 'ch-cutscene-decree-seal';
+  decreeSeal.hidden = true;
+  const decreeCord = document.createElement('span');
+  decreeCord.className = 'ch-cutscene-decree-cord';
+  const decreeText = document.createElement('span');
+  decreeText.className = 'ch-cutscene-decree-text';
+  decreeText.textContent = t('cutscene.decreeSeal');
+  decreeSeal.append(decreeCord, decreeText);
 
   const subtitleBox = document.createElement('div');
   subtitleBox.className = 'ch-cutscene-subtitle-box';
@@ -455,7 +545,7 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
   choiceContainer.className = 'ch-cutscene-choices';
   choiceContainer.hidden = true;
 
-  // Circular SVG hold-to-skip badge
+  // Circular SVG hold-to-skip badge (legacy scripts)
   const skipBadge = document.createElement('div');
   skipBadge.className = 'ch-cutscene-skip';
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -488,17 +578,70 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
   skipLabel.textContent = t('cutscene.holdToSkip');
   skipBadge.append(svg, skipLabel);
 
-  root.append(viewport, inkMask, subtitleBox, choiceContainer, skipBadge);
+  // Instant single-press [Space / Esc] skip button for 2.5D opening / video mode
+  const quickSkipBtn = document.createElement('button');
+  quickSkipBtn.type = 'button';
+  quickSkipBtn.className = 'ch-cutscene-quick-skip';
+  quickSkipBtn.textContent = t('cutscene.quickSkip');
+  quickSkipBtn.hidden = true;
+
+  root.append(viewport, inkMask, decreeSeal, subtitleBox, choiceContainer, skipBadge, quickSkipBtn);
   container.appendChild(root);
 
   let player: CutscenePlayer | null = null;
+  let activeStage: CinematicStage | null = null;
+  let activeVideo: VideoWithRVFC | null = null;
+  let activeCallbacks: CutscenePlayerCallbacks = {};
+  let activeMedia: CutsceneMediaOptions | null = null;
+  let activeRawScript: unknown = null;
+  let activeMode: CutsceneRenderMode | null = null;
+  let stageElapsedSec = 0;
+  let lastStageCue: CinematicAudioCueId | null = null;
+  let stageHandoffNodeId: number | null = 1;
+  let videoRvfcHandle: number | null = null;
+  let videoUnmuteListener: (() => void) | null = null;
+  let videoFailed = false;
+  let finishGuard = false;
   let spaceHeld = false;
   let lastChoiceKey = '';
   const layerElements = new Map<string, HTMLImageElement>();
   let disposed = false;
 
+  const isQuickSkipMode = (): boolean =>
+    activeMode === 'stage_25d' || activeMode === 'video';
+
+  const emitFinishOnce = (
+    skipped: boolean,
+    handoffNodeId: number | null,
+    chosenOptions: Readonly<Record<string, string>> = {},
+  ): void => {
+    if (finishGuard) return;
+    finishGuard = true;
+    const cb = activeCallbacks;
+    if (skipped) cb.onCancelAudio?.();
+    cleanupActivePlayback();
+    cb.onFinish?.({ skipped, handoffNodeId, chosenOptions });
+  };
+
+  const skipImmediately = (): void => {
+    if (disposed || !activeMode) return;
+    const targetNode = stageHandoffNodeId;
+    emitFinishOnce(true, targetNode);
+  };
+
+  quickSkipBtn.addEventListener('click', () => {
+    skipImmediately();
+  });
+
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (!player) return;
+    if (!activeMode) return;
+    if (isQuickSkipMode()) {
+      if (event.code === 'Space' || event.code === 'Escape') {
+        event.preventDefault();
+        skipImmediately();
+      }
+      return;
+    }
     if (event.code === 'Space') {
       event.preventDefault();
       spaceHeld = true;
@@ -515,13 +658,44 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
     spaceHeld = false;
   };
 
+  const onResize = (): void => {
+    if (disposed || !activeStage) return;
+    activeStage.resize(
+      container.clientWidth || window.innerWidth || 1280,
+      container.clientHeight || window.innerHeight || 720,
+    );
+  };
+
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('resize', onResize);
   window.addEventListener('blur', onFocusOrVisibilityLoss);
   document.addEventListener('visibilitychange', onFocusOrVisibilityLoss);
 
+  const renderSubtitle = (
+    i18nKey: string | null,
+    style: 'whisper' | 'narrator' | 'notebook' | 'boss_clean',
+    speakerKey?: 'cutscene.speaker.yarimSes',
+  ): void => {
+    if (!i18nKey) {
+      subtitleBox.hidden = true;
+      speakerEl.hidden = true;
+      return;
+    }
+    subtitleBox.hidden = false;
+    subtitleBox.className = `ch-cutscene-subtitle-box ch-cutscene-subtitle-box--${style}`;
+    if (speakerKey) {
+      speakerEl.hidden = false;
+      speakerEl.textContent = t(speakerKey);
+    } else {
+      speakerEl.hidden = true;
+      speakerEl.textContent = '';
+    }
+    subtitleEl.className = `ch-cutscene-subtitle ch-cutscene-subtitle--${style}`;
+    subtitleEl.textContent = t(i18nKey as TranslationKey);
+  };
+
   const renderState = (state: CutscenePlaybackState): void => {
-    // Sync 2.5D layered images
     for (const layer of state.layers) {
       let img = layerElements.get(layer.asset);
       if (!img) {
@@ -544,7 +718,6 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
       img.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
     }
 
-    // Ink reveal mask
     if (state.inkRevealProgress < 1) {
       const radiusPct = Math.round(state.inkRevealProgress * 125);
       const cx = Math.round(state.inkMaskCenterX * 100);
@@ -555,25 +728,16 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
       inkMask.hidden = true;
     }
 
-    // Subtitle + optional speaker tag (High-contrast ink band; Yarım-Ses only on explicit Yarım-Ses lines)
     if (state.activeSubtitle) {
-      subtitleBox.hidden = false;
-      subtitleBox.className = `ch-cutscene-subtitle-box ch-cutscene-subtitle-box--${state.activeSubtitle.style}`;
-      if (state.activeSubtitle.speakerKey) {
-        speakerEl.hidden = false;
-        speakerEl.textContent = t(state.activeSubtitle.speakerKey);
-      } else {
-        speakerEl.hidden = true;
-        speakerEl.textContent = '';
-      }
-      subtitleEl.className = `ch-cutscene-subtitle ch-cutscene-subtitle--${state.activeSubtitle.style}`;
-      subtitleEl.textContent = t(state.activeSubtitle.i18nKey as TranslationKey);
+      renderSubtitle(
+        state.activeSubtitle.i18nKey,
+        state.activeSubtitle.style,
+        state.activeSubtitle.speakerKey,
+      );
     } else {
-      subtitleBox.hidden = true;
-      speakerEl.hidden = true;
+      renderSubtitle(null, 'narrator');
     }
 
-    // Interactive Choice
     if (state.activeChoice) {
       const key = `${state.activeChoice.choiceId}:${state.activeChoice.options.length}`;
       choiceContainer.hidden = false;
@@ -596,7 +760,6 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
       lastChoiceKey = '';
     }
 
-    // Skip ring (delayed subtle reveal after 1.5s unless already holding)
     skipBadge.hidden = !state.skippable;
     skipBadge.classList.toggle(
       'ch-cutscene-skip--visible',
@@ -606,12 +769,48 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
     ringFill.setAttribute('stroke-dashoffset', offset.toFixed(2));
   };
 
+  const cleanupVideo = (): void => {
+    if (videoUnmuteListener) {
+      window.removeEventListener('pointerdown', videoUnmuteListener);
+      videoUnmuteListener = null;
+    }
+    if (activeVideo) {
+      if (
+        videoRvfcHandle !== null &&
+        typeof activeVideo.cancelVideoFrameCallback === 'function'
+      ) {
+        activeVideo.cancelVideoFrameCallback(videoRvfcHandle);
+      }
+      videoRvfcHandle = null;
+      activeVideo.pause();
+      activeVideo.onerror = null;
+      activeVideo.onended = null;
+      activeVideo.removeAttribute('src');
+      activeVideo.load();
+      activeVideo.remove();
+      activeVideo = null;
+    }
+  };
+
   const cleanupActivePlayback = (): void => {
+    cleanupVideo();
+    if (activeStage) {
+      activeStage.dispose();
+      activeStage = null;
+    }
     player = null;
+    activeMode = null;
+    activeMedia = null;
+    activeRawScript = null;
+    stageElapsedSec = 0;
+    lastStageCue = null;
     spaceHeld = false;
     lastChoiceKey = '';
     root.hidden = true;
     inkMask.hidden = true;
+    decreeSeal.hidden = true;
+    quickSkipBtn.hidden = true;
+    skipBadge.hidden = true;
     skipBadge.classList.remove('ch-cutscene-skip--visible');
     ringFill.setAttribute('stroke-dashoffset', circumference.toFixed(2));
     viewport.replaceChildren();
@@ -622,6 +821,147 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
     speakerEl.hidden = true;
   };
 
+  const mountStage25d = (): void => {
+    activeMode = 'stage_25d';
+    stageElapsedSec = 0;
+    lastStageCue = null;
+    skipBadge.hidden = true;
+    quickSkipBtn.hidden = false;
+    inkMask.hidden = true;
+    activeStage = createCinematicStage(viewport, {
+      colorMapUrl: '/assets/sprites/lore-000.png',
+      depthMapUrl: '/assets/sprites/lore-000-depth.png',
+    });
+    const st = activeStage.update(0, 0);
+    lastStageCue = st.audioCue;
+    activeCallbacks.onCinematicCue?.(st.audioCue);
+    renderSubtitle(st.subtitleKey, st.subtitleStyle);
+  };
+
+  const mountHybridVideo = (videoSpec: CutsceneVideoSpec): void => {
+    activeMode = 'video';
+    skipBadge.hidden = true;
+    quickSkipBtn.hidden = false;
+    inkMask.hidden = true;
+
+    const vid = document.createElement('video') as VideoWithRVFC;
+    vid.className = 'ch-cutscene-video';
+    vid.playsInline = true;
+    vid.preload = 'metadata';
+    if (videoSpec.poster) {
+      vid.poster = resolveAssetUrl(videoSpec.poster);
+    }
+
+    const fallbackToStage = (): void => {
+      if (disposed || activeMode !== 'video') return;
+      videoFailed = true;
+      const savedScript = activeRawScript;
+      const savedCallbacks = activeCallbacks;
+      const savedMedia = activeMedia;
+      cleanupVideo();
+      activeRawScript = savedScript;
+      activeCallbacks = savedCallbacks;
+      activeMedia = savedMedia;
+      if (savedMedia?.cinematicStage === 'lore_000_25d') {
+        mountStage25d();
+      } else if (savedScript) {
+        mountLegacyLayeredDom(savedScript);
+      }
+    };
+
+    const srcUrl = videoSpec.webm
+      ? resolveAssetUrl(videoSpec.webm)
+      : videoSpec.mp4
+        ? resolveAssetUrl(videoSpec.mp4)
+        : '';
+    if (!srcUrl) {
+      fallbackToStage();
+      return;
+    }
+
+    if (videoSpec.webm) {
+      const s = document.createElement('source');
+      s.src = resolveAssetUrl(videoSpec.webm);
+      s.type = 'video/webm';
+      s.onerror = fallbackToStage;
+      vid.appendChild(s);
+    }
+    if (videoSpec.mp4) {
+      const s = document.createElement('source');
+      s.src = resolveAssetUrl(videoSpec.mp4);
+      s.type = 'video/mp4';
+      s.onerror = fallbackToStage;
+      vid.appendChild(s);
+    }
+
+    vid.onerror = fallbackToStage;
+    vid.onended = () => {
+      emitFinishOnce(false, stageHandoffNodeId);
+    };
+
+    const syncSubtitleFromVideoTime = (): void => {
+      if (disposed || activeVideo !== vid) return;
+      const tSec = vid.currentTime || 0;
+      if (tSec < 7.0) {
+        renderSubtitle('c01.awakening', 'narrator');
+      } else if (tSec < 16.0) {
+        renderSubtitle('c01.decree', 'notebook');
+      } else if (tSec < 24.0) {
+        renderSubtitle('c01.crowWhisper', 'whisper');
+      } else {
+        renderSubtitle('c01.drawCliff', 'whisper');
+      }
+      if (typeof vid.requestVideoFrameCallback === 'function') {
+        videoRvfcHandle = vid.requestVideoFrameCallback(syncSubtitleFromVideoTime);
+      }
+    };
+
+    viewport.appendChild(vid);
+    activeVideo = vid;
+
+    const tryPlay = vid.play();
+    if (tryPlay && typeof tryPlay.catch === 'function') {
+      tryPlay.catch(() => {
+        // Autoplay blocked -> retry muted and unmute on first user click
+        if (disposed || activeVideo !== vid) return;
+        vid.muted = true;
+        const mutedPlay = vid.play();
+        if (mutedPlay && typeof mutedPlay.catch === 'function') {
+          mutedPlay.catch(() => fallbackToStage());
+        }
+        videoUnmuteListener = () => {
+          if (activeVideo === vid) vid.muted = false;
+          if (videoUnmuteListener) {
+            window.removeEventListener('pointerdown', videoUnmuteListener);
+            videoUnmuteListener = null;
+          }
+        };
+        window.addEventListener('pointerdown', videoUnmuteListener);
+      });
+    }
+
+    if (typeof vid.requestVideoFrameCallback === 'function') {
+      videoRvfcHandle = vid.requestVideoFrameCallback(syncSubtitleFromVideoTime);
+    }
+  };
+
+  const mountLegacyLayeredDom = (rawScript: unknown): void => {
+    activeMode = 'layered_dom';
+    quickSkipBtn.hidden = true;
+    decreeSeal.hidden = true;
+    const activePlayer = createCutscenePlayer(rawScript, {
+      ...activeCallbacks,
+      onFinish: (res) => {
+        emitFinishOnce(res.skipped, res.handoffNodeId, res.chosenOptions);
+      },
+    });
+    player = activePlayer;
+    activePlayer.start();
+    if (player === activePlayer) {
+      renderState(activePlayer.getState());
+    }
+  };
+
   const play = (
     rawScript: unknown,
     callbacks: CutscenePlayerCallbacks = {},
@@ -629,39 +969,95 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
     if (disposed) return;
     cleanupActivePlayback();
 
-    const activePlayer = createCutscenePlayer(rawScript, {
-      ...callbacks,
-      onFinish: (res) => {
-        cleanupActivePlayback();
-        callbacks.onFinish?.(res);
-      },
-    });
-    player = activePlayer;
+    const parsed = parseCutsceneScript(rawScript);
+    const media = extractCutsceneMediaOptions(rawScript);
+    activeCallbacks = callbacks;
+    activeMedia = media;
+    activeRawScript = rawScript;
+    finishGuard = false;
+    videoFailed = false;
+    stageHandoffNodeId = 1;
+    for (const cmd of parsed.commands) {
+      if (cmd.type === 'handoffToGameplay' && cmd.targetNodeId !== undefined) {
+        stageHandoffNodeId = cmd.targetNodeId;
+      }
+    }
+
     root.hidden = false;
-    activePlayer.start();
-    if (player === activePlayer) {
-      renderState(activePlayer.getState());
+    const mode = resolveCutsceneRenderMode(media, videoFailed);
+    if (mode === 'video' && media.video) {
+      mountHybridVideo(media.video);
+    } else if (mode === 'stage_25d') {
+      mountStage25d();
+    } else {
+      mountLegacyLayeredDom(rawScript);
     }
   };
 
   const update = (dt: number): void => {
-    if (disposed || !player) return;
-    const state = player.step(dt, spaceHeld);
+    if (disposed || !activeMode) return;
+
+    if (activeMode === 'stage_25d' && activeStage) {
+      const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
+      stageElapsedSec += safeDt;
+      const st = activeStage.update(safeDt, stageElapsedSec);
+      if (st.audioCue !== lastStageCue) {
+        lastStageCue = st.audioCue;
+        activeCallbacks.onCinematicCue?.(st.audioCue);
+      }
+      renderSubtitle(st.subtitleKey, st.subtitleStyle);
+      decreeSeal.hidden = st.decreeGlow < 0.08;
+      if (!decreeSeal.hidden) {
+        decreeSeal.style.opacity = Math.min(1, st.decreeGlow).toFixed(2);
+      }
+      if (stageElapsedSec >= CINEMATIC_OPENING_DURATION_SEC) {
+        emitFinishOnce(false, stageHandoffNodeId);
+      }
+      return;
+    }
+
+    if (activeMode === 'video' && activeVideo) {
+      // Fallback subtitle sync if requestVideoFrameCallback is unavailable
+      if (typeof activeVideo.requestVideoFrameCallback !== 'function') {
+        const tSec = activeVideo.currentTime || 0;
+        if (tSec < 7.0) {
+          renderSubtitle('c01.awakening', 'narrator');
+        } else if (tSec < 16.0) {
+          renderSubtitle('c01.decree', 'notebook');
+        } else if (tSec < 24.0) {
+          renderSubtitle('c01.crowWhisper', 'whisper');
+        } else {
+          renderSubtitle('c01.drawCliff', 'whisper');
+        }
+      }
+      return;
+    }
+
     if (player) {
-      renderState(state);
+      const state = player.step(dt, spaceHeld);
+      if (player) {
+        renderState(state);
+      }
     }
   };
 
   const unsubLocale = subscribeLocale(() => {
     skipLabel.textContent = t('cutscene.holdToSkip');
-    if (player) {
+    quickSkipBtn.textContent = t('cutscene.quickSkip');
+    decreeText.textContent = t('cutscene.decreeSeal');
+    if (activeMode === 'stage_25d' && activeStage) {
+      const st = activeStage.getState();
+      renderSubtitle(st.subtitleKey, st.subtitleStyle);
+    } else if (player) {
       lastChoiceKey = '';
       renderState(player.getState());
     }
   });
 
   const cancel = (): void => {
+    const cb = activeCallbacks;
     player?.stop();
+    cb.onCancelAudio?.();
     cleanupActivePlayback();
   };
 
@@ -672,6 +1068,7 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
     unsubLocale();
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('resize', onResize);
     window.removeEventListener('blur', onFocusOrVisibilityLoss);
     document.removeEventListener('visibilitychange', onFocusOrVisibilityLoss);
     root.remove();
@@ -680,7 +1077,9 @@ export function createCutsceneDirector(container: HTMLElement): CutsceneDirector
   return {
     play,
     update,
-    isPlaying: () => player !== null,
+    isPlaying: () => activeMode !== null,
+    getRenderMode: () => activeMode,
+    skipImmediately,
     cancel,
     dispose,
   };

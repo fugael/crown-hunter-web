@@ -181,6 +181,8 @@
   "pause.settings": "Ayarlar",
   "pause.notebook": "Saha Not Defteri [Tab]",
   "cutscene.holdToSkip": "Atlamak için [Space] basılı tut",
+  "cutscene.quickSkip": "[Space / Esc] Atla",
+  "cutscene.decreeSeal": "FERMAN · ÜÇ DEMİR PARÇA",
   "cutscene.speaker.yarimSes": "YARIM-SES",
   "c02.beat1": "Kör Çan uçuruma çöker. Çatlak tunç, taşlarda son kez inler.",
   "cutscene.prelude.line1": "Külvadi'nin üstünde rüzgâr durduğunda, kargalar eski isimleri fısıldar.",

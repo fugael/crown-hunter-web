@@ -478,5 +478,17 @@
     "hasAlpha": true,
     "bytes": 50960,
     "sha256": "28390a4e7343d3d9ec7da4af379f36971efdb39b4f931f8846802dfa7267183c"
+  },
+  {
+    "id": "lore-000-depth",
+    "path": "/assets/sprites/lore-000-depth.png",
+    "sourceUnityPath": "tools/generateLoreDepthMap.py",
+    "role": "cinematic_depth_map",
+    "width": 800,
+    "height": 450,
+    "colorType": 0,
+    "hasAlpha": false,
+    "bytes": 36315,
+    "sha256": "65cf5ac5c0cf82c89cb813aa61bc62539dd72df6555f051313935165990a8f04"
   }
 ]
